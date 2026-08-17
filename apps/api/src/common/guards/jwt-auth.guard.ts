@@ -1,0 +1,104 @@
+import {
+  type CanActivate,
+  type ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import type { Request } from 'express';
+
+import { ACCESS_TOKEN_COOKIE, AuthErrorCode } from '../../modules/auth/auth.constants';
+import { TokenService } from '../../modules/auth/token.service';
+import { UserStatus } from '../../generated/prisma/enums';
+import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+
+const BEARER_PREFIX = 'Bearer ';
+
+/**
+ * Authenticates every request unless the route is marked `@Public()`.
+ *
+ * Registered globally, so the default for a new endpoint is "protected". Adding a route
+ * cannot accidentally expose data; it can only accidentally require a login.
+ */
+@Injectable()
+export class JwtAuthGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly tokens: TokenService,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    if (isPublic) {
+      return true;
+    }
+
+    const request = context.switchToHttp().getRequest<Request>();
+    const token = this.extractToken(request);
+
+    if (!token) {
+      throw new UnauthorizedException({
+        code: AuthErrorCode.MISSING_ACCESS_TOKEN,
+        message: 'Authentication required.',
+      });
+    }
+
+    const claims = await this.tokens.verifyAccessToken(token);
+
+    // A valid signature is not sufficient: the session may have been revoked and the
+    // user's role or status may have changed since the token was minted.
+    const session = await this.tokens.loadLiveSessionForFamily(claims.fid);
+
+    if (session?.user.id !== claims.sub) {
+      throw new UnauthorizedException({
+        code: AuthErrorCode.INVALID_ACCESS_TOKEN,
+        message: 'Session is no longer valid. Please sign in again.',
+      });
+    }
+
+    if (session.user.status !== UserStatus.ACTIVE) {
+      throw new ForbiddenException({
+        code: AuthErrorCode.ACCOUNT_SUSPENDED,
+        message: 'This account has been suspended.',
+      });
+    }
+
+    request.user = {
+      id: session.user.id,
+      email: session.user.email,
+      firstName: session.user.firstName,
+      lastName: session.user.lastName,
+      // Read from the record, not the token, so a role change applies at once.
+      role: session.user.role,
+      status: session.user.status,
+      createdAt: session.user.createdAt,
+      lastLoginAt: session.user.lastLoginAt,
+      sessionId: claims.sid,
+    };
+
+    return true;
+  }
+
+  /**
+   * Cookies first, `Authorization` header second. Browsers get the `httpOnly` cookie
+   * (which script cannot read), while Swagger and service clients can still send a
+   * bearer token.
+   */
+  private extractToken(request: Request): string | undefined {
+    const cookies = request.cookies as Record<string, string | undefined> | undefined;
+    const fromCookie = cookies?.[ACCESS_TOKEN_COOKIE];
+
+    if (fromCookie) {
+      return fromCookie;
+    }
+
+    const header = request.headers.authorization;
+
+    return header?.startsWith(BEARER_PREFIX) ? header.slice(BEARER_PREFIX.length) : undefined;
+  }
+}

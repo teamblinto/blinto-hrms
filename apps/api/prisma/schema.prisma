@@ -1,0 +1,81 @@
+// HRMS authentication and authorization schema.
+// The generated client is emitted into `src/generated/prisma` so that the standard
+// Nest build compiles it alongside application code. Regenerate with `pnpm db:generate`.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = "js"
+  runtime             = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Coarse-grained access tier. Fine-grained capabilities are derived from this in
+/// `src/modules/rbac/role-permissions.ts` rather than stored per user.
+enum Role {
+  ADMIN
+  HR
+  EMPLOYEE
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model User {
+  id           String @id @default(uuid()) @db.Uuid
+  /// Always persisted lowercase and trimmed, which makes the unique index
+  /// case-insensitive without needing a functional index.
+  email        String @unique @db.VarChar(255)
+  passwordHash String @db.VarChar(255)
+  firstName    String @db.VarChar(100)
+  lastName     String @db.VarChar(100)
+
+  role   Role       @default(EMPLOYEE)
+  status UserStatus @default(ACTIVE)
+
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sessions Session[]
+
+  @@index([role])
+  @@map("users")
+}
+
+/// One row per issued refresh token. Rotation writes a successor row sharing the
+/// original `familyId`, which is what makes stolen-token reuse detectable.
+model Session {
+  id       String @id @default(uuid()) @db.Uuid
+  userId   String @db.Uuid
+  /// Shared by every session produced by rotating one original login.
+  familyId String @db.Uuid
+
+  /// SHA-256 of the refresh token secret. The token itself is never stored.
+  refreshTokenHash String    @db.VarChar(64)
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  /// Set when this session is rotated, pointing at its successor.
+  replacedById     String?   @db.Uuid
+
+  userAgent String? @db.VarChar(512)
+  ipAddress String? @db.VarChar(64)
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("sessions")
+}

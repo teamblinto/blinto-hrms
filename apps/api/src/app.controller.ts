@@ -1,11 +1,14 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { ApiRootResponse } from '@repo/types' with { 'resolution-mode': 'import' };
+import type { ApiRootResponse } from '@repo/types';
+
+import { Public } from './common/decorators/public.decorator';
 
 @ApiTags('system')
 @Controller({ version: '1' })
 export class AppController {
   @Get()
+  @Public()
   @ApiOperation({ summary: 'Return basic API metadata' })
   @ApiOkResponse({ description: 'The API is running.' })
   getRoot(): ApiRootResponse {

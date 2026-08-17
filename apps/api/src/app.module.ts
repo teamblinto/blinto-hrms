@@ -1,12 +1,20 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 
 import { AppController } from './app.controller';
 import { type Environment, validateEnvironment } from './config/environment';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { PermissionsGuard } from './common/guards/permissions.guard';
+import { RolesGuard } from './common/guards/roles.guard';
+import { PrismaModule } from './database/prisma.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { TokenModule } from './modules/auth/token.module';
 import { HealthModule } from './modules/health/health.module';
+import { UsersModule } from './modules/users/users.module';
 
 @Module({
   imports: [
@@ -25,7 +33,12 @@ import { HealthModule } from './modules/health/health.module';
           pinoHttp: {
             level: config.get('LOG_LEVEL', { infer: true }),
             redact: {
-              paths: ['req.headers.authorization', 'req.headers.cookie'],
+              paths: [
+                'req.headers.authorization',
+                'req.headers.cookie',
+                'res.headers["set-cookie"]',
+                'req.body.password',
+              ],
               censor: '[Redacted]',
             },
             transport: isDevelopment
@@ -40,16 +53,32 @@ import { HealthModule } from './modules/health/health.module';
     }),
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService<Environment, true>) => [
-        {
-          limit: config.get('THROTTLE_LIMIT', { infer: true }),
-          ttl: config.get('THROTTLE_TTL_MS', { infer: true }),
-        },
-      ],
+      useFactory: (config: ConfigService<Environment, true>) => ({
+        throttlers: [
+          {
+            name: 'default',
+            limit: config.get('THROTTLE_LIMIT', { infer: true }),
+            ttl: config.get('THROTTLE_TTL_MS', { infer: true }),
+          },
+        ],
+      }),
     }),
+    PrismaModule,
+    TokenModule,
+    AuthModule,
+    UsersModule,
     HealthModule,
   ],
   controllers: [AppController],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    // Order matters. Rate limiting runs first so abusive traffic is rejected before it
+    // costs a token verification or a query; authentication then establishes the
+    // principal that the two authorization guards evaluate.
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: PermissionsGuard },
+  ],
 })
 export class AppModule {}

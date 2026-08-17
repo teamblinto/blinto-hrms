@@ -27,6 +27,73 @@ Copy-Item apps/web/.env.example apps/web/.env
 
 Environment files are intentionally package-local. Nest validates server variables at startup; Vite validates public `VITE_*` variables at module initialization. Never put secrets in `VITE_*` variables because Vite embeds them in browser assets.
 
+## Database and first sign-in
+
+The API needs PostgreSQL. Start one and prepare the schema:
+
+```bash
+docker compose up -d postgres
+pnpm --filter @repo/api db:migrate     # create and apply migrations
+pnpm --filter @repo/api db:seed        # create the initial administrator
+```
+
+Generate a real signing secret before starting the API, and put it in `apps/api/.env`:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+```
+
+Public registration always creates an `EMPLOYEE`, so the seed script is the only way the
+first `ADMIN` comes into existence. Leave `SEED_ADMIN_PASSWORD` unset and the script
+generates one and prints it once.
+
+| Command       | Purpose                                          |
+| ------------- | ------------------------------------------------ |
+| `db:generate` | Regenerate the Prisma client (runs on install)   |
+| `db:migrate`  | Create and apply a migration in development      |
+| `db:deploy`   | Apply existing migrations (production)           |
+| `db:seed`     | Provision the initial administrator (idempotent) |
+| `db:studio`   | Browse data in Prisma Studio                     |
+
+## Authentication and authorization
+
+Roles are `ADMIN`, `HR`, and `EMPLOYEE`. Sign-in issues a short-lived access JWT plus a
+rotating opaque refresh token, both delivered as `httpOnly` cookies; an
+`Authorization: Bearer` header is also accepted so Swagger and service clients work.
+Replaying an already-rotated refresh token is treated as theft and ends every session
+descended from that login.
+
+| Method | Path                | Access                     |
+| ------ | ------------------- | -------------------------- |
+| POST   | `/auth/register`    | Public (always `EMPLOYEE`) |
+| POST   | `/auth/login`       | Public                     |
+| POST   | `/auth/refresh`     | Refresh cookie             |
+| POST   | `/auth/logout`      | Refresh cookie             |
+| POST   | `/auth/logout-all`  | Authenticated              |
+| GET    | `/auth/me`          | Authenticated              |
+| GET    | `/users`            | `ADMIN`, `HR`              |
+| GET    | `/users/:id`        | Self, or `ADMIN`/`HR`      |
+| PATCH  | `/users/:id/role`   | `ADMIN`                    |
+| PATCH  | `/users/:id/status` | `ADMIN`                    |
+
+**Every route is protected by default.** Authentication and the two authorization guards
+are registered globally, so a new endpoint requires a valid session unless it is
+explicitly marked `@Public()`. Authorize new endpoints with capabilities rather than
+roles:
+
+```ts
+@Get('reports')
+@Permissions(Permission.USER_LIST)
+findReports(@CurrentUser() user: RequestUser) {}
+```
+
+Permissions are defined in `src/modules/rbac/permission.ts` and mapped to roles in
+`role-permissions.ts`. Granting an existing capability to another role is a one-line
+change there, and no endpoint needs touching.
+
+The design and its trade-offs are recorded in
+[`docs/superpowers/specs/2026-08-17-auth-rbac-design.md`](docs/superpowers/specs/2026-08-17-auth-rbac-design.md).
+
 ## Workspace layout
 
 ```text
@@ -42,6 +109,31 @@ packages/
 ```
 
 Package versions are maintained in the pnpm catalog in `pnpm-workspace.yaml`. Internal dependencies always use the `workspace:*` protocol. Turbo builds upstream packages before their consumers and caches deterministic outputs.
+
+## Web client
+
+`apps/web` implements the Blinto HR management screens. It is styled with Tailwind CSS v4; every
+colour, font and layout value in the design lives as a token in the `@theme` block of
+`src/styles.css`, so components reference `bg-brand-700` or `text-ink-400` rather than raw hex.
+
+```text
+src/
+  app/                 Routing, role-aware navigation, route guards
+  assets/icons/        SVGs exported from the Figma file
+  components/layout/   Sidebar, top bar, profile banner, application shell
+  components/ui/       Button, Card, Modal, DataTable, Field, Badge, Pagination…
+  data/                Domain types and the fixture data the screens render
+  features/            One directory per screen area (dashboard, leaves, payroll…)
+  lib/                 Class-name joiner and date/currency formatters
+```
+
+The design ships employee, HR and admin variants of most screens. Roles drive both the
+navigation (`src/app/navigation.ts`) and the guards (`src/app/require-role.tsx`); the sign-in form
+carries an extra "Sign in as" control so all three can be demonstrated without a backend.
+
+Screens currently read from typed fixtures in `src/data/fixtures.ts`. Those fixtures are the only
+place the UI touches data, so wiring the real endpoints means replacing that module with React
+Query hooks that return the same shapes from `src/data/types.ts` — no screen needs to change.
 
 ## Commands
 
@@ -75,7 +167,16 @@ docker compose up --build
 
 Open `http://localhost:8080`. Nginx serves immutable frontend assets, provides SPA fallback routing, and proxies `/api` to the API service. The API image uses `pnpm deploy` to contain only production dependencies and compiled workspace packages.
 
-For a real deployment, disable Swagger when it should not be public, set explicit CORS origins, provide secrets through the target platform, terminate TLS at the ingress/load balancer, and attach any required persistence or observability services.
+`JWT_ACCESS_SECRET` has no default in Compose, so set it before bringing the stack up:
+
+```bash
+JWT_ACCESS_SECRET=$(node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))") docker compose up --build
+```
+
+Migrations run as a one-shot `migrate` job that the API waits on, so several API replicas
+can never race each other applying schema changes.
+
+For a real deployment, disable Swagger when it should not be public, set explicit CORS origins, provide secrets through the target platform, terminate TLS at the ingress/load balancer, and attach any required persistence or observability services. The API refuses to start in production if `COOKIE_SECURE` is false or `JWT_ACCESS_SECRET` is still the example value.
 
 ## Adding packages
 

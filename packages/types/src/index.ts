@@ -1,3 +1,5 @@
+export * from './auth';
+
 export type ServiceStatus = 'ok' | 'error' | 'shutting_down';
 
 export interface HealthIndicatorResult {

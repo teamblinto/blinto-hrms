@@ -1,7 +1,9 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { HealthCheck, HealthCheckService, MemoryHealthIndicator } from '@nestjs/terminus';
-import type { ApiHealthResponse } from '@repo/types' with { 'resolution-mode': 'import' };
+import type { ApiHealthResponse } from '@repo/types';
+
+import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('health')
 @Controller({ path: 'health', version: '1' })
@@ -12,6 +14,7 @@ export class HealthController {
   ) {}
 
   @Get()
+  @Public()
   @HealthCheck()
   @ApiOperation({ summary: 'Check service health and memory usage' })
   @ApiOkResponse({ description: 'Service is healthy.' })
