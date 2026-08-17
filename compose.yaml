@@ -1,0 +1,39 @@
+name: production-monorepo
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      API_PREFIX: api
+      API_VERSION: 1
+      CORS_ORIGINS: http://localhost:8080
+      HOST: 0.0.0.0
+      LOG_LEVEL: info
+      NODE_ENV: production
+      PORT: 3000
+      SWAGGER_ENABLED: 'true'
+      THROTTLE_LIMIT: 100
+      THROTTLE_TTL_MS: 60000
+    expose:
+      - '3000'
+    healthcheck:
+      test:
+        ['CMD', 'wget', '--quiet', '--tries=1', '--spider', 'http://127.0.0.1:3000/api/v1/health']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '8080:8080'
+    restart: unless-stopped

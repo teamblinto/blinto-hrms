@@ -1,0 +1,24 @@
+import { Controller, Get } from '@nestjs/common';
+import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { HealthCheck, HealthCheckService, MemoryHealthIndicator } from '@nestjs/terminus';
+import type { ApiHealthResponse } from '@repo/types' with { 'resolution-mode': 'import' };
+
+@ApiTags('health')
+@Controller({ path: 'health', version: '1' })
+export class HealthController {
+  constructor(
+    private readonly health: HealthCheckService,
+    private readonly memory: MemoryHealthIndicator,
+  ) {}
+
+  @Get()
+  @HealthCheck()
+  @ApiOperation({ summary: 'Check service health and memory usage' })
+  @ApiOkResponse({ description: 'Service is healthy.' })
+  check(): Promise<ApiHealthResponse> {
+    return this.health.check([
+      () => this.memory.checkHeap('memory_heap', 300 * 1024 * 1024),
+      () => this.memory.checkRSS('memory_rss', 500 * 1024 * 1024),
+    ]);
+  }
+}

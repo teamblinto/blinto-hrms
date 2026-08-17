@@ -1,0 +1,46 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "ui": "tui",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "env": ["NODE_ENV", "VITE_API_URL", "VITE_APP_NAME"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**", "!.vite/**"]
+    },
+    "dev": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "env": [
+        "API_PREFIX",
+        "API_VERSION",
+        "CORS_ORIGINS",
+        "HOST",
+        "LOG_LEVEL",
+        "NODE_ENV",
+        "PORT",
+        "SWAGGER_ENABLED",
+        "THROTTLE_LIMIT",
+        "THROTTLE_TTL_MS",
+        "VITE_API_URL",
+        "VITE_APP_NAME"
+      ],
+      "persistent": true
+    },
+    "lint": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "clean": {
+      "cache": false
+    }
+  }
+}
