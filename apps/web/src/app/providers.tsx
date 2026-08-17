@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type PropsWithChildren, useState } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 
+import { SessionProvider } from '@/features/auth/session-provider';
+
 export function AppProviders({ children }: PropsWithChildren): React.JSX.Element {
   const [queryClient] = useState(
     () =>
@@ -18,7 +20,9 @@ export function AppProviders({ children }: PropsWithChildren): React.JSX.Element
 
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>{children}</BrowserRouter>
+      <BrowserRouter>
+        <SessionProvider>{children}</SessionProvider>
+      </BrowserRouter>
     </QueryClientProvider>
   );
 }
