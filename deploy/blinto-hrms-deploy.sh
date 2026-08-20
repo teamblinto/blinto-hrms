@@ -25,8 +25,12 @@ set -Eeuo pipefail
 readonly STACK_DIR=/opt/blinto-hrms
 readonly COMPOSE_FILE="${STACK_DIR}/docker-compose.prod.yml"
 readonly SECRET_ENV="${STACK_DIR}/.env"
-readonly IMAGE_ENV="${STACK_DIR}/images.env"
-readonly PREVIOUS_ENV="${STACK_DIR}/images.env.previous"
+# The only directory this script may write to. /opt/blinto-hrms itself is
+# root-owned and not group-writable, so neither the compose file nor the secrets
+# can be replaced by whoever holds the CI key -- only the image pointers can.
+readonly STATE_DIR="${STACK_DIR}/state"
+readonly IMAGE_ENV="${STATE_DIR}/images.env"
+readonly PREVIOUS_ENV="${STATE_DIR}/images.env.previous"
 readonly LOG_FILE=/var/log/blinto-hrms-deploy.log
 
 # How long to wait for every service to report healthy before giving up and
@@ -121,6 +125,7 @@ do_deploy() {
 
   [[ -f "$COMPOSE_FILE" ]] || die "missing ${COMPOSE_FILE}"
   [[ -r "$SECRET_ENV" ]]   || die "cannot read ${SECRET_ENV}"
+  [[ -w "$STATE_DIR" ]]    || die "cannot write ${STATE_DIR}"
 
   log "deploy requested for ${git_sha}"
   log "  api: ${api_image}"

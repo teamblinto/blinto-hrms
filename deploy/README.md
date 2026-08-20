@@ -47,14 +47,14 @@ between two equal-priority rules matching the same hostname.
 
 ## What runs where
 
-| Path                                       | Contents                                                   |
-| ------------------------------------------ | ---------------------------------------------------------- |
-| `/opt/blinto-hrms/docker-compose.prod.yml` | the stack, `root:deploy` `0640`                            |
-| `/opt/blinto-hrms/.env`                    | secrets, `root:deploy` `0640` — CI cannot read or write it |
-| `/opt/blinto-hrms/images.env`              | current image digests, written by the deploy script        |
-| `/opt/blinto-hrms/images.env.previous`     | prior digests, the rollback target                         |
-| `/usr/local/bin/blinto-hrms-deploy`        | deploy entrypoint, `root:root` `0755`                      |
-| `/var/log/blinto-hrms-deploy.log`          | deploy history, rotated weekly, 8 kept                     |
+| Path                                         | Contents                                                   |
+| -------------------------------------------- | ---------------------------------------------------------- |
+| `/opt/blinto-hrms/docker-compose.prod.yml`   | the stack, `root:deploy` `0640`                            |
+| `/opt/blinto-hrms/.env`                      | secrets, `root:deploy` `0640` — CI cannot read or write it |
+| `/opt/blinto-hrms/state/images.env`          | current image digests, written by the deploy script        |
+| `/opt/blinto-hrms/state/images.env.previous` | prior digests, the rollback target                         |
+| `/usr/local/bin/blinto-hrms-deploy`          | deploy entrypoint, `root:root` `0755`                      |
+| `/var/log/blinto-hrms-deploy.log`            | deploy history, rotated weekly, 8 kept                     |
 
 ## How a push to `main` reaches production
 
@@ -156,12 +156,12 @@ ssh root@62.84.187.212 'tail -50 /var/log/blinto-hrms-deploy.log'
 
 # Logs
 ssh root@62.84.187.212 'cd /opt/blinto-hrms && \
-  docker compose --env-file .env --env-file images.env \
+  docker compose --env-file .env --env-file state/images.env \
   -f docker-compose.prod.yml logs --tail 100 api'
 
 # psql (the database publishes no port)
 ssh root@62.84.187.212 'cd /opt/blinto-hrms && \
-  docker compose --env-file .env --env-file images.env \
+  docker compose --env-file .env --env-file state/images.env \
   -f docker-compose.prod.yml exec db psql -U hrms -d blinto_hrms'
 ```
 
@@ -175,7 +175,7 @@ Secrets are not in GitHub, so rotation is a server-side edit:
 ```bash
 ssh root@62.84.187.212
 vi /opt/blinto-hrms/.env          # stays root:deploy 0640
-cd /opt/blinto-hrms && docker compose --env-file .env --env-file images.env \
+cd /opt/blinto-hrms && docker compose --env-file .env --env-file state/images.env \
   -f docker-compose.prod.yml up -d
 ```
 
