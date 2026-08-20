@@ -1,0 +1,254 @@
+# ----------------------------------------------------------------------------
+# Production delivery. Runs only for `main`: quality gate, then images, then a
+# deployment that verifies itself and rolls back on its own if it cannot.
+#
+# The stages are deliberately separate jobs so that a red lint or a failing
+# test costs seconds and never reaches the registry, let alone the server.
+# ----------------------------------------------------------------------------
+name: CD
+
+on:
+  push:
+    branches: [main]
+  # Lets a known-good revision be re-deployed without an empty commit.
+  workflow_dispatch:
+
+# Production deploys are serialised and never cancelled mid-flight: interrupting
+# `docker compose up` on the server is how a half-migrated stack happens.
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+# Read-only by default. The two jobs that need more widen it themselves.
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  NODE_VERSION: '24'
+  PNPM_VERSION: '11.21.0'
+
+jobs:
+  # --------------------------------------------------------------------------
+  quality:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # `pnpm format:check` is deliberately NOT part of this gate. It currently
+      # fails on 54 files that predate this pipeline (mostly apps/web/src), so
+      # including it would block every deploy on formatting debt that has
+      # nothing to do with whether the revision is safe to ship. The check still
+      # runs on pull requests in ci.yml, so the standard is not abandoned.
+      # Fix with `pnpm format` and it can be added here.
+      - name: Lint
+        run: pnpm lint
+
+      - name: Type-check
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+  # --------------------------------------------------------------------------
+  # Both images are built in one job so the deploy job can consume two clean
+  # outputs; a matrix cannot aggregate per-leg outputs without an artifact
+  # round-trip, and there are only two images.
+  images:
+    name: Build and push images
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api-image: ${{ steps.refs.outputs.api }}
+      web-image: ${{ steps.refs.outputs.web }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          # Scoped to this repository and expires with the job: no long-lived
+          # registry credential is stored anywhere.
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Derive API image metadata
+        id: api-meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/api
+          tags: |
+            type=sha,format=long,prefix=sha-
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=Blinto HRMS API
+            org.opencontainers.image.description=NestJS API for Blinto HRMS
+
+      - name: Build and push API image
+        id: api-build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: ${{ steps.api-meta.outputs.tags }}
+          labels: ${{ steps.api-meta.outputs.labels }}
+          # Per-image cache scopes, so the two builds do not evict each other.
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+          provenance: true
+          sbom: true
+
+      - name: Derive web image metadata
+        id: web-meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/web
+          tags: |
+            type=sha,format=long,prefix=sha-
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=Blinto HRMS web
+            org.opencontainers.image.description=React SPA for Blinto HRMS
+
+      - name: Build and push web image
+        id: web-build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: true
+          tags: ${{ steps.web-meta.outputs.tags }}
+          labels: ${{ steps.web-meta.outputs.labels }}
+          # Vite inlines these at build time, so they belong to the image, not
+          # to the server. Empty VITE_API_URL means "same origin".
+          build-args: |
+            VITE_API_URL=${{ vars.VITE_API_URL }}
+            VITE_APP_NAME=${{ vars.VITE_APP_NAME || 'Blinto HRMS' }}
+            VITE_GOOGLE_CLIENT_ID=${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+          provenance: true
+          sbom: true
+
+      - name: Pin image references by digest
+        id: refs
+        env:
+          API_REPO: ${{ env.REGISTRY }}/${{ github.repository }}/api
+          WEB_REPO: ${{ env.REGISTRY }}/${{ github.repository }}/web
+          API_DIGEST: ${{ steps.api-build.outputs.digest }}
+          WEB_DIGEST: ${{ steps.web-build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          # A digest is the strongest immutable reference there is: even a tag
+          # that were later moved cannot change what the server runs.
+          echo "api=${API_REPO}@${API_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "web=${WEB_REPO}@${WEB_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "API  ${API_REPO}@${API_DIGEST}"
+          echo "WEB  ${WEB_REPO}@${WEB_DIGEST}"
+
+  # --------------------------------------------------------------------------
+  deploy:
+    name: Deploy to production
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ vars.PUBLIC_ORIGIN }}
+    permissions:
+      contents: read
+      # The server pulls the images itself, using the token forwarded below.
+      packages: read
+    steps:
+      - name: Configure SSH
+        env:
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          # printf, not echo, so no trailing-newline surprises in the key.
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # Pinned host key. Host verification stays ON: accepting an unknown
+          # key would make the deploy trivially machine-in-the-middle-able.
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          API_IMAGE: ${{ needs.images.outputs.api-image }}
+          WEB_IMAGE: ${{ needs.images.outputs.web-image }}
+          # Short-lived, repository-scoped, and only good for reading packages.
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "Deploying ${GITHUB_SHA} to ${DEPLOY_HOST}"
+          echo "  api: ${API_IMAGE}"
+          echo "  web: ${WEB_IMAGE}"
+          # The registry token goes over stdin, never as an argument, so it
+          # cannot surface in the server's process list or in this log. The
+          # remote end is a forced command: this string is the only input it
+          # accepts, and it refuses anything that is not a known subcommand.
+          printf '%s' "$GHCR_TOKEN" | ssh \
+            -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile=~/.ssh/known_hosts \
+            -o ConnectTimeout=20 \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "deploy ${API_IMAGE} ${WEB_IMAGE} ${GITHUB_SHA}"
+
+      # Independent confirmation from outside the server. The deploy script has
+      # already checked from the inside; this proves DNS, TLS and the public
+      # route work for a real client, and fails the run if they do not.
+      - name: Verify public endpoint
+        env:
+          PUBLIC_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
+        run: |
+          set -euo pipefail
+          echo "Verifying ${PUBLIC_ORIGIN}"
+          health=$(curl -fsS --max-time 20 "${PUBLIC_ORIGIN}/api/v1/health")
+          echo "health: ${health}"
+          echo "${health}" | grep -q '"status":"ok"' \
+            || { echo "health payload is not ok"; exit 1; }
+          spa=$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 20 "${PUBLIC_ORIGIN}/")
+          echo "SPA: HTTP ${spa}"
+          [ "$spa" = "200" ] || { echo "SPA did not return 200"; exit 1; }
+
+      - name: Clean up SSH material
+        if: always()
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts
