@@ -8,6 +8,7 @@ import {
 import type {
   ApproveSignupInput,
   EmployeeDashboard,
+  OrganizationSettings,
   Notification,
   NotificationCategory,
   NotificationCounts,
@@ -26,10 +27,12 @@ import {
   leaveApi,
   notificationsApi,
   type AnnouncementBody,
+  type AttendancePolicyBody,
   type CompanyEventBody,
   type CreateLeaveRequestBody,
-  type UpdateLeaveRequestBody,
   type EmployeeFilters,
+  type LeaveTypeBody,
+  type UpdateLeaveRequestBody,
 } from './api';
 import type { Announcement, CalendarEvent, UpcomingEvent } from './types';
 
@@ -82,10 +85,16 @@ export function useMyLeaveBalances() {
   });
 }
 
-export function useMyLeaveRequests(page = 1, pageSize = 20) {
+/**
+ * The signed-in employee's own leave requests.
+ *
+ * The caller passes their own id, and it is part of the query key: without it two users in
+ * one browser session -- a sign-out and a sign-in -- would read each other's cached list.
+ */
+export function useMyLeaveRequests(userId: string, page = 1, pageSize = 20) {
   return useQuery({
-    queryKey: [...queryKeys.leave, 'requests', 'me', page, pageSize],
-    queryFn: () => leaveApi.myRequests(page, pageSize),
+    queryKey: [...queryKeys.leave, 'requests', 'me', userId, page, pageSize],
+    queryFn: () => leaveApi.myRequests(userId, page, pageSize),
   });
 }
 
@@ -105,10 +114,17 @@ export function useEmployees(filters: EmployeeFilters, enabled = true) {
   });
 }
 
-export function useLeaveTypes() {
+/**
+ * Leave types.
+ *
+ * `includeInactive` is part of the query key rather than a filter applied to one cached list:
+ * the two answers come from different requests, and sharing a key would let a settings screen
+ * showing retired types poison the application form that must not offer them.
+ */
+export function useLeaveTypes(includeInactive = false) {
   return useQuery({
-    queryKey: [...queryKeys.configuration, 'leave-types'],
-    queryFn: () => configurationApi.leaveTypes(),
+    queryKey: [...queryKeys.configuration, 'leave-types', includeInactive],
+    queryFn: () => configurationApi.leaveTypes(includeInactive),
     // Reference data changes rarely and is read by several screens at once.
     staleTime: 5 * 60_000,
   });
@@ -243,6 +259,20 @@ export function useRejectSignup() {
       await queryClient.invalidateQueries({ queryKey: queryKeys.employees });
       await queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
     },
+  });
+}
+
+/**
+ * A month's late report.
+ *
+ * Keyed by month, so switching months is instant once a month has been looked at and going
+ * back to it costs nothing. Held longer than most queries because a closed month cannot
+ * change -- only the current one can still gain a late day.
+ */
+export function useLateReport(month: string) {
+  return useQuery({
+    queryKey: [...queryKeys.attendance, 'late-report', month],
+    queryFn: () => attendanceApi.lateReport(month),
   });
 }
 
@@ -431,5 +461,125 @@ export function useMarkNotificationsRead() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
     },
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Configuration
+ *
+ * Every mutation here invalidates the whole `configuration` key rather than one entry.
+ * The lists are small and read constantly, and the alternative -- surgical invalidation --
+ * gets a screen wrong the first time somebody adds a dependency between two of them.
+ * ------------------------------------------------------------------ */
+
+/** All holidays for a year, retired ones included, which is what the settings list needs. */
+export function useHolidays(year: number, includeInactive = false) {
+  return useQuery({
+    queryKey: [...queryKeys.configuration, 'holidays', year, includeInactive],
+    queryFn: () => configurationApi.holidays(year, includeInactive),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** The shift, grace period, breaks, and working days currently in force. */
+export function useAttendancePolicy() {
+  return useQuery({
+    queryKey: [...queryKeys.configuration, 'attendance-policy'],
+    queryFn: () => configurationApi.attendancePolicy(),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useOrganizationSettings() {
+  return useQuery({
+    queryKey: [...queryKeys.configuration, 'organization'],
+    queryFn: () => configurationApi.organization(),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/**
+ * Invalidates the configuration lists, and whatever else reads the thing that changed.
+ *
+ * Shared by every hook below so that the fan-out is decided once. A leave type also touches
+ * leave (allocations and the request form) and the dashboards (balance cards); the attendance
+ * policy touches attendance and both dashboards, since the working week is what "absent" is
+ * measured against.
+ */
+function useConfigurationInvalidation(...extra: readonly (readonly string[])[]) {
+  const queryClient = useQueryClient();
+
+  return async (): Promise<void> => {
+    await queryClient.invalidateQueries({ queryKey: queryKeys.configuration });
+
+    for (const key of extra) {
+      await queryClient.invalidateQueries({ queryKey: key });
+    }
+  };
+}
+
+export function useCreateLeaveType() {
+  const invalidate = useConfigurationInvalidation(queryKeys.leave, queryKeys.dashboard);
+
+  return useMutation({
+    mutationFn: (body: LeaveTypeBody) => configurationApi.createLeaveType(body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateLeaveType() {
+  const invalidate = useConfigurationInvalidation(queryKeys.leave, queryKeys.dashboard);
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: { id: string } & Partial<Omit<LeaveTypeBody, 'code'>> & { isActive?: boolean }) =>
+      configurationApi.updateLeaveType(id, body),
+    onSuccess: invalidate,
+  });
+}
+
+/**
+ * Writes a new policy version.
+ *
+ * Also invalidates attendance and the dashboards: the working week decides which days count
+ * as absences, and the grace period decides who reads as late, so both are stale the moment
+ * this succeeds.
+ */
+export function useUpdateAttendancePolicy() {
+  const invalidate = useConfigurationInvalidation(
+    queryKeys.attendance,
+    queryKeys.dashboard,
+    queryKeys.leave,
+  );
+
+  return useMutation({
+    mutationFn: (body: AttendancePolicyBody) => configurationApi.updateAttendancePolicy(body),
+    onSuccess: invalidate,
+  });
+}
+
+/** Holidays change how a leave range is counted, so leave is invalidated with them. */
+export function useUpdateHoliday() {
+  const invalidate = useConfigurationInvalidation(queryKeys.leave, queryKeys.calendar);
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: { id: string; name?: string; holidayDate?: string; isActive?: boolean }) =>
+      configurationApi.updateHoliday(id, body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateOrganizationSettings() {
+  const invalidate = useConfigurationInvalidation();
+
+  return useMutation({
+    mutationFn: (body: Partial<OrganizationSettings>) =>
+      configurationApi.updateOrganization(body),
+    onSuccess: invalidate,
   });
 }

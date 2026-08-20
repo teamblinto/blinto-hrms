@@ -150,6 +150,34 @@
   }
 
   /*
+   * A hand cursor on everything that does something when clicked.
+   *
+   * Tailwind v4's preflight deliberately leaves `button` at the browser default, which is an
+   * arrow -- so without this every button, tab, toggle, and notification row in the
+   * application looks inert under the pointer. Buttons are the majority of what a person
+   * clicks here, so stating it once is worth far more than remembering `cursor-pointer` at
+   * two hundred call sites.
+   *
+   * Wrapped in `:where()` so the whole rule carries zero specificity: any explicit
+   * `cursor-*` utility beats it. That is what lets the modal's invisible backdrop keep
+   * `cursor-default` -- it is a button only so that a click outside closes the dialog, and a
+   * hand cursor over the whole page would advertise something that is not there.
+   *
+   * `select` is included because it opens a menu, and the native arrow gives no hint of it.
+   */
+  :where(button, [role='button'], [role='switch'], [role='tab'], summary, select):not(
+      :disabled
+    ):not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
+  /* A control that cannot be used should say so rather than invite the click. */
+  :where(button, [role='button'], select, input, textarea):disabled,
+  :where([aria-disabled='true']) {
+    cursor: not-allowed;
+  }
+
+  /*
    * Keyboard focus, and only keyboard focus.
    *
    * A ring plus a halo rather than a bare outline: the outline states the boundary and the

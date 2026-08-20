@@ -10,12 +10,17 @@ import { SearchInput, Select } from '@/components/ui/input';
 import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { useDepartments, useEmployees } from '@/data/queries';
+import { useClearSection } from '@/features/notifications/use-clear-section';
 
 import { SignupApprovals } from './signup-approvals';
 
 const PAGE_SIZE = 10;
 
 export function WorkforcePage(): React.JSX.Element {
+  // A count beside "Workforce" claims somebody joined, left, or is awaiting approval. Opening
+  // the page is what answers that claim, so it is what retires the number.
+  useClearSection('WORKFORCE');
+
   const [query, setQuery] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [page, setPage] = useState(1);
@@ -96,6 +101,7 @@ export function WorkforcePage(): React.JSX.Element {
         >
           {visible.map((employee) => (
             <TableRow key={employee.id}>
+              {/* The link fills the cell, so the pointer is honest across the whole of it. */}
               <Td label="Employee" className="pl-6">
                 <Link
                   to={`${ROUTES.teamOperations}/${employee.id}`}

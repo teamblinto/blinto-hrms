@@ -38,6 +38,13 @@ export const AuthErrorCode = {
   GOOGLE_NOT_CONFIGURED: 'GOOGLE_NOT_CONFIGURED',
   /** The account exists but nobody has approved it yet. */
   ACCOUNT_PENDING_APPROVAL: 'ACCOUNT_PENDING_APPROVAL',
+  /**
+   * The session is valid but the account still owes a password change, so every route
+   * except changing it is refused. Distinct from the role and permission codes because the
+   * client's response is different: send the user to the change-password screen rather than
+   * telling them they lack access.
+   */
+  PASSWORD_CHANGE_REQUIRED: 'PASSWORD_CHANGE_REQUIRED',
   /** A password sign-in was attempted against a Google-only account. */
   PASSWORD_NOT_SET: 'PASSWORD_NOT_SET',
 } as const;

@@ -60,11 +60,16 @@ export function RequestLeaveForm({
   // Read once per render rather than memoised: it only has to be right at the moment the
   // picker opens, and a form left open across midnight should tighten, not keep yesterday.
   const minDate = today();
-  const { data: leaveTypes = [] } = useLeaveTypes();
+  const { data: leaveTypes = [], isPending: typesPending } = useLeaveTypes();
 
   // The value carried by the form is the leave type's id, because that is what the API
   // expects; the label is whatever HR named it.
   const leaveTypeOptions = leaveTypes.map((type) => ({ label: type.name, value: type.id }));
+
+  // Leave types are not seeded -- an organisation defines its own -- so having none is a
+  // real state rather than a loading glitch. Showing the form anyway would offer an empty
+  // required dropdown that can never be satisfied, which reads as a broken page.
+  const noTypesConfigured = !typesPending && leaveTypes.length === 0;
 
   function update<K extends keyof LeaveDraft>(key: K, value: LeaveDraft[K]): void {
     setDraft((previous) => ({ ...previous, [key]: value }));
@@ -83,6 +88,15 @@ export function RequestLeaveForm({
         Request New Leave
       </h2>
 
+      {noTypesConfigured ? (
+        <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+          <p className="text-sm font-semibold text-ink-700">No leave types yet</p>
+          <p className="max-w-prose text-xs leading-relaxed text-ink-400">
+            Nobody can apply for leave until HR or an administrator adds at least one type in
+            Settings, with the number of days it grants.
+          </p>
+        </div>
+      ) : (
       <form onSubmit={handleSubmit} className="flex flex-col gap-6 p-4 sm:p-6">
         {error ? (
           <p role="alert" className="rounded-lg bg-danger-50 px-4 py-3 text-sm text-danger-700">
@@ -174,6 +188,7 @@ export function RequestLeaveForm({
           </Button>
         </div>
       </form>
+      )}
     </Card>
   );
 }

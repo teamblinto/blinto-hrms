@@ -197,9 +197,24 @@ export class LeaveService {
   }
 
   /** Requests awaiting a decision, for the Team Operations queue. */
-  async pending(limit = 20): Promise<LeaveRequestResponse[]> {
+  /**
+   * The approval queue for one reviewer.
+   *
+   * Their own request is left out, because `approve` and `reject` refuse it -- an HR user or
+   * administrator cannot decide their own leave. Showing a row with Approve and Decline on it
+   * that the server will refuse is worse than not showing it: it reads as a task waiting to be
+   * done, and the only way to find out otherwise is to click and be told no.
+   *
+   * Excluded rather than shown disabled, because it is not this person's queue item at all --
+   * it belongs to whoever reviews it, and they see it in theirs. The requester still sees it
+   * on their own Leaves page, where it is their pending request rather than a decision.
+   */
+  async pending(reviewerUserId?: string, limit = 20): Promise<LeaveRequestResponse[]> {
     const items = await this.requests.find({
-      where: { status: LeaveRequestStatus.PENDING },
+      where: {
+        status: LeaveRequestStatus.PENDING,
+        ...(reviewerUserId ? { userId: Not(reviewerUserId) } : {}),
+      },
       relations: REQUEST_RELATIONS,
       order: { urgency: 'ASC', createdAt: 'ASC' },
       take: limit,
@@ -208,8 +223,18 @@ export class LeaveService {
     return items.map(toLeaveRequestResponse);
   }
 
-  async countPending(): Promise<number> {
-    return this.requests.countBy({ status: LeaveRequestStatus.PENDING });
+  /**
+   * How many requests this reviewer can actually act on.
+   *
+   * Counted the same way the queue is filtered, so the metric above the table and the rows in
+   * it cannot disagree. "Pending leaves: 2" over a single row looks like a bug even when both
+   * numbers are defensible on their own.
+   */
+  async countPending(reviewerUserId?: string): Promise<number> {
+    return this.requests.countBy({
+      status: LeaveRequestStatus.PENDING,
+      ...(reviewerUserId ? { userId: Not(reviewerUserId) } : {}),
+    });
   }
 
   /**
@@ -700,6 +725,28 @@ export class LeaveService {
     actorUserId: string,
   ): Promise<LeaveBalance[]> {
     const leaveYear = await this.currentLeaveYear();
+
+    // A negative adjustment must not take the entitlement below zero.
+    //
+    // Nothing downstream reads a negative balance as meaningful: requests are refused against
+    // it either way, and the dashboard shows "-335 of 15 days remaining", which is not a
+    // number anybody can act on. The realistic cause is a slip -- `-365` for `-3.65`, or a
+    // second click on a correction already applied -- and the ledger is append-only, so the
+    // wrong figure is what an employee sees until somebody notices and posts the reverse.
+    // Refusing it names the floor instead, which is both safer and more useful.
+    if (days < 0) {
+      const current = await this.balancesFor(userId, leaveYear);
+      const balance = current.find((entry) => entry.leaveTypeId === leaveTypeId);
+      const remaining = balance?.remaining ?? 0;
+
+      if (remaining + days < 0) {
+        throw new ConflictException(
+          `That would leave ${String(remaining + days)} days. Only ${String(remaining)} day(s) of ${
+            balance?.leaveTypeName ?? 'that leave type'
+          } remain, so at most ${String(remaining)} can be removed.`,
+        );
+      }
+    }
 
     await this.dataSource.transaction(async (manager) => {
       const ledger = manager.getRepository(LeaveBalanceTransactionEntity);

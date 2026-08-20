@@ -176,10 +176,16 @@ export class NotificationsService {
   }
 
   /**
-   * Drops attendance notifications past their retention window.
+   * Drops attendance *notifications* past their retention window.
    *
-   * Only attendance: it is the only category generated per person per day, and the only
-   * one whose value expires. Deleting the parent rows cascades to the recipient copies.
+   * Notifications only. `attendance_records` -- the actual clock-in history, and the source
+   * of every late report and monthly tally -- is never deleted by anything in this codebase.
+   * What expires here is the bell entry saying somebody clocked in, not the fact that they
+   * did: a report for March next year still counts March's late days exactly.
+   *
+   * Only the attendance category is pruned, because it is the only one generated per person
+   * per day and the only one whose value expires. Deleting the parent rows cascades to the
+   * recipient copies.
    */
   async pruneAttendance(): Promise<number> {
     const cutoff = new Date(Date.now() - ATTENDANCE_RETENTION_DAYS * 86_400_000);

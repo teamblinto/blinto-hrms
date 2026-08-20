@@ -19,7 +19,7 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
-import type { AttendanceDay, TodayAttendance, WorkforceStatus } from '@repo/types';
+import type { AttendanceDay, LateReport, TodayAttendance, WorkforceStatus } from '@repo/types';
 import type { Response } from 'express';
 
 import { csvFilename, EXPORT_ROW_LIMIT, setCsvHeaders, toCsv } from '../../common/csv';
@@ -31,7 +31,12 @@ import { Permission } from '../rbac/permission';
 import { roleHasPermission } from '../rbac/role-permissions';
 import { UsersService } from '../users/users.service';
 import { AttendanceService } from './attendance.service';
-import { AttendanceExportDto, AttendanceRangeDto, CorrectAttendanceDto } from './dto/attendance.dto';
+import {
+  AttendanceExportDto,
+  AttendanceRangeDto,
+  CorrectAttendanceDto,
+  LateReportDto,
+} from './dto/attendance.dto';
 
 /**
  * Attendance for the signed-in user, plus the organisation-wide views.
@@ -171,6 +176,17 @@ export class AttendanceController {
     return days.map((day) =>
       toRow(day, person.employeeCode, `${person.firstName} ${person.lastName}`.trim()),
     );
+  }
+
+  @Get('late-report')
+  @Permissions(Permission.ATTENDANCE_READ_ANY)
+  @ApiOperation({
+    summary: 'Late arrivals for one month (Admin and HR)',
+    description:
+      'Any month there are records for, including months long past: attendance history is never deleted, so a report answers the same years later as it did at the time. Only employees with at least one late day are returned.',
+  })
+  lateReport(@Query() query: LateReportDto): Promise<LateReport> {
+    return this.attendance.lateReport(query.month);
   }
 
   @Get('workforce')

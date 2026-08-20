@@ -36,6 +36,13 @@ export function LeaveBalancesCard({
           }
         />
 
+        {balances.length === 0 ? (
+          // No leave types configured yet, or none allocated to this employee. Stated
+          // rather than left as an empty card, which reads as a panel that failed to load.
+          <p className="flex flex-1 items-center justify-center py-8 text-center text-sm text-ink-400">
+            No leave allocations yet. HR sets these up in Settings.
+          </p>
+        ) : (
         <ul className="mt-6 flex flex-col gap-4">
           {balances.map((balance) => (
             <li key={balance.kind} className="flex flex-col gap-1">
@@ -64,6 +71,7 @@ export function LeaveBalancesCard({
             </li>
           ))}
         </ul>
+        )}
 
         {footer ? <div className="mt-8">{footer}</div> : null}
       </div>

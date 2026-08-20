@@ -5,9 +5,10 @@ import { cn } from '@/lib/cn';
 export interface CardProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
   /**
-   * Lifts on hover. For a card that is itself a target -- a tile you click, a row you open
-   * -- and deliberately off by default: a page of cards that all rise under the pointer
-   * looks restless, and the movement stops meaning "this does something".
+   * Lifts on hover and takes a pointer cursor. For a card that is itself a target -- a tile
+   * you click, a row you open -- and deliberately off by default: a page of cards that all
+   * rise under the pointer looks restless, and the movement stops meaning "this does
+   * something".
    */
   interactive?: boolean;
 }

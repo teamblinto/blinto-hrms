@@ -1,7 +1,14 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { AttendanceDay, TodayAttendance, WorkforceStatus } from '@repo/types';
+import type {
+  AttendanceDay,
+  LateArrivalsToday,
+  LateReport,
+  LateReportRow,
+  TodayAttendance,
+  WorkforceStatus,
+} from '@repo/types';
 import { Between, DataSource, In, IsNull, Repository, type EntityManager } from 'typeorm';
 
 import {
@@ -12,6 +19,7 @@ import {
   isoWeekday,
 } from '../../common/time/business-date';
 import {
+  AttendancePolicyVersionEntity,
   AttendanceRecordEntity,
   AttendanceSessionEntity,
   LeaveRequestDayEntity,
@@ -56,6 +64,8 @@ export class AttendanceService {
     private readonly sessions: Repository<AttendanceSessionEntity>,
     @InjectRepository(LeaveRequestDayEntity)
     private readonly leaveDays: Repository<LeaveRequestDayEntity>,
+    @InjectRepository(AttendancePolicyVersionEntity)
+    private readonly policyVersions: Repository<AttendancePolicyVersionEntity>,
     private readonly users: UsersService,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
@@ -344,6 +354,193 @@ export class AttendanceService {
     };
   }
 
+
+  /**
+   * Who arrived late today, and how many times each of them has this month.
+   *
+   * Both numbers are counted from `attendance_records` on every request. There is no stored
+   * counter anywhere, which is what makes the monthly tally reset on the first without a job
+   * having to run: the query simply asks about a different month. It is also why an HR
+   * correction to a past day is reflected at once, where a counter would hold the old value
+   * until somebody noticed it was wrong.
+   *
+   * `LATE` only. `BUFFER` is the grace period, and counting it here would mean telling
+   * somebody they were late on a day the policy said they were not.
+   */
+  async lateArrivalsToday(): Promise<LateArrivalsToday> {
+    const timezone = await this.settings.timezone();
+    const today = businessDate(timezone, new Date());
+    // First of the month, derived from today's own string rather than from a new Date: the
+    // month boundary has to be the organisation's, not the server's.
+    const monthStart = `${today.slice(0, 7)}-01`;
+
+    const [lateToday, monthlyTallies] = await Promise.all([
+      this.records.find({
+        where: { attendanceDate: today, attendanceStatus: AttendanceStatus.LATE },
+        relations: { user: { department: true, designation: true } },
+        order: { firstClockInAt: 'ASC' },
+      }),
+      this.lateDaysByUser(monthStart, today),
+    ]);
+
+    const items = await Promise.all(
+      lateToday
+        // A record whose user was hard-deleted, or which predates the join, has nothing to
+        // show against it.
+        .filter((record) => record.user !== null)
+        .map(async (record) => ({
+          employee: toPersonSummary(record.user),
+          clockInAt: record.firstClockInAt?.toISOString() ?? null,
+          minutesLate: await this.minutesLate(record),
+          lateDaysThisMonth: monthlyTallies.get(record.userId) ?? 1,
+        })),
+    );
+
+    return {
+      date: today,
+      monthLabel: new Date(`${monthStart}T12:00:00Z`).toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }),
+      // `clockInAt` is nullable on the row but never null for a LATE day -- the status is
+      // decided from the first clock-in -- so the narrowing is a formality the type needs.
+      items: items.map((item) => ({ ...item, clockInAt: item.clockInAt ?? '' })),
+    };
+  }
+
+  /**
+   * Late days per user across a date range, as one grouped query.
+   *
+   * One query rather than one per late employee: with a handful of people late on a given
+   * day that is the difference between one round trip and a dozen.
+   */
+  private async lateDaysByUser(from: string, to: string): Promise<Map<string, number>> {
+    const rows = await this.records
+      .createQueryBuilder('record')
+      .select('record.user_id', 'userId')
+      .addSelect('COUNT(*)', 'count')
+      .where('record.attendance_date BETWEEN :from AND :to', { from, to })
+      .andWhere('record.attendance_status = :status', { status: AttendanceStatus.LATE })
+      .groupBy('record.user_id')
+      .getRawMany<{ userId: string; count: string }>();
+
+    return new Map(rows.map((row) => [row.userId, Number(row.count)]));
+  }
+
+  /**
+   * How many minutes past their own on-time threshold somebody clocked in.
+   *
+   * Measured against the policy version frozen on the record rather than today's policy, so
+   * a day judged under last quarter's shift times keeps reading the way it did then. Null
+   * when the record predates versioning and there is nothing to measure against.
+   */
+  private async minutesLate(record: AttendanceRecordEntity): Promise<number | null> {
+    if (!record.firstClockInAt) {
+      return null;
+    }
+
+    const version = record.policyVersionId
+      ? await this.policyVersions.findOne({ where: { id: record.policyVersionId } })
+      : null;
+
+    if (!version) {
+      return null;
+    }
+
+    const timezone = await this.settings.timezone();
+    const seconds = compareClockTime(
+      businessTime(timezone, record.firstClockInAt),
+      version.onTimeUntil,
+    );
+
+    return seconds > 0 ? Math.round(seconds / 60) : null;
+  }
+
+
+  /**
+   * Lateness across one month, for any month there are records for.
+   *
+   * Reads history and holds no state, so a month asked about years from now answers exactly
+   * what it would have answered at the time. Attendance records are never deleted -- the only
+   * thing swept on a schedule is the *notification* about a clock-in, not the clock-in -- so
+   * "March last year" stays answerable indefinitely.
+   *
+   * Only employees with at least one late day are returned. A report where twenty-eight of
+   * thirty rows read zero buries the two that matter.
+   */
+  async lateReport(month: string): Promise<LateReport> {
+    // `month` is validated as `YYYY-MM` by the DTO, so the arithmetic below is safe.
+    const monthStart = `${month}-01`;
+    const monthEnd = lastDayOfMonth(month);
+
+    const records = await this.records.find({
+      where: {
+        attendanceDate: Between(monthStart, monthEnd),
+        attendanceStatus: AttendanceStatus.LATE,
+      },
+      relations: { user: { department: true, designation: true } },
+      order: { attendanceDate: 'ASC' },
+    });
+
+    // Policy versions are fetched once for the whole month rather than per record: a month of
+    // late arrivals references only a handful of versions, and one query beats fifty.
+    const versionIds = [
+      ...new Set(records.flatMap((record) => (record.policyVersionId ? [record.policyVersionId] : []))),
+    ];
+    const versions = versionIds.length
+      ? await this.policyVersions.find({ where: { id: In(versionIds) } })
+      : [];
+    const versionById = new Map(versions.map((version) => [version.id, version]));
+    const timezone = await this.settings.timezone();
+
+    const byUser = new Map<string, LateReportRow>();
+
+    for (const record of records) {
+      if (!record.user) {
+        continue;
+      }
+
+      const row = byUser.get(record.userId) ?? {
+        employee: toPersonSummary(record.user),
+        lateDays: 0,
+        dates: [],
+        totalMinutesLate: 0,
+      };
+
+      row.lateDays += 1;
+      row.dates.push(record.attendanceDate);
+
+      const version = record.policyVersionId ? versionById.get(record.policyVersionId) : undefined;
+
+      if (version && record.firstClockInAt) {
+        const seconds = compareClockTime(
+          businessTime(timezone, record.firstClockInAt),
+          version.onTimeUntil,
+        );
+        row.totalMinutesLate += seconds > 0 ? Math.round(seconds / 60) : 0;
+      }
+
+      byUser.set(record.userId, row);
+    }
+
+    const items = [...byUser.values()].sort(
+      // Worst first, and ties broken by name so the order is stable between requests.
+      (a, b) => b.lateDays - a.lateDays || a.employee.fullName.localeCompare(b.employee.fullName),
+    );
+
+    return {
+      month,
+      monthLabel: new Date(`${monthStart}T12:00:00Z`).toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }),
+      items,
+      totalLateDays: items.reduce((total, row) => total + row.lateDays, 0),
+    };
+  }
+
   /** An HR correction. Recalculates worked time and clears the review flag. */
   async correct(
     recordId: string,
@@ -525,6 +722,20 @@ export function classifyArrival(
   return compareClockTime(clockInTime, bufferUntil) <= 0
     ? AttendanceStatus.BUFFER
     : AttendanceStatus.LATE;
+}
+
+/**
+ * The last calendar day of a `YYYY-MM` month, as `YYYY-MM-DD`.
+ *
+ * Day 0 of the *next* month is the last day of this one, which is how February gets 28 or 29
+ * without a leap-year rule written here. Built in UTC so a server's own timezone cannot shift
+ * the boundary onto a neighbouring day.
+ */
+function lastDayOfMonth(month: string): string {
+  const [year = '1970', index = '01'] = month.split('-');
+  const end = new Date(Date.UTC(Number(year), Number(index), 0));
+
+  return end.toISOString().slice(0, 10);
 }
 
 /** Seconds worked in a session, counting an open one up to now. */

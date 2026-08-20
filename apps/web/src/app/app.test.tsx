@@ -28,6 +28,30 @@ afterEach(() => {
 });
 
 describe('App', () => {
+  it('holds a bootstrap account at the change-password screen and nowhere else', async () => {
+    // The seeded administrator arrives with a password that is written down in the project, so
+    // the whole application has to be out of reach until it is replaced. The server enforces
+    // this too -- `PasswordChangeGuard` refuses every route -- and this is the client half:
+    // the gate replaces the outlet, so the app shell never mounts and none of its queries run.
+    mockApi({ user: buildUser('ADMIN', { mustChangePassword: true }) });
+    renderApp('/dashboard');
+
+    expect(await screen.findByLabelText(/current password/i)).toBeInTheDocument();
+
+    // Not merely "the dashboard is absent": the navigation itself must not be reachable,
+    // otherwise the account could click straight past the gate.
+    expect(screen.queryByRole('navigation', { name: /main/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /today’s status/i })).not.toBeInTheDocument();
+  });
+
+  it('does not gate an ordinary account', async () => {
+    mockApi({ user: buildUser('ADMIN') });
+    renderApp('/dashboard');
+
+    expect(await screen.findByRole('heading', { name: /today’s status/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/current password/i)).not.toBeInTheDocument();
+  });
+
   it('sends anonymous visitors to the login screen', async () => {
     mockApi({ user: null });
     renderApp('/dashboard');
@@ -140,5 +164,43 @@ describe('App', () => {
     renderApp('/workforce');
 
     expect(await screen.findByRole('heading', { name: /today’s status/i })).toBeInTheDocument();
+  });
+
+  it('shows today’s late arrivals with a monthly tally, to an employee', async () => {
+    // Every role sees this panel. Lateness already reaches everybody through the clock-in
+    // notifications, so restricting it to managers would hide nothing.
+    mockApi({ user: buildUser('EMPLOYEE') });
+    renderApp('/dashboard');
+
+    expect(await screen.findByRole('heading', { name: /late today/i })).toBeInTheDocument();
+    expect(screen.getByText('Mukta Rahman')).toBeInTheDocument();
+    // 18 minutes past their own on-time threshold, and their third late day this month.
+    expect(screen.getByText(/18m late/)).toBeInTheDocument();
+    expect(screen.getByTitle(/3 late days in August 2026/i)).toBeInTheDocument();
+  });
+
+  it('asks only for the signed-in employee’s leave, even as HR', async () => {
+    // The regression this guards: the list endpoint returns *everybody* when given no
+    // `userId` and the caller holds `leave:read:any`. An unscoped request therefore put the
+    // whole organisation's leave on a screen headed "My Leaves", and offered HR an Edit
+    // control on requests the API would refuse to let them change.
+    const hr = buildUser('HR');
+    mockApi({ user: hr });
+    renderApp('/leaves');
+
+    await screen.findByRole('heading', { name: /request history/i });
+
+    // The client calls `fetch` with a `URL`, so read `href`. Stringifying a `RequestInfo`
+    // blindly can yield "[object Object]" and the assertion would pass on nonsense.
+    const requested = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.map(([input]) => {
+        if (input instanceof URL) return input.href;
+
+        return typeof input === 'string' ? input : input.url;
+      })
+      .find((url) => url.includes('/leave/requests?'));
+
+    expect(requested).toContain(`userId=${hr.id}`);
   });
 });

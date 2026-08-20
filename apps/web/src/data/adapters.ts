@@ -180,6 +180,7 @@ const STATUS_BY_API: Record<string, RequestStatus> = {
 export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {
   return {
     id: request.id,
+    employeeId: request.employee.id,
     leaveTypeId: request.leaveTypeId,
     kind: request.leaveTypeName.toLowerCase().replace(/\s+leave$/, '') as LeaveRequest['kind'],
     label: request.leaveTypeName,

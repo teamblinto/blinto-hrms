@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import {
+  AttendancePolicyBreakEntity,
   AttendancePolicyEntity,
   AttendancePolicyVersionEntity,
   DepartmentEntity,
@@ -21,6 +22,7 @@ import { ConfigurationService } from './configuration.service';
       HolidayEntity,
       AttendancePolicyEntity,
       AttendancePolicyVersionEntity,
+      AttendancePolicyBreakEntity,
     ]),
   ],
   controllers: [ConfigurationController],

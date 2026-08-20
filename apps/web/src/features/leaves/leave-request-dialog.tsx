@@ -6,6 +6,7 @@ import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useCancelLeaveRequest, useLeaveTypes, useUpdateLeaveRequest } from '@/data/queries';
 import type { LeaveRequest } from '@/data/types';
+import { useCurrentUser } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
 import { formatLongDate } from '@/lib/format';
 
@@ -25,12 +26,15 @@ function today(): string {
 }
 
 /**
- * One leave request, editable only while it is still awaiting a decision.
+ * One leave request, editable only by the person who filed it and only while it is still
+ * awaiting a decision.
  *
- * An approved or rejected request is shown read-only: changing the dates after HR has
- * ruled on it would silently alter what was actually decided, and the balance has already
- * moved. A pending one can still be corrected, and the server rewrites its reservation to
- * match the new dates.
+ * Two separate conditions, and both matter. An approved or rejected request is read-only
+ * because changing the dates after HR has ruled on it would silently alter what was
+ * decided, and the balance has already moved. Somebody else's request is read-only because
+ * amending a colleague's application is not a manager's job -- approving or declining it is,
+ * and that happens on Team Operations. The API enforces the same rule, so this only stops
+ * the interface offering a form that would be refused.
  */
 export function LeaveRequestDialog({
   onClose,
@@ -40,7 +44,8 @@ export function LeaveRequestDialog({
   const updateRequest = useUpdateLeaveRequest();
   const cancelRequest = useCancelLeaveRequest();
 
-  const editable = request.status === 'pending';
+  const isOwner = request.employeeId === useCurrentUser().id;
+  const editable = request.status === 'pending' && isOwner;
 
   const [leaveTypeId, setLeaveTypeId] = useState(request.leaveTypeId);
   const [startDate, setStartDate] = useState(request.startDate);
@@ -91,7 +96,9 @@ export function LeaveRequestDialog({
       description={
         editable
           ? 'Still awaiting a decision, so it can be corrected or withdrawn.'
-          : 'Already decided, so it is shown as it stands.'
+          : isOwner
+            ? 'Already decided, so it is shown as it stands.'
+            : 'Read-only. Approve or decline it from Team Operations.'
       }
       size="md"
       footer={

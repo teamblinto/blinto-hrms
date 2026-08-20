@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import { cn } from '@/lib/cn';
 import { initialsOf } from '@/lib/format';
 
@@ -20,12 +22,16 @@ const INITIAL_PALETTES = [
 ];
 
 export function Avatar({ className, name, size = 40, src }: AvatarProps): React.JSX.Element {
+  // Whether this particular URL failed to load. Keyed by `src` so a changed photo gets a
+  // fresh attempt rather than inheriting the last one's failure.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
   // Inline width/height rather than classes, because the size is a number a caller passes.
   // A responsive override is still possible: a `size-*` utility in `className` wins over
   // these, which is how the banner grows its avatar from `sm` up.
   const dimensions = { height: size, width: size };
 
-  if (src) {
+  if (src && failedSrc !== src) {
     return (
       <img
         src={src}
@@ -33,6 +39,19 @@ export function Avatar({ className, name, size = 40, src }: AvatarProps): React.
         width={size}
         height={size}
         style={dimensions}
+        /*
+         * Google's avatar host serves `lh3.googleusercontent.com` URLs that it will refuse
+         * for some referrers, which is one of the two reasons a Google photo "sometimes"
+         * fails to appear. Sending no referrer is what makes it reliable, and costs nothing
+         * for any other host.
+         */
+        referrerPolicy="no-referrer"
+        /*
+         * The other reason: these URLs expire and rotate. Falling back to the initials chip
+         * means a dead link degrades to the same thing as having no photo at all, rather than
+         * to the browser's broken-image icon -- which reads as the app being broken.
+         */
+        onError={() => setFailedSrc(src)}
         // A white ring plus a shadow, so an avatar stacked over a coloured header or
         // overlapping another avatar still reads as a separate disc.
         className={cn(

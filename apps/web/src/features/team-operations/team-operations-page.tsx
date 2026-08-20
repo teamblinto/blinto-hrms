@@ -24,9 +24,11 @@ import { ApiError } from '@/lib/api-client';
 import { BroadcastDialog } from '@/features/announcements/broadcast-dialog';
 import { CreateEventDialog } from '@/features/calendar/create-event-dialog';
 import { WorkforceStatusCard } from '@/features/dashboard/workforce-status-card';
+import { useClearSection } from '@/features/notifications/use-clear-section';
 import { formatShortDate } from '@/lib/format';
 import { useExport } from '@/lib/use-export';
 
+import { LateReportCard } from './late-report-card';
 import { RejectLeaveDialog } from './reject-leave-dialog';
 import { UpcomingEventsCard } from './upcoming-events-card';
 
@@ -45,6 +47,11 @@ function monthToDate(): { from: string; to: string } {
 }
 
 export function TeamOperationsPage(): React.JSX.Element {
+  // The approval queue is the whole point of this page, so opening it retires the count that
+  // sent you here. Shared with the Leaves item, which carries the same category -- see the
+  // note on `useClearSection`.
+  useClearSection('LEAVE');
+
   const navigate = useNavigate();
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [eventOpen, setEventOpen] = useState(false);
@@ -237,19 +244,24 @@ export function TeamOperationsPage(): React.JSX.Element {
         ) : null}
       </Card>
 
-      <Card className="p-6">
-        <div className="grid gap-5 sm:gap-6 xl:gap-8 xl:grid-cols-2">
-          <WorkforceStatusCard
-            members={members}
-            presentCount={data?.workforce.presentCount ?? 0}
-            onLeaveCount={data?.workforce.onLeaveCount ?? 0}
-          />
-          <UpcomingEventsCard
-            events={upcomingEvents.data ?? []}
-            onViewCalendar={() => void navigate(ROUTES.calendar)}
-          />
-        </div>
-      </Card>
+      {/*
+        Below the approval queue: the queue is what this page is for, while a monthly report
+        is something somebody comes looking for. It carries its own card, so it is not nested
+        inside the panel beneath it.
+      */}
+      <LateReportCard />
+
+      <div className="grid gap-5 sm:gap-6 xl:grid-cols-2 xl:gap-8">
+        <WorkforceStatusCard
+          members={members}
+          presentCount={data?.workforce.presentCount ?? 0}
+          onLeaveCount={data?.workforce.onLeaveCount ?? 0}
+        />
+        <UpcomingEventsCard
+          events={upcomingEvents.data ?? []}
+          onViewCalendar={() => void navigate(ROUTES.calendar)}
+        />
+      </div>
 
       {/* The API requires a reason on rejection, so the dialog collects one first. */}
       <RejectLeaveDialog

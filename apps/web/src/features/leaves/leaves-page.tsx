@@ -62,7 +62,10 @@ export function LeavesPage(): React.JSX.Element {
   const csv = useExport();
 
   const balances = useMyLeaveBalances();
-  const requests = useMyLeaveRequests(page, PAGE_SIZE);
+  // Explicitly the signed-in employee. The list endpoint widens to the whole organisation
+  // when it is given no filter and the caller can read others, which is what put everybody's
+  // leave on this screen for HR and administrators.
+  const requests = useMyLeaveRequests(user.id, page, PAGE_SIZE);
   const createRequest = useCreateLeaveRequest();
 
   const cards = (balances.data ?? []).map(toLeaveBalance);
@@ -145,7 +148,8 @@ export function LeavesPage(): React.JSX.Element {
               className="rounded-lg border border-line-400"
               disabled={csv.isPending}
               onClick={() => {
-                csv.run(() => exportsApi.leaveRequests());
+                // Scoped to this employee, matching the table it sits beside.
+                csv.run(() => exportsApi.leaveRequests({ userId: user.id }));
               }}
             >
               <Icon src={downloadIcon} size={14} />

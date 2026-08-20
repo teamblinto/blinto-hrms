@@ -16,6 +16,7 @@ import type {
 } from '@repo/types';
 import type { Request, Response } from 'express';
 
+import { AllowPasswordChange } from '../../common/decorators/allow-password-change.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -98,6 +99,7 @@ export class AuthController {
     return this.respondWithSession(result, response);
   }
 
+  @AllowPasswordChange()
   @Post('refresh')
   @Public()
   @Throttle({ default: REFRESH_RATE_LIMIT })
@@ -122,6 +124,7 @@ export class AuthController {
     }
   }
 
+  @AllowPasswordChange()
   @Post('logout')
   @Public()
   @HttpCode(HttpStatus.OK)
@@ -154,6 +157,7 @@ export class AuthController {
     return { success: true, revokedSessions };
   }
 
+  @AllowPasswordChange()
   @Get('me')
   @ApiOperation({ summary: 'Return the authenticated user' })
   @ApiOkResponse({ type: AuthenticatedUserDto })
@@ -164,6 +168,7 @@ export class AuthController {
     });
   }
 
+  @AllowPasswordChange()
   @Post('change-password')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

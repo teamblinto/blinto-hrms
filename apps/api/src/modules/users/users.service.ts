@@ -199,6 +199,33 @@ export class UsersService {
     return this.getById(id);
   }
 
+  /**
+   * Brings the stored photo back in line with Google's, on every Google sign-in.
+   *
+   * Without this an avatar was captured once, at signup, and never again -- so a person whose
+   * Google photo was missing that day never got one, and one whose photo changed kept the old
+   * URL until it expired and silently broke. Both looked like "sometimes the Google avatar
+   * does not show".
+   *
+   * A photo that did not come from Google is left alone: it was set deliberately, and Google
+   * has no claim on it. The test is the host, which is a heuristic, but the failure mode is
+   * mild in both directions -- at worst a Google photo is left stale, or a photo that merely
+   * happens to be hosted there is refreshed.
+   */
+  async syncGoogleAvatar(user: User, googleAvatarUrl: string | null): Promise<User> {
+    if (!googleAvatarUrl || user.avatarUrl === googleAvatarUrl) {
+      return user;
+    }
+
+    if (user.avatarUrl && !isGoogleAvatar(user.avatarUrl)) {
+      return user;
+    }
+
+    await this.users.update({ id: user.id }, { avatarUrl: googleAvatarUrl });
+
+    return this.getById(user.id);
+  }
+
   /** The approval queue, oldest first: whoever has waited longest is dealt with first. */
   findPending(): Promise<User[]> {
     return this.users.find({
@@ -429,5 +456,20 @@ export class UsersService {
     );
 
     return this.getById(id);
+  }
+}
+
+/**
+ * Whether a stored avatar came from Google's own image host.
+ *
+ * Parsed rather than matched as a substring: `evil.com/lh3.googleusercontent.com` contains
+ * the string but is not the host, and a check that can be fooled by a path is not a check.
+ */
+function isGoogleAvatar(url: string): boolean {
+  try {
+    return new URL(url).hostname.endsWith('.googleusercontent.com');
+  } catch {
+    // Not a URL at all, so it is not Google's -- leave it alone.
+    return false;
   }
 }

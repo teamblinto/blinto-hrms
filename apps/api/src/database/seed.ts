@@ -1,17 +1,16 @@
 import 'dotenv/config';
 
 import argon2 from 'argon2';
-import { randomBytes } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
 
 import { dataSource } from './data-source';
 import { nextEmployeeCode } from './employee-code';
 import {
+  AttendancePolicyBreakEntity,
   AttendancePolicyEntity,
   AttendancePolicyVersionEntity,
   DepartmentEntity,
   DesignationEntity,
-  LeaveTypeEntity,
   OrganizationSettingsEntity,
   UserEntity,
 } from './entities';
@@ -38,23 +37,31 @@ const DESIGNATIONS = [
   'Admin/CEO',
 ];
 
-/**
- * Colours match the leave-type accents in the web client's theme, so a type added later
- * through the admin screens renders consistently without a front-end change.
+/*
+ * Leave types are deliberately not seeded.
+ *
+ * How many kinds of leave a company grants, how many days each carries, and whether each is
+ * paid is a policy decision that belongs to the organisation, not to this file. Seeding a
+ * plausible set would be worse than leaving it empty: the rows would look like part of the
+ * product, and "15 days annual leave" would quietly become a default nobody chose. HR and
+ * administrators create them from Settings, and the screens that read them treat an empty
+ * list as a real state that says where to go.
  */
-const LEAVE_TYPES = [
-  { code: 'ANNUAL', name: 'Annual Leave', defaultDays: '15', color: '#0048b5', order: 1 },
-  { code: 'SICK', name: 'Sick Leave', defaultDays: '15', color: '#e7cf58', order: 2 },
-  { code: 'CASUAL', name: 'Casual Leave', defaultDays: '15', color: '#6b5f29', order: 3 },
-  {
-    code: 'COMPENSATORY',
-    name: 'Compensatory Leave',
-    defaultDays: '15',
-    color: '#2f8f6b',
-    order: 4,
-  },
-  { code: 'MATERNITY', name: 'Maternity Leave', defaultDays: '15', color: '#a4508b', order: 5 },
-];
+
+/**
+ * The first administrator, for a first run with nothing configured.
+ *
+ * A known password in the repository is only safe because it cannot survive first contact:
+ * the account is created with `mustChangePassword`, and `PasswordChangeGuard` refuses every
+ * route except changing it. Until that happens the session can do nothing else -- not through
+ * the interface, and not with a direct request either.
+ *
+ * Both values are overridable by `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`, and a real
+ * deployment should set them. Anyone who can read this file knows the default, so the guard
+ * is what stands between that and an open door, and the first sign-in is what closes it.
+ */
+const BOOTSTRAP_ADMIN_EMAIL = 'habiburmunna50@gmail.com';
+const BOOTSTRAP_ADMIN_PASSWORD = 'admin@12345678';
 
 /** Monday through Friday. Saturday and Sunday are the weekend. */
 const WORKING_DAYS = [1, 2, 3, 4, 5];
@@ -103,33 +110,6 @@ async function seedNamedRows<TEntity extends { name: string }>(
   }
 }
 
-async function seedLeaveTypes(manager: EntityManager): Promise<void> {
-  const repository = manager.getRepository(LeaveTypeEntity);
-  let created = 0;
-
-  for (const type of LEAVE_TYPES) {
-    if (await repository.findOne({ where: { code: type.code } })) {
-      continue;
-    }
-
-    await repository.save(
-      repository.create({
-        code: type.code,
-        name: type.name,
-        defaultDays: type.defaultDays,
-        color: type.color,
-        displayOrder: type.order,
-        isPaid: true,
-      }),
-    );
-    created += 1;
-  }
-
-  if (created > 0) {
-    console.log(`Seeded ${String(created)} leave types.`);
-  }
-}
-
 /**
  * Creates the default policy and its first version.
  *
@@ -155,7 +135,7 @@ async function seedAttendancePolicy(manager: EntityManager): Promise<AttendanceP
   }
 
   if (!(await versions.findOne({ where: { policyId: policy.id } }))) {
-    await versions.save(
+    const version = await versions.save(
       versions.create({
         policyId: policy.id,
         version: 1,
@@ -169,6 +149,20 @@ async function seedAttendancePolicy(manager: EntityManager): Promise<AttendanceP
         workingDays: WORKING_DAYS,
       }),
     );
+
+    // One slot rather than none, so the shift screen has something to show and HR edits a
+    // real example instead of guessing the shape from an empty table.
+    const breaks = manager.getRepository(AttendancePolicyBreakEntity);
+    await breaks.save([
+      breaks.create({
+        policyVersionId: version.id,
+        name: 'Lunch',
+        startTime: '13:00',
+        endTime: '14:00',
+        displayOrder: 0,
+      }),
+    ]);
+
     console.log('Seeded attendance policy version 1.');
   }
 
@@ -188,7 +182,7 @@ async function seedAdministrator(
   policy: AttendancePolicyEntity,
 ): Promise<void> {
   const users = manager.getRepository(UserEntity);
-  const email = (process.env.SEED_ADMIN_EMAIL ?? 'admin@hrms.local').trim().toLowerCase();
+  const email = (process.env.SEED_ADMIN_EMAIL ?? BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase();
   const existing = await users.findOne({ where: { email } });
 
   if (existing) {
@@ -204,10 +198,8 @@ async function seedAdministrator(
 
   const employeeCode = await nextEmployeeCode(manager);
 
-  // A generated password is printed once rather than persisted anywhere, so an
-  // unconfigured seed still produces a usable and non-guessable account.
   const configuredPassword = process.env.SEED_ADMIN_PASSWORD;
-  const password = configuredPassword ?? `${randomBytes(12).toString('base64url')}aA1!`;
+  const password = configuredPassword ?? BOOTSTRAP_ADMIN_PASSWORD;
 
   const leadership = await manager
     .getRepository(DepartmentEntity)
@@ -233,8 +225,8 @@ async function seedAdministrator(
   console.log(`Created administrator ${email} (${employeeCode})`);
 
   if (!configuredPassword) {
-    console.log(`Generated password (shown once): ${password}`);
-    console.log('Set SEED_ADMIN_PASSWORD to choose your own.');
+    console.log(`Bootstrap password: ${password}`);
+    console.log('It must be changed at first sign-in. Set SEED_ADMIN_PASSWORD to override it.');
   }
 }
 
@@ -259,9 +251,12 @@ async function main(): Promise<void> {
         (name, index) => ({ name, displayOrder: index + 1 }),
         'designations',
       );
-      await seedLeaveTypes(manager);
       const policy = await seedAttendancePolicy(manager);
       await seedAdministrator(manager, policy);
+
+      // Named explicitly: without it a fresh install looks complete while nobody can apply
+      // for leave, and the reason is a deliberate decision rather than a missing step.
+      console.log('No leave types were created -- add them in Settings > Leave Types.');
     });
   } finally {
     await dataSource.destroy();

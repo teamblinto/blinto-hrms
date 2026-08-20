@@ -90,6 +90,14 @@ export interface TodayStatus {
 
 export interface LeaveRequest {
   id: string;
+  /**
+   * Who filed it.
+   *
+   * Carried even on a screen that only ever shows your own, because the edit controls key
+   * off it: a manager may approve or decline anybody's request but may only edit their own,
+   * and a component cannot enforce that without knowing whose it is.
+   */
+  employeeId: string;
   /** Needed to pre-select the type when editing, which the label alone cannot do. */
   leaveTypeId: string;
   kind: LeaveKind;

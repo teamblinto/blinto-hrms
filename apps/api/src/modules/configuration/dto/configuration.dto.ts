@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsHexColor,
@@ -16,6 +17,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 /** `HH:MM` or `HH:MM:SS`, which is what a PostgreSQL `time` column accepts. */
@@ -182,6 +184,23 @@ export class HolidayQueryDto extends IncludeInactiveDto {
   year?: number;
 }
 
+/** One named slot in the day. HR sets the name and the time; there is nothing else to set. */
+export class PolicyBreakDto {
+  @ApiProperty({ example: 'Lunch', maxLength: 60 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(60)
+  name!: string;
+
+  @ApiProperty({ example: '13:00' })
+  @Matches(CLOCK_TIME, { message: 'must be HH:MM or HH:MM:SS' })
+  startTime!: string;
+
+  @ApiProperty({ example: '14:00' })
+  @Matches(CLOCK_TIME, { message: 'must be HH:MM or HH:MM:SS' })
+  endTime!: string;
+}
+
 /**
  * A change to the attendance rules. Always creates a new version rather than editing
  * the current one, so `effectiveFrom` must be later than the version it supersedes.
@@ -215,6 +234,18 @@ export class UpdateAttendancePolicyDto {
   @Min(1, { each: true })
   @Max(7, { each: true })
   workingDays!: number[];
+
+  @ApiPropertyOptional({
+    type: [PolicyBreakDto],
+    description:
+      'The complete slot schedule. Sent whole rather than as changes, because this writes a new version and there is no existing row to patch; omitting it means a day with no scheduled slots.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => PolicyBreakDto)
+  breaks?: PolicyBreakDto[];
 
   @ApiProperty({ format: 'date', example: '2026-09-01' })
   @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })

@@ -66,3 +66,19 @@ export function humanizeEnum(value: string): string {
 
   return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(' ');
 }
+
+/**
+ * Whether a string is a bare persisted enum value rather than a sentence.
+ *
+ * Used where a field carries either — a notification's `body` is a date range for leave, an
+ * employee code for a new joiner, and the attendance status for a clock-in — so the caller
+ * can render a status as a badge and prose as prose.
+ *
+ * Matched by shape rather than against a list of known values, so a status the server adds
+ * later is recognised without a change here. Digits and spaces are excluded deliberately:
+ * that is what keeps `BLT-0004`, `27 Aug`, and `Clocked in at 09:08` from being mistaken for
+ * statuses.
+ */
+export function isEnumToken(value: string): boolean {
+  return /^[A-Z][A-Z_]*$/.test(value);
+}

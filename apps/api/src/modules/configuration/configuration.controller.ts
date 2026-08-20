@@ -13,7 +13,7 @@ import { Permissions } from '../../common/decorators/permissions.decorator';
 import { Permission } from '../rbac/permission';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
-import { ConfigurationService } from './configuration.service';
+import { ConfigurationService, toAttendancePolicy } from './configuration.service';
 import {
   CreateHolidayDto,
   CreateLeaveTypeDto,
@@ -170,24 +170,14 @@ export class ConfigurationController {
   }
 
   @Get('attendance-policy')
-  @ApiOperation({ summary: 'The attendance rules currently in force' })
+  @ApiOperation({
+    summary: 'The attendance rules currently in force: shift, grace, breaks, working days',
+  })
   @ApiOkResponse({ description: 'Null when no policy has been configured.' })
   async attendancePolicy(): Promise<AttendancePolicy | null> {
     const version = await this.configuration.currentPolicy();
 
-    return version
-      ? {
-          id: version.id,
-          name: 'Standard Shift',
-          workStartTime: version.workStartTime,
-          workEndTime: version.workEndTime,
-          onTimeUntil: version.onTimeUntil,
-          bufferUntil: version.bufferUntil,
-          workingDays: version.workingDays,
-          effectiveFrom: version.effectiveFrom,
-          version: version.version,
-        }
-      : null;
+    return version ? toAttendancePolicy(version) : null;
   }
 
   @Post('attendance-policy')
@@ -201,19 +191,13 @@ export class ConfigurationController {
     @Body() dto: UpdateAttendancePolicyDto,
     @CurrentUser('id') actorUserId: string,
   ): Promise<AttendancePolicy> {
-    const version = await this.configuration.updatePolicy(dto, actorUserId);
-
-    return {
-      id: version.id,
-      name: 'Standard Shift',
-      workStartTime: version.workStartTime,
-      workEndTime: version.workEndTime,
-      onTimeUntil: version.onTimeUntil,
-      bufferUntil: version.bufferUntil,
-      workingDays: version.workingDays,
-      effectiveFrom: version.effectiveFrom,
-      version: version.version,
-    };
+    return toAttendancePolicy(
+      await this.configuration.updatePolicy(
+        // Absent means a day with no scheduled slots.
+        { ...dto, breaks: dto.breaks ?? [] },
+        actorUserId,
+      ),
+    );
   }
 
   @Get('organization')

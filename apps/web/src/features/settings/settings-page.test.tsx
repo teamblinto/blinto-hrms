@@ -1,0 +1,199 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { App } from '@/app/app';
+import { SessionProvider } from '@/features/auth/session-provider';
+import { buildUser, LEAVE_TYPES, mockApi } from '@/test/api-mock';
+
+const POLICY = {
+  id: '77777777-7777-4777-8777-777777777777',
+  name: 'Standard Shift',
+  workStartTime: '09:00:00',
+  workEndTime: '18:00:00',
+  onTimeUntil: '09:30:00',
+  bufferUntil: '09:45:00',
+  // Sunday to Thursday, so the weekend is Friday and Saturday.
+  workingDays: [7, 1, 2, 3, 4],
+  breaks: [
+    {
+      id: '88888888-8888-4888-8888-888888888888',
+      name: 'Lunch',
+      startTime: '13:00:00',
+      endTime: '14:00:00',
+    },
+  ],
+  effectiveFrom: '2026-01-01',
+  version: 3,
+};
+
+const ORGANIZATION = {
+  organizationName: 'Blinto',
+  timezone: 'Asia/Dhaka',
+  employeeCodePrefix: 'BLT',
+  leaveYearStartMonth: 1,
+  currencyCode: 'BDT',
+};
+
+/**
+ * The routes the settings screen reads. Supplied explicitly because the mock answers 404 for
+ * anything it was not given, so a screen calling a URL nobody expected fails the test rather
+ * than rendering an empty panel that looks fine.
+ */
+const SETTINGS_ROUTES = {
+  '/configuration/attendance-policy': POLICY,
+  '/configuration/holidays': [],
+  '/configuration/organization': ORGANIZATION,
+};
+
+function renderSettings(role: 'ADMIN' | 'HR' | 'EMPLOYEE'): void {
+  mockApi({ user: buildUser(role), routes: SETTINGS_ROUTES });
+
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/settings']}>
+        <SessionProvider>
+          <App />
+        </SessionProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('settings screen', () => {
+  it('is reachable at /settings and opens on leave types', async () => {
+    renderSettings('HR');
+
+    expect(await screen.findByRole('heading', { name: /^leave types$/i })).toBeInTheDocument();
+    // Awaited separately from the heading: the panel header renders while the list is still
+    // in flight, so a synchronous query here would race the request rather than test it.
+    expect(
+      await screen.findByText(`${String(LEAVE_TYPES[0]!.defaultDays)} days`),
+    ).toBeInTheDocument();
+  });
+
+  it('lets HR add a leave type and set its days and payment', async () => {
+    const user = userEvent.setup();
+    renderSettings('HR');
+
+    await user.click(await screen.findByRole('button', { name: /add leave type/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText(/name/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/days per year/i)).toBeInTheDocument();
+    expect(within(dialog).getByRole('switch', { name: /paid leave/i })).toBeInTheDocument();
+
+    // The machine identifier is derived from the name rather than typed, and shown back so
+    // it is never a surprise after the fact.
+    await user.type(within(dialog).getByLabelText(/name/i), 'Study Leave');
+    expect(within(dialog).getByText(/STUDY/)).toBeInTheDocument();
+  });
+
+  it('shows the shift, the arrival cutoff, and the slots as they stand', async () => {
+    const user = userEvent.setup();
+    renderSettings('HR');
+
+    await user.click(await screen.findByRole('tab', { name: /shift & working days/i }));
+
+    expect(await screen.findByText('9:00 am – 6:00 pm')).toBeInTheDocument();
+    expect(screen.getByText('9:30 am')).toBeInTheDocument();
+    expect(screen.getByText('9:45 am')).toBeInTheDocument();
+    // The weekend is stated in words, not as the ISO numbers it is stored as.
+    expect(screen.getByText('Friday and Saturday')).toBeInTheDocument();
+    expect(screen.getByText(/Lunch/)).toBeInTheDocument();
+  });
+
+  it('lets any slot be renamed, retimed, or removed -- none are privileged', async () => {
+    const user = userEvent.setup();
+    renderSettings('HR');
+
+    await user.click(await screen.findByRole('tab', { name: /shift & working days/i }));
+    await user.click(await screen.findByRole('button', { name: /change shift/i }));
+
+    expect(await screen.findByLabelText(/last arrival time/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/buffer time/i)).toBeInTheDocument();
+
+    const slots = screen.getByRole('group', { name: /daily slots/i });
+
+    // The stored policy has Lunch and nothing else, so that is exactly what shows: the form
+    // does not invent slots the organisation removed.
+    expect(within(slots).getAllByLabelText(/slot name/i)).toHaveLength(1);
+    expect(within(slots).getByRole('button', { name: /remove lunch/i })).toBeInTheDocument();
+
+    // Lunch is removable like any other slot, and an empty schedule is a legitimate answer.
+    await user.click(within(slots).getByRole('button', { name: /remove lunch/i }));
+    expect(within(slots).queryByLabelText(/slot name/i)).not.toBeInTheDocument();
+    expect(within(slots).getByText(/no slots/i)).toBeInTheDocument();
+  });
+
+  it('merges two slots into one by renaming and retiming it', async () => {
+    const user = userEvent.setup();
+    renderSettings('HR');
+
+    await user.click(await screen.findByRole('tab', { name: /shift & working days/i }));
+    await user.click(await screen.findByRole('button', { name: /change shift/i }));
+
+    const slots = await screen.findByRole('group', { name: /daily slots/i });
+
+    // An office running one combined break rather than a separate lunch and game hour:
+    // rename the row it has and widen its window. Nothing blocks it.
+    const name = within(slots).getByLabelText(/slot name/i);
+    await user.clear(name);
+    await user.type(name, 'Lunch & Game');
+
+    expect(within(slots).getByDisplayValue('Lunch & Game')).toBeInTheDocument();
+    expect(within(slots).getByRole('button', { name: /remove lunch & game/i })).toBeInTheDocument();
+  });
+
+  it('offers a suggestion only while that slot is absent, so it cannot be duplicated', async () => {
+    const user = userEvent.setup();
+    renderSettings('HR');
+
+    await user.click(await screen.findByRole('tab', { name: /shift & working days/i }));
+    await user.click(await screen.findByRole('button', { name: /change shift/i }));
+
+    const slots = await screen.findByRole('group', { name: /daily slots/i });
+
+    // Lunch is already stored, so it is not offered; Game is not, so it is.
+    expect(within(slots).queryByRole('button', { name: /^\+ Lunch$/ })).not.toBeInTheDocument();
+
+    await user.click(within(slots).getByRole('button', { name: /^\+ Game$/ }));
+    expect(within(slots).getAllByLabelText(/slot name/i)).toHaveLength(2);
+    // Having been added, it stops being offered.
+    expect(within(slots).queryByRole('button', { name: /^\+ Game$/ })).not.toBeInTheDocument();
+  });
+
+  it('tells an employee who may change the rules instead of hiding them', async () => {
+    const user = userEvent.setup();
+    renderSettings('EMPLOYEE');
+
+    // The allocations govern them, so they are readable...
+    expect(
+      await screen.findByText(/only hr and administrators can add a leave type/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add leave type/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /shift & working days/i }));
+    expect(await screen.findByText(/only hr and administrators can change the shift/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /change shift/i })).not.toBeInTheDocument();
+  });
+
+  it('reserves the organisation section for an administrator', async () => {
+    const user = userEvent.setup();
+    renderSettings('HR');
+
+    await user.click(await screen.findByRole('tab', { name: /organisation/i }));
+
+    // HR may read the timezone but not change it, matching the server's `config:settings`.
+    expect(await screen.findByText(/only an administrator can change these/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/timezone/i)).toBeDisabled();
+  });
+});

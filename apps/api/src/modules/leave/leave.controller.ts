@@ -158,9 +158,13 @@ export class LeaveController {
 
   @Get('requests/pending')
   @Permissions(Permission.LEAVE_APPROVE)
-  @ApiOperation({ summary: 'The approval queue, emergencies first' })
-  pending(): Promise<LeaveRequest[]> {
-    return this.leave.pending();
+  @ApiOperation({
+    summary: 'The approval queue, emergencies first',
+    description:
+      'Excludes your own request: deciding it is refused, so offering it as a decision would be a task that cannot be completed.',
+  })
+  pending(@CurrentUser('id') reviewerUserId: string): Promise<LeaveRequest[]> {
+    return this.leave.pending(reviewerUserId);
   }
 
   @Get('requests/:id')

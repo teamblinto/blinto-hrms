@@ -13,6 +13,7 @@ import {
 import { useClockMutation, useEmployeeDashboard } from '@/data/queries';
 import { useCurrentUser } from '@/features/auth/session-context';
 
+import { LateArrivalsCard } from './late-arrivals-card';
 import { LeaveBalancesCard } from './leave-balances-card';
 import { TodayStatusCard } from './today-status-card';
 import { WorkforceStatusCard } from './workforce-status-card';
@@ -49,17 +50,6 @@ export function DashboardPage(): React.JSX.Element {
     clock.mutate(clockedIn ? 'out' : 'in');
   };
 
-  // Admins see the org-wide roster where an employee sees their own balances.
-  const isAdmin = user.role === 'admin';
-
-  const workforceCard = (
-    <WorkforceStatusCard
-      members={members}
-      presentCount={data.workforce.presentCount}
-      onLeaveCount={data.workforce.onLeaveCount}
-    />
-  );
-
   return (
     <>
       <ProfileBanner
@@ -78,20 +68,20 @@ export function DashboardPage(): React.JSX.Element {
         }
       />
 
+      {/*
+        Two halves. The left one is itself split, so the workforce board and today's late
+        arrivals take a quarter of the page each: both answer "what is happening right now",
+        and neither needs half a screen to do it. The right half is the card about you.
+      */}
       <div className="stagger grid gap-5 sm:gap-6 xl:grid-cols-2 xl:gap-8">
-        {isAdmin ? (
-          workforceCard
-        ) : (
-          <LeaveBalancesCard
-            balances={balances}
-            onViewAll={() => void navigate(ROUTES.leaves)}
-            footer={
-              <Button fullWidth onClick={() => void navigate(ROUTES.leaves)}>
-                Request a Leave
-              </Button>
-            }
+        <div className="grid gap-5 sm:grid-cols-2 sm:gap-6">
+          <WorkforceStatusCard
+            members={members}
+            presentCount={data.workforce.presentCount}
+            onLeaveCount={data.workforce.onLeaveCount}
           />
-        )}
+          <LateArrivalsCard lateToday={data.lateToday} />
+        </div>
 
         <TodayStatusCard
           status={status}
@@ -104,19 +94,25 @@ export function DashboardPage(): React.JSX.Element {
         />
       </div>
 
+      {/*
+        Your own figures below the shared ones. Balances are shown to every role, including
+        administrators: an admin takes leave like anybody else, and the previous arrangement --
+        which gave them the workforce board *instead* -- is what let the board be rendered
+        twice on one screen without anyone noticing.
+      */}
       <div className="stagger grid gap-5 sm:gap-6 xl:grid-cols-2 xl:gap-8">
-        {isAdmin ? (
-          <>
-            <WorkingDaysCard days={workingDays} />
-            {workforceCard}
-          </>
-        ) : (
-          <>
-            {workforceCard}
-            <WorkingDaysCard days={workingDays} />
-          </>
-        )}
+        <LeaveBalancesCard
+          balances={balances}
+          onViewAll={() => void navigate(ROUTES.leaves)}
+          footer={
+            <Button fullWidth onClick={() => void navigate(ROUTES.leaves)}>
+              Request a Leave
+            </Button>
+          }
+        />
+        <WorkingDaysCard days={workingDays} />
       </div>
+
     </>
   );
 }

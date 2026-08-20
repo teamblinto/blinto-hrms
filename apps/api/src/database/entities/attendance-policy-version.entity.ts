@@ -6,10 +6,12 @@ import {
   Index,
   JoinColumn,
   ManyToOne,
+  OneToMany,
   PrimaryGeneratedColumn,
   Unique,
 } from 'typeorm';
 
+import { AttendancePolicyBreakEntity } from './attendance-policy-break.entity';
 import { AttendancePolicyEntity } from './attendance-policy.entity';
 
 /**
@@ -76,4 +78,8 @@ export class AttendancePolicyVersionEntity {
   })
   @JoinColumn({ name: 'policy_id' })
   policy!: AttendancePolicyEntity;
+
+  /** Lunch, breakfast, and any other scheduled break, in start-time order. */
+  @OneToMany(() => AttendancePolicyBreakEntity, (item) => item.policyVersion)
+  breaks!: AttendancePolicyBreakEntity[];
 }

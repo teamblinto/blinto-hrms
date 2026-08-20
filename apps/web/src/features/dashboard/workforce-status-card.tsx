@@ -20,10 +20,10 @@ export function WorkforceStatusCard({
 }: WorkforceStatusCardProps): React.JSX.Element {
   return (
     <Card className={className}>
-      <div className="flex h-full flex-col p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line-300 pb-4">
-          <h2 className="flex items-center gap-3 font-display text-2xl font-bold text-ink-800">
-            <Icon src={usersIcon} size={24} className="h-3 w-6" />
+      <div className="flex h-full flex-col p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-300 pb-4">
+          <h2 className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-ink-800 sm:text-2xl">
+            <Icon src={usersIcon} size={20} className="h-3 w-5" />
             Workforce Status
           </h2>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
