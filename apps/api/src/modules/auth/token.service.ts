@@ -1,13 +1,15 @@
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { IsNull, LessThan, MoreThan, Repository } from 'typeorm';
 
 import type { Environment } from '../../config/environment';
-import { PrismaService } from '../../database/prisma.service';
-import type { Role } from '../../generated/prisma/enums';
-import { UserStatus } from '../../generated/prisma/enums';
-import type { User } from '../../generated/prisma/client';
+import { SessionEntity } from '../../database/entities';
+import type { User } from '../../database/entities';
+import type { Role } from '../../database/enums';
+import { UserStatus } from '../../database/enums';
 import { AuthErrorCode } from './auth.constants';
 
 /** Claims carried by the access token. */
@@ -62,7 +64,8 @@ export class TokenService {
   private readonly refreshTtlSeconds: number;
 
   constructor(
-    private readonly prisma: PrismaService,
+    @InjectRepository(SessionEntity)
+    private readonly sessions: Repository<SessionEntity>,
     private readonly jwt: JwtService,
     config: ConfigService<Environment, true>,
   ) {
@@ -90,9 +93,9 @@ export class TokenService {
     context: SessionContext,
   ): Promise<{ tokens: IssuedTokens; user: User }> {
     const parsed = this.parseRefreshToken(rawRefreshToken);
-    const session = await this.prisma.session.findUnique({
+    const session = await this.sessions.findOne({
       where: { id: parsed.sessionId },
-      include: { user: true },
+      relations: { user: true },
     });
 
     if (!session || !this.secretMatches(parsed.secret, session.refreshTokenHash)) {
@@ -149,7 +152,7 @@ export class TokenService {
       return 0;
     }
 
-    const session = await this.prisma.session.findUnique({ where: { id: parsed.sessionId } });
+    const session = await this.sessions.findOne({ where: { id: parsed.sessionId } });
 
     if (!session || !this.secretMatches(parsed.secret, session.refreshTokenHash)) {
       return 0;
@@ -158,22 +161,12 @@ export class TokenService {
     return this.revokeFamily(session.familyId);
   }
 
-  async revokeSession(sessionId: string): Promise<number> {
-    const result = await this.prisma.session.updateMany({
-      where: { id: sessionId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-
-    return result.count;
+  revokeSession(sessionId: string): Promise<number> {
+    return this.revokeWhere({ id: sessionId });
   }
 
-  async revokeAllForUser(userId: string): Promise<number> {
-    const result = await this.prisma.session.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-
-    return result.count;
+  revokeAllForUser(userId: string): Promise<number> {
+    return this.revokeWhere({ userId });
   }
 
   /**
@@ -183,13 +176,13 @@ export class TokenService {
    * Returning `null` means the family was revoked (logout) or has expired, so the
    * presented access token must be refused even though its signature is still valid.
    */
-  loadLiveSessionForFamily(
-    familyId: string,
-  ): Promise<({ user: User } & { id: string; familyId: string }) | null> {
-    return this.prisma.session.findFirst({
-      where: { familyId, revokedAt: null, expiresAt: { gt: new Date() } },
-      orderBy: { createdAt: 'desc' },
-      include: { user: true },
+  loadLiveSessionForFamily(familyId: string): Promise<SessionEntity | null> {
+    return this.sessions.findOne({
+      where: { familyId, revokedAt: IsNull(), expiresAt: MoreThan(new Date()) },
+      order: { createdAt: 'DESC' },
+      // The department and designation names appear beside the user on nearly every
+      // screen, so they are loaded with the principal rather than fetched per request.
+      relations: { user: { department: true, designation: true } },
     });
   }
 
@@ -206,11 +199,9 @@ export class TokenService {
 
   /** Deletes revoked and expired rows. Intended for a scheduled cleanup job. */
   async pruneExpiredSessions(): Promise<number> {
-    const result = await this.prisma.session.deleteMany({
-      where: { expiresAt: { lt: new Date() } },
-    });
+    const result = await this.sessions.delete({ expiresAt: LessThan(new Date()) });
 
-    return result.count;
+    return result.affected ?? 0;
   }
 
   /**
@@ -227,23 +218,24 @@ export class TokenService {
     const secret = randomBytes(REFRESH_SECRET_BYTES).toString('base64url');
     const expiresAt = new Date(Date.now() + this.refreshTtlSeconds * 1000);
 
-    const session = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.session.create({
-        data: {
+    const session = await this.sessions.manager.transaction(async (manager) => {
+      const repository = manager.getRepository(SessionEntity);
+      const created = await repository.save(
+        repository.create({
           userId: user.id,
           familyId,
           refreshTokenHash: this.hashSecret(secret),
           expiresAt,
           userAgent: context.userAgent?.slice(0, 512) ?? null,
           ipAddress: context.ipAddress?.slice(0, 64) ?? null,
-        },
-      });
+        }),
+      );
 
       if (replacesSessionId) {
-        await tx.session.update({
-          where: { id: replacesSessionId },
-          data: { revokedAt: new Date(), replacedById: created.id },
-        });
+        await repository.update(
+          { id: replacesSessionId },
+          { revokedAt: new Date(), replacedById: created.id },
+        );
       }
 
       return created;
@@ -265,13 +257,24 @@ export class TokenService {
     };
   }
 
-  private async revokeFamily(familyId: string): Promise<number> {
-    const result = await this.prisma.session.updateMany({
-      where: { familyId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+  private revokeFamily(familyId: string): Promise<number> {
+    return this.revokeWhere({ familyId });
+  }
 
-    return result.count;
+  /**
+   * Revokes every live session matching the criteria and reports how many changed.
+   * The `revokedAt: IsNull()` term makes revocation idempotent: re-running it reports
+   * zero rather than re-stamping sessions that were already ended.
+   */
+  private async revokeWhere(
+    criteria: Partial<Pick<SessionEntity, 'id' | 'userId' | 'familyId'>>,
+  ): Promise<number> {
+    const result = await this.sessions.update(
+      { ...criteria, revokedAt: IsNull() },
+      { revokedAt: new Date() },
+    );
+
+    return result.affected ?? 0;
   }
 
   private parseRefreshToken(raw: string): { sessionId: string; secret: string } {

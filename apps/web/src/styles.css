@@ -62,7 +62,64 @@
   /* Layout */
   --spacing-sidebar: 232px;
   --shadow-field: 5px 2px 10px 3px rgb(0 0 0 / 0.05);
-  --shadow-card: 0 1px 2px 0 rgb(10 13 20 / 0.03);
+
+  /*
+   * Elevation ladder.
+   *
+   * Every level is tinted with the ink colour rather than pure black: a neutral-grey
+   * shadow over a warm-white surface reads as dirt, while a shadow that shares the text
+   * hue reads as depth. Each is two layers -- a tight contact shadow that defines the
+   * edge, and a wider diffuse one that lifts it -- which is what separates a surface
+   * sitting *on* the page from one floating above it.
+   */
+  --shadow-card: 0 1px 2px 0 rgb(9 20 38 / 0.04), 0 1px 3px 0 rgb(9 20 38 / 0.03);
+  --shadow-card-hover: 0 2px 4px -1px rgb(9 20 38 / 0.06), 0 8px 16px -4px rgb(9 20 38 / 0.08);
+  --shadow-panel: 0 4px 6px -2px rgb(9 20 38 / 0.05), 0 12px 24px -6px rgb(9 20 38 / 0.1);
+  --shadow-float: 0 8px 12px -4px rgb(9 20 38 / 0.08), 0 24px 48px -12px rgb(9 20 38 / 0.18);
+  /* Primary buttons carry a shadow in their own hue, so the lift looks lit rather than smudged. */
+  --shadow-brand: 0 1px 2px 0 rgb(0 72 181 / 0.16), 0 4px 12px -2px rgb(0 102 255 / 0.24);
+
+  /* One curve for everything that moves: a gentle ease-out that settles rather than stops. */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-fade-in: fade-in 0.18s var(--ease-out-soft) both;
+  --animate-scale-in: scale-in 0.2s var(--ease-out-soft) both;
+  --animate-slide-up: slide-up 0.22s var(--ease-out-soft) both;
+  --animate-rise: rise 0.3s var(--ease-out-soft) both;
+}
+
+/*
+ * Entrances only, and short ones.
+ *
+ * A dialog or dropdown appearing instantly reads as a glitch, so each gets 200ms of
+ * movement to say where it came from. Nothing loops, nothing animates on exit -- a closing
+ * panel that lingers makes an interface feel slow, which is the opposite of polish.
+ */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+}
+
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 @layer base {
@@ -92,16 +149,151 @@
     margin: 0;
   }
 
-  :where(button, [role='button'], a, input, select, textarea):focus-visible {
+  /*
+   * Keyboard focus, and only keyboard focus.
+   *
+   * A ring plus a halo rather than a bare outline: the outline states the boundary and the
+   * soft box-shadow makes it visible against a white card, where a 2px line alone is easy
+   * to lose. Mouse users never see it, which is why it can afford to be this loud.
+   */
+  :where(button, [role='button'], [role='switch'], a, input, select, textarea):focus-visible {
     outline: 2px solid var(--color-brand-500);
     outline-offset: 2px;
-    border-radius: 4px;
+    box-shadow: 0 0 0 6px rgb(0 102 255 / 0.12);
+    border-radius: 6px;
+  }
+
+  /* Respected everywhere: motion here is decoration, never information. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
 @layer utilities {
-  /* Keeps long tables scrollable without letting the page scroll sideways. */
+  /*
+   * Keeps long tables scrollable without letting the page scroll sideways, and gives the
+   * scrollbar a colour that belongs to the design rather than the operating system.
+   */
   .scrollbar-thin {
     scrollbar-width: thin;
+    scrollbar-color: var(--color-line-400) transparent;
+  }
+
+  /*
+   * Turns a data table into a stack of cards on narrow screens.
+   *
+   * A table of eight columns cannot be made to fit a 375px phone, and the usual answer --
+   * leaving it to scroll sideways -- means the reader has to swipe to find out whether a
+   * request was approved. So below `md` the table stops being a table: each row becomes a
+   * card and each cell carries its own column heading, taken from `data-label`.
+   *
+   * Done in CSS against one set of markup rather than by rendering a separate mobile list.
+   * Two renderings of the same data drift apart the moment either is edited, and every cell
+   * would need adding twice.
+   *
+   * The `!important` on `min-width` is load-bearing: `DataTable` sets a minimum width as an
+   * inline style, and an inline style beats any selector without it.
+   */
+  @media (width < 48rem) {
+    .table-cards {
+      min-width: 0 !important;
+    }
+
+    /* The headings move into the cells, so the header row has nothing left to say. */
+    .table-cards thead {
+      display: none;
+    }
+
+    .table-cards tbody,
+    .table-cards tr,
+    .table-cards td {
+      display: block;
+      width: 100%;
+    }
+
+    .table-cards tr {
+      margin-bottom: 0.75rem;
+      border: 1px solid var(--color-line-300);
+      border-radius: 0.875rem;
+      background: var(--color-white);
+      padding: 0.5rem 1rem;
+      box-shadow: var(--shadow-card);
+    }
+
+    .table-cards tr:last-child {
+      margin-bottom: 0;
+    }
+
+    /* Label left, value right: the same left-to-right reading a table row gives. */
+    .table-cards td {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.4375rem 0 !important;
+      text-align: right;
+    }
+
+    .table-cards td + td {
+      border-top: 1px solid var(--color-line-200);
+    }
+
+    .table-cards td::before {
+      content: attr(data-label);
+      flex: 0 0 auto;
+      text-align: left;
+      font-size: 0.6875rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--color-ink-400);
+    }
+
+    /*
+     * A cell with no label -- the row's action buttons, usually -- spans the card instead of
+     * sitting in a label/value pair, since there is no heading worth repeating.
+     */
+    .table-cards td:not([data-label]) {
+      justify-content: flex-end;
+    }
+
+    .table-cards td:not([data-label])::before {
+      content: none;
+    }
+  }
+
+  /*
+   * Staggers the children of a list or grid so a screenful arrives as a wave rather than a
+   * flash. Six steps, then it stops -- past that the last rows would visibly lag.
+   */
+  .stagger > * {
+    animation: var(--animate-rise);
+  }
+
+  .stagger > *:nth-child(2) {
+    animation-delay: 40ms;
+  }
+
+  .stagger > *:nth-child(3) {
+    animation-delay: 80ms;
+  }
+
+  .stagger > *:nth-child(4) {
+    animation-delay: 120ms;
+  }
+
+  .stagger > *:nth-child(5) {
+    animation-delay: 160ms;
+  }
+
+  .stagger > *:nth-child(n + 6) {
+    animation-delay: 200ms;
   }
 }

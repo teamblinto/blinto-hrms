@@ -1,22 +1,46 @@
 import { ForbiddenException, type ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { Role, UserStatus } from '../../generated/prisma/enums';
+import { Role, UserStatus } from '../../database/enums';
 import { Permission } from '../../modules/rbac/permission';
 import type { RequestUser } from '../types/request-user';
 import { PermissionsGuard } from './permissions.guard';
 import { RolesGuard } from './roles.guard';
 
+/**
+ * The principal carries the whole user row, but authorization only ever reads `role`.
+ * The rest is filled in to satisfy the type without implying the guards depend on it.
+ */
 function buildUser(role: Role): RequestUser {
   return {
     id: '11111111-1111-4111-8111-111111111111',
+    employeeCode: 'BLT-0001',
     email: 'user@example.com',
     firstName: 'Test',
     lastName: 'User',
+    phone: null,
+    avatarUrl: null,
+    joinedOn: null,
     role,
     status: UserStatus.ACTIVE,
-    createdAt: new Date(),
+    departmentId: null,
+    designationId: null,
+    attendancePolicyId: null,
+    googleSub: null,
+    approvedById: null,
+    approvedAt: null,
+    approvedBy: null,
+    hasPassword: true,
+    department: null,
+    designation: null,
+    attendancePolicy: null,
+    mustChangePassword: false,
+    failedLoginAttempts: 0,
+    lockedUntil: null,
     lastLoginAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    deletedAt: null,
     sessionId: '22222222-2222-4222-8222-222222222222',
   };
 }

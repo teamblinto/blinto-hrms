@@ -1,0 +1,257 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsBoolean,
+  IsDateString,
+  IsHexColor,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
+
+/** `HH:MM` or `HH:MM:SS`, which is what a PostgreSQL `time` column accepts. */
+const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+
+export class IncludeInactiveDto {
+  @ApiPropertyOptional({ default: false, description: 'Include deactivated rows.' })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => value === 'true' || value === true)
+  @IsBoolean()
+  includeInactive?: boolean;
+}
+
+export class CreateNamedDto {
+  @ApiProperty({ example: 'Engineering', maxLength: 100 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  name!: string;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string;
+}
+
+export class UpdateNamedDto {
+  @ApiPropertyOptional({ maxLength: 100 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  name?: string;
+
+  @ApiPropertyOptional({ description: 'Set false to retire without deleting.' })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class CreateLeaveTypeDto {
+  @ApiProperty({ example: 'STUDY', maxLength: 40 })
+  @IsString()
+  @Matches(/^[A-Z][A-Z0-9_]*$/, { message: 'must be upper-case letters, digits, and underscores' })
+  @MaxLength(40)
+  code!: string;
+
+  @ApiProperty({ example: 'Study Leave', maxLength: 100 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  name!: string;
+
+  @ApiPropertyOptional({ example: 15, description: 'Days granted per leave year.' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(365)
+  defaultDays?: number;
+
+  @ApiPropertyOptional({ example: '#0048b5' })
+  @IsOptional()
+  @IsHexColor()
+  color?: string;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  isPaid?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  requiresAttachment?: boolean;
+
+  @ApiPropertyOptional({ default: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  displayOrder?: number;
+}
+
+export class UpdateLeaveTypeDto {
+  @ApiPropertyOptional({ maxLength: 100 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  name?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(365)
+  defaultDays?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsHexColor()
+  color?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isPaid?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  requiresAttachment?: boolean;
+
+  @ApiPropertyOptional({ description: 'Set false to retire; historical records keep it.' })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class CreateHolidayDto {
+  @ApiProperty({ example: 'Victory Day', maxLength: 150 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(150)
+  name!: string;
+
+  @ApiProperty({ format: 'date', example: '2026-12-16' })
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  holidayDate!: string;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string;
+}
+
+export class UpdateHolidayDto {
+  @ApiPropertyOptional({ maxLength: 150 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(150)
+  name?: string;
+
+  @ApiPropertyOptional({ format: 'date' })
+  @IsOptional()
+  @IsDateString({ strict: false })
+  holidayDate?: string;
+
+  @ApiPropertyOptional({ description: 'Set false to cancel without deleting.' })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class HolidayQueryDto extends IncludeInactiveDto {
+  @ApiPropertyOptional({ example: 2026 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2000)
+  @Max(2100)
+  year?: number;
+}
+
+/**
+ * A change to the attendance rules. Always creates a new version rather than editing
+ * the current one, so `effectiveFrom` must be later than the version it supersedes.
+ */
+export class UpdateAttendancePolicyDto {
+  @ApiProperty({ example: '08:30' })
+  @Matches(CLOCK_TIME, { message: 'must be HH:MM or HH:MM:SS' })
+  workStartTime!: string;
+
+  @ApiProperty({ example: '17:30' })
+  @Matches(CLOCK_TIME, { message: 'must be HH:MM or HH:MM:SS' })
+  workEndTime!: string;
+
+  @ApiProperty({ example: '08:30', description: 'Arrival at or before this is on time.' })
+  @Matches(CLOCK_TIME, { message: 'must be HH:MM or HH:MM:SS' })
+  onTimeUntil!: string;
+
+  @ApiProperty({ example: '08:45', description: 'After this, arrival is late.' })
+  @Matches(CLOCK_TIME, { message: 'must be HH:MM or HH:MM:SS' })
+  bufferUntil!: string;
+
+  @ApiProperty({
+    example: [1, 2, 3, 4, 5],
+    description: 'ISO weekdays that are working days: 1 is Monday, 7 is Sunday.',
+  })
+  @ArrayMinSize(1)
+  @ArrayMaxSize(7)
+  @ArrayUnique()
+  @Type(() => Number)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(7, { each: true })
+  workingDays!: number[];
+
+  @ApiProperty({ format: 'date', example: '2026-09-01' })
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  effectiveFrom!: string;
+}
+
+export class UpdateOrganizationSettingsDto {
+  @ApiPropertyOptional({ example: 'Blinto', maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  organizationName?: string;
+
+  @ApiPropertyOptional({ example: 'Asia/Dhaka' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  timezone?: string;
+
+  @ApiPropertyOptional({ example: 'BLT', maxLength: 10 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  employeeCodePrefix?: string;
+
+  @ApiPropertyOptional({ example: 1, minimum: 1, maximum: 12 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  leaveYearStartMonth?: number;
+
+  @ApiPropertyOptional({ example: 'BDT' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3)
+  currencyCode?: string;
+}

@@ -1,0 +1,234 @@
+import { type FormEvent, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
+import { Input, Select, Textarea } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
+import { useCancelLeaveRequest, useLeaveTypes, useUpdateLeaveRequest } from '@/data/queries';
+import type { LeaveRequest } from '@/data/types';
+import { ApiError } from '@/lib/api-client';
+import { formatLongDate } from '@/lib/format';
+
+import { LeaveStatusBadge } from './leave-status-badge';
+
+export interface LeaveRequestDialogProps {
+  request: LeaveRequest;
+  onClose: () => void;
+}
+
+/** Today as `YYYY-MM-DD`; leave is applied for, never backdated. */
+function today(): string {
+  const now = new Date();
+  const pad = (part: number): string => String(part).padStart(2, '0');
+
+  return `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * One leave request, editable only while it is still awaiting a decision.
+ *
+ * An approved or rejected request is shown read-only: changing the dates after HR has
+ * ruled on it would silently alter what was actually decided, and the balance has already
+ * moved. A pending one can still be corrected, and the server rewrites its reservation to
+ * match the new dates.
+ */
+export function LeaveRequestDialog({
+  onClose,
+  request,
+}: LeaveRequestDialogProps): React.JSX.Element {
+  const leaveTypes = useLeaveTypes();
+  const updateRequest = useUpdateLeaveRequest();
+  const cancelRequest = useCancelLeaveRequest();
+
+  const editable = request.status === 'pending';
+
+  const [leaveTypeId, setLeaveTypeId] = useState(request.leaveTypeId);
+  const [startDate, setStartDate] = useState(request.startDate);
+  const [endDate, setEndDate] = useState(request.endDate);
+  const [reason, setReason] = useState(request.reason);
+  const [urgency, setUrgency] = useState(request.urgency);
+  const [error, setError] = useState<string | null>(null);
+
+  const busy = updateRequest.isPending || cancelRequest.isPending;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setError(null);
+
+    try {
+      await updateRequest.mutateAsync({
+        id: request.id,
+        body: {
+          leaveTypeId,
+          startDate,
+          endDate,
+          reason,
+          urgency: urgency === 'emergency' ? 'EMERGENCY' : 'REGULAR',
+        },
+      });
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not save the request.');
+    }
+  }
+
+  async function handleCancel(): Promise<void> {
+    setError(null);
+
+    try {
+      await cancelRequest.mutateAsync(request.id);
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not withdraw the request.');
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={editable ? 'Edit Leave Request' : 'Leave Request'}
+      description={
+        editable
+          ? 'Still awaiting a decision, so it can be corrected or withdrawn.'
+          : 'Already decided, so it is shown as it stands.'
+      }
+      size="md"
+      footer={
+        editable ? (
+          <>
+            <Button variant="secondary" disabled={busy} onClick={() => void handleCancel()}>
+              Withdraw Request
+            </Button>
+            <Button type="submit" form="leave-request-form" disabled={busy}>
+              {updateRequest.isPending ? 'Saving…' : 'Save Changes'}
+            </Button>
+          </>
+        ) : (
+          <Button onClick={onClose}>Close</Button>
+        )
+      }
+    >
+      {error ? (
+        <p role="alert" className="mb-5 rounded-lg bg-danger-50 px-4 py-3 text-base text-danger-700">
+          {error}
+        </p>
+      ) : null}
+
+      {editable ? (
+        <form
+          id="leave-request-form"
+          onSubmit={(event) => void handleSubmit(event)}
+          className="flex flex-col gap-5"
+        >
+          <Field label="Leave Type">
+            {(props) => (
+              <Select
+                {...props}
+                required
+                options={(leaveTypes.data ?? []).map((type) => ({
+                  label: type.name,
+                  value: type.id,
+                }))}
+                value={leaveTypeId}
+                onChange={(event) => setLeaveTypeId(event.target.value)}
+              />
+            )}
+          </Field>
+
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field label="Start Date">
+              {(props) => (
+                <Input
+                  {...props}
+                  type="date"
+                  required
+                  min={today()}
+                  value={startDate}
+                  onChange={(event) => setStartDate(event.target.value)}
+                />
+              )}
+            </Field>
+            <Field label="End Date">
+              {(props) => (
+                <Input
+                  {...props}
+                  type="date"
+                  required
+                  min={startDate || today()}
+                  value={endDate}
+                  onChange={(event) => setEndDate(event.target.value)}
+                />
+              )}
+            </Field>
+          </div>
+
+          <Field label="Urgency">
+            {(props) => (
+              <Select
+                {...props}
+                options={[
+                  { label: 'Regular', value: 'regular' },
+                  { label: 'Emergency', value: 'emergency' },
+                ]}
+                value={urgency}
+                onChange={(event) =>
+                  setUrgency(event.target.value as LeaveRequest['urgency'])
+                }
+              />
+            )}
+          </Field>
+
+          <Field label="Reason / Description">
+            {(props) => (
+              <Textarea
+                {...props}
+                required
+                rows={3}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            )}
+          </Field>
+
+          <p className="text-sm text-ink-400">
+            The days held against your balance are recalculated when you save; weekends and
+            holidays inside the range are not charged.
+          </p>
+        </form>
+      ) : (
+        <dl className="flex flex-col gap-4">
+          <Row term="Status">
+            <LeaveStatusBadge status={request.status} />
+          </Row>
+          <Row term="Leave type">{request.label}</Row>
+          <Row term="Dates">
+            {request.startDate === request.endDate
+              ? formatLongDate(request.startDate)
+              : `${formatLongDate(request.startDate)} – ${formatLongDate(request.endDate)}`}
+          </Row>
+          <Row term="Days charged">
+            {`${String(request.durationDays)} ${request.durationDays === 1 ? 'day' : 'days'}`}
+          </Row>
+          <Row term="Applied on">{formatLongDate(request.appliedOn)}</Row>
+          <Row term="Reason">{request.reason}</Row>
+        </dl>
+      )}
+    </Modal>
+  );
+}
+
+function Row({
+  children,
+  term,
+}: {
+  children: React.ReactNode;
+  term: string;
+}): React.JSX.Element {
+  return (
+    <div className="grid gap-1 sm:grid-cols-[140px_1fr] sm:gap-4">
+      <dt className="text-base text-ink-400">{term}</dt>
+      <dd className="text-base text-ink-800">{children}</dd>
+    </div>
+  );
+}

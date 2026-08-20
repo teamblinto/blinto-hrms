@@ -22,7 +22,42 @@ export const environmentSchema = z
     THROTTLE_TTL_MS: z.coerce.number().int().positive().default(60_000),
 
     // Persistence
-    DATABASE_URL: z.string().trim().min(1),
+    DB_HOST: z.string().trim().min(1).default('localhost'),
+    DB_PORT: z.coerce.number().int().min(1).max(65_535).default(5432),
+    DB_USERNAME: z.string().trim().min(1).default('postgres'),
+    DB_PASSWORD: z.string().default(''),
+    DB_DATABASE: z.string().trim().min(1).default('blinto_hrms'),
+    /// Escape hatch only. The schema is owned by migrations; leave this false.
+    DB_SYNCHRONIZE: booleanString.default(false),
+    DB_LOGGING: booleanString.default(false),
+
+    // Outgoing email. Without a key the API logs the message instead of sending it, so
+    // development works without a shared secret and an invitation is never lost.
+    // An empty value counts as unconfigured, not invalid: `.env.example` ships the key
+    // blank, and a blank line must mean "log the message" rather than refusing to boot.
+    RESEND_API_KEY: z
+      .string()
+      .trim()
+      .optional()
+      // Written as an explicit comparison rather than `||` or `??`: an empty string is
+      // not nullish, and it is precisely the case that has to become `undefined`.
+      .transform((value) => (value === undefined || value.length === 0 ? undefined : value)),
+    MAIL_FROM: z.string().trim().min(1).default('Blinto HRMS <onboarding@resend.dev>'),
+    /// Base URL of the web client, used to build verification links.
+    APP_URL: z.string().trim().url().default('http://localhost:5173'),
+
+    // Google sign-in. The OAuth *client ID* is all this flow needs: the browser obtains a
+    // signed identity token and the server verifies it against Google's public keys, so
+    // there is no authorization code to exchange and no client secret to keep.
+    //
+    // An empty value turns the button off rather than refusing to boot, which is what keeps
+    // the test suite and a fresh checkout working without credentials. Password sign-in
+    // still works, so the seeded administrator can always get in.
+    GOOGLE_CLIENT_ID: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => (value === undefined || value.length === 0 ? undefined : value)),
 
     // Access tokens
     JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
@@ -67,6 +102,14 @@ export const environmentSchema = z
         code: 'custom',
         path: ['JWT_ACCESS_SECRET'],
         message: 'the example secret cannot be used in production',
+      });
+    }
+
+    if (environment.DB_SYNCHRONIZE) {
+      context.addIssue({
+        code: 'custom',
+        path: ['DB_SYNCHRONIZE'],
+        message: 'must be false in production; schema changes belong in reviewed migrations',
       });
     }
 

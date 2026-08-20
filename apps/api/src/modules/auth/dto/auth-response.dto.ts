@@ -3,6 +3,7 @@ import type {
   AuthenticatedUser,
   AuthSessionResponse,
   LogoutResponse,
+  ProvisionedCredentials,
   Role,
   UserStatus,
 } from '@repo/types';
@@ -11,6 +12,13 @@ import type {
 export class AuthenticatedUserDto implements AuthenticatedUser {
   @ApiProperty({ format: 'uuid' })
   id!: string;
+
+  @ApiProperty({
+    example: 'BLT-0007',
+    nullable: true,
+    description: 'Null while a signup is pending; issued on approval.',
+  })
+  employeeCode!: string | null;
 
   @ApiProperty({ example: 'ada.lovelace@example.com' })
   email!: string;
@@ -21,11 +29,57 @@ export class AuthenticatedUserDto implements AuthenticatedUser {
   @ApiProperty({ example: 'Lovelace' })
   lastName!: string;
 
+  @ApiProperty({ example: 'Ada Lovelace' })
+  fullName!: string;
+
+  @ApiProperty({ example: '+880 1700 000000', nullable: true })
+  phone!: string | null;
+
+  @ApiProperty({
+    example: 'UI/UX Designer',
+    nullable: true,
+    description: 'Job title. Unrelated to `role`, which is the access level.',
+  })
+  designation!: string | null;
+
+  @ApiProperty({ example: 'Design', nullable: true })
+  department!: string | null;
+
+  @ApiProperty({ format: 'uuid', nullable: true })
+  departmentId!: string | null;
+
+  @ApiProperty({ format: 'uuid', nullable: true })
+  designationId!: string | null;
+
+  @ApiProperty({ nullable: true })
+  avatarUrl!: string | null;
+
+  @ApiProperty({ format: 'date', nullable: true, example: '2024-03-30' })
+  joinedOn!: string | null;
+
   @ApiProperty({ enum: ['ADMIN', 'HR', 'EMPLOYEE'] })
   role!: Role;
 
-  @ApiProperty({ enum: ['ACTIVE', 'SUSPENDED'] })
+  @ApiProperty({ enum: ['PENDING', 'ACTIVE', 'SUSPENDED'] })
   status!: UserStatus;
+
+  @ApiProperty({ example: '08:30', nullable: true })
+  shiftStartTime!: string | null;
+
+  @ApiProperty({
+    example: false,
+    description: 'Only ever true for the seeded administrator, until its password is replaced.',
+  })
+  mustChangePassword!: boolean;
+
+  @ApiProperty({
+    example: false,
+    description: 'False for an account that has only ever signed in through Google.',
+  })
+  hasPassword!: boolean;
+
+  @ApiProperty({ example: true, description: 'Whether a Google account is linked.' })
+  hasGoogle!: boolean;
 
   @ApiProperty({ format: 'date-time' })
   createdAt!: string;
@@ -51,4 +105,16 @@ export class LogoutResponseDto implements LogoutResponse {
 
   @ApiProperty({ example: 1 })
   revokedSessions!: number;
+}
+
+/** Returned once when an administrator resets somebody's password. */
+export class ProvisionedCredentialsDto implements ProvisionedCredentials {
+  @ApiProperty({ type: AuthenticatedUserDto })
+  employee!: AuthenticatedUserDto;
+
+  @ApiProperty({
+    example: 'Xk4p-Qm91-Tz7v',
+    description: 'Shown exactly once. The account must change it at first sign-in.',
+  })
+  temporaryPassword!: string;
 }

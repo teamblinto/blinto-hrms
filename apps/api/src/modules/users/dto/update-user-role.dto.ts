@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEnum } from 'class-validator';
 
-import { Role, UserStatus } from '../../../generated/prisma/enums';
+import { Role, UserStatus } from '../../../database/enums';
 
 export class UpdateUserRoleDto {
   @ApiProperty({ enum: Role })

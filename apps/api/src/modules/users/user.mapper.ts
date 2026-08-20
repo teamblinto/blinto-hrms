@@ -1,22 +1,74 @@
-import type { AuthenticatedUser } from '@repo/types';
+import type { AuthenticatedUser, PersonSummary } from '@repo/types';
 
-import type { RequestUser } from '../../common/types/request-user';
-import type { User } from '../../generated/prisma/client';
+import type { UserEntity } from '../../database/entities';
 
 /**
- * The single boundary between the persisted user row and anything that leaves the
- * process. Routing every response through here is what guarantees `passwordHash` and the
- * lockout counters are never serialised by accident.
+ * The single boundary between a persisted user row and anything that leaves the process.
+ *
+ * Routing every response through here is what guarantees `passwordHash` and the lockout
+ * counters are never serialised by accident.
  */
-export function toAuthenticatedUser(user: User | RequestUser): AuthenticatedUser {
+
+/**
+ * Anything user-shaped that a mapper can read: a loaded entity, or the request principal,
+ * which is the same row with its credentials removed.
+ */
+export type MappableUser = Omit<UserEntity, 'passwordHash' | 'sessions'> & {
+  /**
+   * Present when the caller holds a loaded row; absent on the request principal, which
+   * carries {@link MappableUser.hasPassword} instead. Serialised by neither.
+   */
+  passwordHash?: string | null;
+  hasPassword?: boolean;
+};
+
+/** Joined relations the richer mappings need. Absent when the caller did not load them. */
+export interface UserRelations {
+  /** Shift start from the attendance policy in force, e.g. "08:30". */
+  shiftStartTime?: string | null;
+}
+
+export function fullName(user: Pick<MappableUser, 'firstName' | 'lastName'>): string {
+  return `${user.firstName} ${user.lastName}`.trim();
+}
+
+/** The compact shape used in tables, rosters, and beside avatars. */
+export function toPersonSummary(user: MappableUser): PersonSummary {
   return {
     id: user.id,
-    email: user.email,
+    employeeCode: user.employeeCode,
     firstName: user.firstName,
     lastName: user.lastName,
+    fullName: fullName(user),
+    designation: user.designation?.name ?? null,
+    department: user.department?.name ?? null,
+    avatarUrl: user.avatarUrl,
+  };
+}
+
+/**
+ * The full profile. `shiftStartTime` is resolved from the attendance policy rather than
+ * stored on the user, so it is passed in by callers that have looked it up.
+ */
+export function toAuthenticatedUser(
+  user: MappableUser,
+  relations: UserRelations = {},
+): AuthenticatedUser {
+  return {
+    ...toPersonSummary(user),
+    email: user.email,
+    phone: user.phone,
     role: user.role,
     status: user.status,
-    createdAt: user.createdAt.toISOString(),
+    departmentId: user.departmentId,
+    designationId: user.designationId,
+    joinedOn: user.joinedOn,
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
+    createdAt: user.createdAt.toISOString(),
+    shiftStartTime: relations.shiftStartTime ?? null,
+    mustChangePassword: user.mustChangePassword,
+    // Two ways in, and the profile screen has to word itself for whichever the reader has.
+    hasPassword: user.hasPassword ?? Boolean(user.passwordHash),
+    hasGoogle: user.googleSub !== null,
   };
 }

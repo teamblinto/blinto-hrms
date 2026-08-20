@@ -1,9 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
 import {
-  ApiBadRequestResponse,
-  ApiConflictResponse,
   ApiCookieAuth,
-  ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -11,7 +8,12 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import type { AuthenticatedUser, AuthSessionResponse, LogoutResponse } from '@repo/types';
+import type {
+  AuthenticatedUser,
+  AuthSessionResponse,
+  GoogleSignInResponse,
+  LogoutResponse,
+} from '@repo/types';
 import type { Request, Response } from 'express';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -19,10 +21,10 @@ import { Public } from '../../common/decorators/public.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { toAuthenticatedUser } from '../users/user.mapper';
 import {
+  GOOGLE_RATE_LIMIT,
   LOGIN_RATE_LIMIT,
   REFRESH_RATE_LIMIT,
   REFRESH_TOKEN_COOKIE,
-  REGISTER_RATE_LIMIT,
 } from './auth.constants';
 import { AuthService, type AuthResult } from './auth.service';
 import { CookieService } from './cookie.service';
@@ -31,8 +33,10 @@ import {
   AuthSessionResponseDto,
   LogoutResponseDto,
 } from './dto/auth-response.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
+import { GoogleSignInDto } from './dto/google-sign-in.dto';
 import { LoginDto } from './dto/login.dto';
-import { RegisterDto } from './dto/register.dto';
+import { SetPasswordDto } from './dto/set-password.dto';
 import type { SessionContext } from './token.service';
 
 /**
@@ -47,25 +51,6 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly cookies: CookieService,
   ) {}
-
-  @Post('register')
-  @Public()
-  @Throttle({ default: REGISTER_RATE_LIMIT })
-  @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create an employee account and start a session' })
-  @ApiCreatedResponse({ type: AuthSessionResponseDto })
-  @ApiBadRequestResponse({ description: 'Validation failed.' })
-  @ApiConflictResponse({ description: 'Email already registered.' })
-  async register(
-    @Body() dto: RegisterDto,
-    @Req() request: Request,
-    @Res({ passthrough: true }) response: Response,
-  ): Promise<AuthSessionResponse> {
-    return this.respondWithSession(
-      await this.auth.register(dto, this.sessionContext(request)),
-      response,
-    );
-  }
 
   @Post('login')
   @Public()
@@ -84,6 +69,33 @@ export class AuthController {
       await this.auth.login(dto, this.sessionContext(request)),
       response,
     );
+  }
+
+  @Post('google')
+  @Public()
+  @Throttle({ default: GOOGLE_RATE_LIMIT })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Sign in or sign up with a Google identity token',
+    description:
+      'Public because a new employee has no account yet. Returns a session when the account is approved, and a `PENDING_APPROVAL` body -- with no cookies -- when it is not.',
+  })
+  @ApiOkResponse({ type: AuthSessionResponseDto })
+  @ApiUnauthorizedResponse({ description: 'The Google token could not be verified.' })
+  async google(
+    @Body() dto: GoogleSignInDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<GoogleSignInResponse> {
+    const result = await this.auth.googleSignIn(dto.idToken, this.sessionContext(request));
+
+    // A pending account gets no cookies. Nothing here decides that -- the service refuses
+    // to issue tokens for one -- and the narrowing below simply reflects it.
+    if ('status' in result) {
+      return result;
+    }
+
+    return this.respondWithSession(result, response);
   }
 
   @Post('refresh')
@@ -146,8 +158,46 @@ export class AuthController {
   @ApiOperation({ summary: 'Return the authenticated user' })
   @ApiOkResponse({ type: AuthenticatedUserDto })
   @ApiUnauthorizedResponse({ description: 'Not authenticated.' })
-  me(@CurrentUser() user: RequestUser): AuthenticatedUser {
-    return toAuthenticatedUser(user);
+  async me(@CurrentUser() user: RequestUser): Promise<AuthenticatedUser> {
+    return toAuthenticatedUser(user, {
+      shiftStartTime: await this.auth.shiftStartFor(user),
+    });
+  }
+
+  @Post('change-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Replace your password and clear any forced-change flag',
+    description:
+      'Every other session is revoked, so a password change also signs out anywhere else the account was used.',
+  })
+  @ApiOkResponse({ type: AuthSessionResponseDto })
+  @ApiUnauthorizedResponse({ description: 'The current password is wrong.' })
+  async changePassword(
+    @Body() dto: ChangePasswordDto,
+    @CurrentUser() user: RequestUser,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<AuthSessionResponse> {
+    return this.respondWithSession(
+      await this.auth.changePassword(user.id, dto, this.sessionContext(request)),
+      response,
+    );
+  }
+
+  @Post('set-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Add a first password to a Google-only account',
+    description:
+      'Optional: an account can stay Google-only forever. Refused if a password already exists, so this cannot overwrite one without knowing it. Sessions are left alone -- nothing was replaced.',
+  })
+  @ApiOkResponse({ type: AuthenticatedUserDto })
+  setPassword(
+    @Body() dto: SetPasswordDto,
+    @CurrentUser('id') userId: string,
+  ): Promise<AuthenticatedUser> {
+    return this.auth.setPassword(userId, dto);
   }
 
   private respondWithSession(result: AuthResult, response: Response): AuthSessionResponse {

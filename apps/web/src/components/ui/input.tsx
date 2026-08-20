@@ -11,10 +11,20 @@ import { cn } from '@/lib/cn';
 
 import { Icon } from './icon';
 
+/*
+ * Shared by input, textarea, and select so a form never looks assembled from parts.
+ *
+ * The focus treatment is a border *plus* a soft halo. A border alone changing from grey to
+ * blue is a two-pixel event that is easy to miss while typing; the halo makes the active
+ * field obvious at a glance without the harshness of a full outline, which is what the
+ * default focus ring would give.
+ */
 const CONTROL_BASE =
-  'w-full rounded-lg border border-line-400 bg-white px-4 py-3 text-base text-ink-800 ' +
-  'placeholder:text-ink-400 transition-colors hover:border-brand-200 ' +
-  'focus:border-brand-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-subtle';
+  'w-full rounded-xl border border-line-400 bg-white px-4 py-3 text-base text-ink-800 ' +
+  'placeholder:text-ink-400 transition-all duration-200 ease-out ' +
+  'hover:border-brand-200 hover:bg-brand-50/20 ' +
+  'focus:border-brand-500 focus:bg-white focus:shadow-[0_0_0_4px_rgb(0_102_255/0.1)] focus:outline-none ' +
+  'disabled:cursor-not-allowed disabled:border-line-300 disabled:bg-surface-subtle disabled:text-ink-400';
 
 export type InputProps = InputHTMLAttributes<HTMLInputElement>;
 
@@ -45,7 +55,7 @@ export function Select({
   ...rest
 }: SelectProps): React.JSX.Element {
   return (
-    <div className="relative">
+    <div className="group relative">
       <select
         className={cn(
           CONTROL_BASE,
@@ -62,10 +72,15 @@ export function Select({
           </option>
         ))}
       </select>
+      {/*
+        The chevron sits inside a `group` so it can respond to the select's own hover --
+        the arrow is the part a pointer aims at, and having it stay inert while the field
+        lights up looks like two elements rather than one control.
+      */}
       <Icon
         src={chevronDown}
         size={16}
-        className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2"
+        className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 transition-transform duration-200 group-hover:translate-y-[calc(-50%+1px)]"
       />
     </div>
   );
@@ -97,7 +112,9 @@ export function SearchInput({
         placeholder={placeholder}
         className={cn(
           'w-full rounded-2xl border border-line-400 bg-white py-2 pr-4 pl-10 text-sm text-ink-800',
-          'placeholder:text-ink-200 focus:border-brand-500 focus:outline-none',
+          'transition-all duration-200 ease-out placeholder:text-ink-400',
+          'hover:border-brand-200',
+          'focus:border-brand-500 focus:shadow-[0_0_0_4px_rgb(0_102_255/0.1)] focus:outline-none',
           className,
         )}
         {...rest}
@@ -112,13 +129,15 @@ export interface RadioProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 
 export function Radio({ className, label, ...rest }: RadioProps): React.JSX.Element {
   return (
-    <label className={cn('inline-flex cursor-pointer items-center gap-2 text-base', className)}>
+    <label className={cn('group inline-flex cursor-pointer items-center gap-2 text-base', className)}>
       <input
         type="radio"
-        className="size-4 accent-brand-500 focus-visible:outline-2 focus-visible:outline-brand-500"
+        className="size-4 accent-brand-500 transition-transform duration-150 active:scale-90"
         {...rest}
       />
-      <span className="text-ink-800">{label}</span>
+      <span className="text-ink-800 transition-colors duration-150 group-hover:text-brand-700">
+        {label}
+      </span>
     </label>
   );
 }
@@ -140,15 +159,18 @@ export function Toggle({ checked, className, label, onChange }: ToggleProps): Re
       aria-label={label}
       onClick={() => onChange(!checked)}
       className={cn(
-        'inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors',
-        checked ? 'bg-brand-500' : 'bg-line-400',
+        'inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5',
+        'transition-colors duration-200 ease-out',
+        checked ? 'bg-brand-500 hover:bg-brand-600' : 'bg-line-400 hover:bg-ink-400',
         className,
       )}
     >
       <span
         aria-hidden="true"
         className={cn(
-          'size-5 rounded-full bg-white shadow-sm transition-transform',
+          // A slightly longer travel than the colour change, on the soft curve, so the
+          // knob appears to carry momentum into its stop.
+          'size-5 rounded-full bg-white shadow-card transition-transform duration-200 ease-out',
           checked && 'translate-x-5',
         )}
       />

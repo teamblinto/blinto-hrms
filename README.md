@@ -29,13 +29,29 @@ Environment files are intentionally package-local. Nest validates server variabl
 
 ## Database and first sign-in
 
-The API needs PostgreSQL. Start one and prepare the schema:
+The API needs PostgreSQL. Point it at a local installation through `apps/api/.env`:
+
+```ini
+DB_HOST=localhost
+DB_PORT=5432
+DB_USERNAME=postgres
+DB_PASSWORD=your-password
+DB_DATABASE=blinto_hrms
+DB_SYNCHRONIZE=true
+```
+
+Create the database once, then start the API and seed the first administrator:
 
 ```bash
-docker compose up -d postgres
-pnpm --filter @repo/api db:migrate     # create and apply migrations
-pnpm --filter @repo/api db:seed        # create the initial administrator
+createdb -U postgres blinto_hrms          # or: psql -U postgres -c "CREATE DATABASE blinto_hrms"
+pnpm --filter @repo/api db:seed
 ```
+
+Persistence uses TypeORM. Entity classes under `apps/api/src/database/entities` are the
+schema: with `DB_SYNCHRONIZE=true` the API derives the tables from them on boot, so
+adding a column means adding a property. That convenience is refused in production --
+configuration validation fails if `DB_SYNCHRONIZE` is true while `NODE_ENV=production`
+-- because an automatic `ALTER` nobody reviewed can drop a column.
 
 Generate a real signing secret before starting the API, and put it in `apps/api/.env`:
 
@@ -47,13 +63,10 @@ Public registration always creates an `EMPLOYEE`, so the seed script is the only
 first `ADMIN` comes into existence. Leave `SEED_ADMIN_PASSWORD` unset and the script
 generates one and prints it once.
 
-| Command       | Purpose                                          |
-| ------------- | ------------------------------------------------ |
-| `db:generate` | Regenerate the Prisma client (runs on install)   |
-| `db:migrate`  | Create and apply a migration in development      |
-| `db:deploy`   | Apply existing migrations (production)           |
-| `db:seed`     | Provision the initial administrator (idempotent) |
-| `db:studio`   | Browse data in Prisma Studio                     |
+| Command    | Purpose                                          |
+| ---------- | ------------------------------------------------ |
+| `db:sync`  | Apply the entity definitions to the database     |
+| `db:seed`  | Provision the initial administrator (idempotent) |
 
 ## Authentication and authorization
 
@@ -93,6 +106,8 @@ change there, and no endpoint needs touching.
 
 The design and its trade-offs are recorded in
 [`docs/superpowers/specs/2026-08-17-auth-rbac-design.md`](docs/superpowers/specs/2026-08-17-auth-rbac-design.md).
+That document predates the move from Prisma to TypeORM; its authorization reasoning still
+holds, but the persistence snippets no longer match the code.
 
 ## Workspace layout
 
@@ -173,8 +188,9 @@ Open `http://localhost:8080`. Nginx serves immutable frontend assets, provides S
 JWT_ACCESS_SECRET=$(node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))") docker compose up --build
 ```
 
-Migrations run as a one-shot `migrate` job that the API waits on, so several API replicas
-can never race each other applying schema changes.
+The schema is applied by a one-shot `migrate` job that the API waits on, so several API
+replicas can never race each other altering tables. The API service itself runs with
+`DB_SYNCHRONIZE=false`, which is the only setting configuration accepts in production.
 
 For a real deployment, disable Swagger when it should not be public, set explicit CORS origins, provide secrets through the target platform, terminate TLS at the ingress/load balancer, and attach any required persistence or observability services. The API refuses to start in production if `COOKIE_SECURE` is false or `JWT_ACCESS_SECRET` is still the example value.
 

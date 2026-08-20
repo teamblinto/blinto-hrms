@@ -18,26 +18,49 @@ export const WEEKDAY_LABELS = [
 ] as const;
 
 export const EVENT_KIND_LABEL: Record<CalendarEventKind, string> = {
-  'annual-leave': 'Annual Leave',
+  anniversary: 'Work Anniversary',
   'company-event': 'Company Event',
-  'public-holiday': 'Public Holiday',
-  'sick-leave': 'Sick Leave',
+  holiday: 'Public Holiday',
+  leave: 'Leave',
 };
 
-/** Legend swatches and chip fills share one palette per event kind. */
+/**
+ * Legend swatches only.
+ *
+ * Chips are filled from the colour the server sends, not from this map: a leave chip takes
+ * its leave type's configured colour, so adding a sixth leave type needs no change here.
+ * The legend shows one representative colour per kind.
+ */
 export const EVENT_KIND_COLOR: Record<CalendarEventKind, string> = {
-  'annual-leave': 'var(--color-brand-700)',
-  'company-event': 'var(--color-ink-900)',
-  'public-holiday': 'var(--color-danger-500)',
-  'sick-leave': 'var(--color-warning-100)',
+  anniversary: '#7048e8',
+  'company-event': '#1a1a1a',
+  holiday: '#e8590c',
+  leave: 'var(--color-brand-700)',
 };
 
-export const EVENT_KIND_CHIP: Record<CalendarEventKind, string> = {
-  'annual-leave': 'bg-brand-700 text-white',
-  'company-event': 'bg-ink-900 text-white',
-  'public-holiday': 'bg-danger-500 text-white',
-  'sick-leave': 'bg-warning-100 text-warning-900',
-};
+/**
+ * Whether a fill needs light or dark text.
+ *
+ * Computed from the colour's perceived luminance rather than looked up per kind, because
+ * the colour now comes from configurable data -- a pale leave type would be unreadable
+ * with white text, and nobody would think to update a lookup table when adding one.
+ */
+export function readableTextOn(color: string): string {
+  const hex = color.trim();
+
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) {
+    // A CSS variable or any other form: assume it was chosen dark enough for white text.
+    return '#ffffff';
+  }
+
+  const red = Number.parseInt(hex.slice(1, 3), 16);
+  const green = Number.parseInt(hex.slice(3, 5), 16);
+  const blue = Number.parseInt(hex.slice(5, 7), 16);
+  // Rec. 709 luma, which tracks perceived brightness far better than a plain average.
+  const luma = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
+
+  return luma > 0.6 ? '#1a1a1a' : '#ffffff';
+}
 
 function toIso(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -54,9 +77,14 @@ export function buildMonthGrid(month: Date, events: CalendarEvent[]): CalendarCe
   const eventsByDate = new Map<string, CalendarEvent[]>();
 
   for (const event of events) {
-    const bucket = eventsByDate.get(event.date);
-    if (bucket) bucket.push(event);
-    else eventsByDate.set(event.date, [event]);
+    // An event is placed on every day it covers, not only its first. The fixtures were
+    // all single-day, so this never showed; real leave and multi-day events span cells,
+    // and an absence that appeared on Monday alone would misreport the whole week.
+    for (const iso of datesInRange(event.date, event.endDate)) {
+      const bucket = eventsByDate.get(iso);
+      if (bucket) bucket.push(event);
+      else eventsByDate.set(iso, [event]);
+    }
   }
 
   const firstOfMonth = new Date(month.getFullYear(), month.getMonth(), 1);
@@ -79,4 +107,32 @@ export function buildMonthGrid(month: Date, events: CalendarEvent[]): CalendarCe
 
 export function addMonths(date: Date, delta: number): Date {
   return new Date(date.getFullYear(), date.getMonth() + delta, 1);
+}
+
+/** Every `YYYY-MM-DD` from `start` to `end` inclusive. */
+export function datesInRange(start: string, end: string): string[] {
+  if (end <= start) {
+    return [start];
+  }
+
+  const dates: string[] = [];
+  // Stepped in UTC so a daylight-saving change cannot skip or repeat a day.
+  const cursor = new Date(`${start}T00:00:00Z`);
+  const last = new Date(`${end}T00:00:00Z`);
+
+  while (cursor <= last) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  return dates;
+}
+
+/** The full six-week span a month's grid covers, which is what the calendar must fetch. */
+export function gridRange(month: Date): { from: string; to: string } {
+  const cells = buildMonthGrid(month, []);
+  const first = cells[0];
+  const last = cells[cells.length - 1];
+
+  return { from: first?.iso ?? toIso(month), to: last?.iso ?? toIso(month) };
 }

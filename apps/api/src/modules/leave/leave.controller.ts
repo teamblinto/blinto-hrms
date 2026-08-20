@@ -1,0 +1,293 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
+import { ApiConflictResponse, ApiOkResponse, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
+import type { LeaveBalance, LeaveRequest, PaginatedResponse } from '@repo/types';
+import type { Response } from 'express';
+
+import { csvFilename, EXPORT_ROW_LIMIT, setCsvHeaders, toCsv, todayIso } from '../../common/csv';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { Permission } from '../rbac/permission';
+import { roleHasPermission } from '../rbac/role-permissions';
+import {
+  AdjustLeaveBalanceDto,
+  CreateLeaveRequestDto,
+  UpdateLeaveRequestDto,
+  LeaveYearDto,
+  ListLeaveRequestsDto,
+  ReviewLeaveRequestDto,
+} from './dto/leave.dto';
+import { LeaveService } from './leave.service';
+
+/**
+ * Leave balances, requests, and decisions.
+ *
+ * Reads are scoped by capability rather than by route: a caller without
+ * `leave:read:any` is silently narrowed to their own records instead of being refused,
+ * so the same endpoint serves an employee and an HR user without the client branching.
+ */
+@ApiTags('leave')
+@Controller({ path: 'leave', version: '1' })
+export class LeaveController {
+  constructor(private readonly leave: LeaveService) {}
+
+  @Get('balances/me')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiOperation({ summary: 'Own leave balances for a leave year' })
+  myBalances(
+    @CurrentUser('id') userId: string,
+    @Query() query: LeaveYearDto,
+  ): Promise<LeaveBalance[]> {
+    return this.leave.balancesFor(userId, query.leaveYear);
+  }
+
+  @Get('balances/:userId')
+  @ApiOperation({ summary: "Another employee's balances; anyone may read their own" })
+  balancesFor(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Query() query: LeaveYearDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<LeaveBalance[]> {
+    this.assertMayRead(actor, userId);
+
+    return this.leave.balancesFor(userId, query.leaveYear);
+  }
+
+  @Get('requests')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiOperation({ summary: 'List leave requests, narrowed to your own without permission' })
+  async list(
+    @Query() query: ListLeaveRequestsDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<PaginatedResponse<LeaveRequest>> {
+    const mayReadAny = roleHasPermission(actor.role, Permission.LEAVE_READ_ANY);
+    // Without the capability the filter is forced to the caller, so a crafted `userId`
+    // cannot widen the result set.
+    const userId = mayReadAny ? query.userId : actor.id;
+
+    const { items, total } = await this.leave.list({
+      userId,
+      status: query.status,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+
+    return {
+      items,
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+      totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+    };
+  }
+
+  @Get('requests/export')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiProduces('text/csv')
+  @ApiOperation({
+    summary: 'Leave history as CSV, narrowed to your own without permission',
+    description:
+      'The same scoping as the list endpoint: an employee exports their own requests, HR and administrators export everyone. Unpaged, but capped -- an export is for a spreadsheet, not a backup.',
+  })
+  async exportCsv(
+    @Query() query: ListLeaveRequestsDto,
+    @CurrentUser() actor: RequestUser,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<string> {
+    const mayReadAny = roleHasPermission(actor.role, Permission.LEAVE_READ_ANY);
+    const userId = mayReadAny ? query.userId : actor.id;
+
+    const { items } = await this.leave.list({
+      userId,
+      status: query.status,
+      page: 1,
+      pageSize: EXPORT_ROW_LIMIT,
+    });
+
+    const csv = toCsv(
+      [
+        'Employee Code',
+        'Employee',
+        'Leave Type',
+        'Start Date',
+        'End Date',
+        'Days',
+        'Urgency',
+        'Status',
+        'Reason',
+        'Applied At',
+        'Reviewed By',
+        'Reviewed At',
+        'Review Comment',
+      ],
+      items.map((request) => [
+        request.employee.employeeCode,
+        request.employee.fullName,
+        request.leaveTypeName,
+        request.startDate,
+        request.endDate,
+        request.requestedDays,
+        request.urgency,
+        request.status,
+        request.reason,
+        request.appliedAt,
+        request.reviewedBy?.fullName ?? null,
+        request.reviewedAt,
+        request.reviewComment,
+      ]),
+    );
+
+    setCsvHeaders(response, csvFilename(`leave-requests-${todayIso()}`));
+
+    return csv;
+  }
+
+  @Get('requests/pending')
+  @Permissions(Permission.LEAVE_APPROVE)
+  @ApiOperation({ summary: 'The approval queue, emergencies first' })
+  pending(): Promise<LeaveRequest[]> {
+    return this.leave.pending();
+  }
+
+  @Get('requests/:id')
+  @ApiOperation({ summary: 'One request' })
+  async findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<LeaveRequest> {
+    const request = await this.leave.findOne(id);
+    this.assertMayRead(actor, request.employee.id);
+
+    return request;
+  }
+
+  @Post('requests')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiOperation({ summary: 'Create a leave request, as a draft or submitted' })
+  @ApiConflictResponse({ description: 'The dates overlap an existing request.' })
+  create(
+    @Body() dto: CreateLeaveRequestDto,
+    @CurrentUser('id') userId: string,
+  ): Promise<LeaveRequest> {
+    return this.leave.create({
+      userId,
+      leaveTypeId: dto.leaveTypeId,
+      startDate: dto.startDate,
+      endDate: dto.endDate,
+      reason: dto.reason,
+      urgency: dto.urgency,
+      submit: dto.submit ?? true,
+    });
+  }
+
+  @Patch('requests/:id')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiOperation({
+    summary: 'Edit your own request while it is still a draft or pending',
+    description:
+      'Refused once HR has approved or rejected it. A pending request is holding days, so its reservation is rewritten at the new amount.',
+  })
+  @ApiConflictResponse({ description: 'Already decided, or the new dates overlap.' })
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateLeaveRequestDto,
+    @CurrentUser('id') userId: string,
+  ): Promise<LeaveRequest> {
+    return this.leave.update(id, dto, userId);
+  }
+
+  @Post('requests/:id/submit')
+  @Permissions(Permission.LEAVE_SELF)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Submit a draft, reserving its days' })
+  submit(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+  ): Promise<LeaveRequest> {
+    return this.leave.submit(id, userId);
+  }
+
+  @Post('requests/:id/approve')
+  @Permissions(Permission.LEAVE_APPROVE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Approve a pending request (HR and Admin)' })
+  @ApiConflictResponse({ description: 'The request was already processed.' })
+  approve(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewLeaveRequestDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<LeaveRequest> {
+    return this.leave.approve(id, actorUserId, dto.comment);
+  }
+
+  @Post('requests/:id/reject')
+  @Permissions(Permission.LEAVE_APPROVE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reject a pending request; a reason is required' })
+  reject(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewLeaveRequestDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<LeaveRequest> {
+    if (!dto.comment?.trim()) {
+      throw new BadRequestException({
+        code: 'VALIDATION_FAILED',
+        message: 'A reason is required when rejecting a request.',
+        details: { comment: ['A reason is required when rejecting a request.'] },
+      });
+    }
+
+    return this.leave.reject(id, actorUserId, dto.comment);
+  }
+
+  @Post('requests/:id/cancel')
+  @Permissions(Permission.LEAVE_SELF)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Withdraw your own request and release its days' })
+  cancel(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+  ): Promise<LeaveRequest> {
+    return this.leave.cancel(id, userId);
+  }
+
+  @Post('balances/:userId/adjust')
+  @Permissions(Permission.LEAVE_MANAGE_BALANCE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Grant or correct an entitlement (HR and Admin)' })
+  @ApiOkResponse({ description: 'The balances after the adjustment.' })
+  adjust(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: AdjustLeaveBalanceDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<LeaveBalance[]> {
+    return this.leave.adjustBalance(
+      userId,
+      dto.leaveTypeId,
+      dto.days,
+      dto.description,
+      actorUserId,
+    );
+  }
+
+  /** Own records are always readable; anyone else's needs the capability. */
+  private assertMayRead(actor: RequestUser, ownerId: string): void {
+    if (ownerId !== actor.id && !roleHasPermission(actor.role, Permission.LEAVE_READ_ANY)) {
+      throw new ForbiddenException('You may only view your own leave.');
+    }
+  }
+}

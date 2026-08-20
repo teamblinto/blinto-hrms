@@ -1,82 +1,217 @@
 import { type FormEvent, useId, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 
 import logoWhite from '@/assets/icons/logo-blinto-white.svg';
 import { ROUTES } from '@/app/navigation';
-import { Select } from '@/components/ui/input';
-import type { Role } from '@/data/types';
+import { ApiError } from '@/lib/api-client';
 
+import { GoogleSignInButton } from './google-sign-in-button';
 import { useSession } from './session-context';
 
-const ROLE_OPTIONS = [
-  { label: 'Employee — Imran Hossain', value: 'employee' },
-  { label: 'HR — Nothing Man', value: 'hr' },
-  { label: 'Admin — Fazle Rabbi', value: 'admin' },
+/**
+ * The sign-in fields.
+ *
+ * Ordinary form sizing rather than the 61px-tall, 22px-label controls the Figma frame drew
+ * at hero scale: this screen sits next to a Google button whose height Google fixes, and
+ * two controls of visibly different sizes is the one thing that makes a login look
+ * unfinished.
+ */
+/**
+ * What the brand panel says the system is for.
+ *
+ * Three, because a fourth stops being read — and phrased as capabilities rather than
+ * marketing, since everybody who reaches this screen already works here.
+ */
+const HIGHLIGHTS = [
+  { title: 'Attendance', body: 'Clock in and out, measured against your own shift.' },
+  { title: 'Leave', body: 'Apply, track the balance, see the decision.' },
+  { title: 'Calendar', body: 'Holidays, events, and who is away.' },
 ];
 
+const FIELD_CLASS =
+  'w-full rounded-lg border border-line-400 bg-white px-3.5 py-2.5 text-sm text-ink-800 ' +
+  'transition-all duration-200 ease-out placeholder:text-ink-400 hover:border-brand-200 ' +
+  'focus:border-brand-500 focus:shadow-[0_0_0_3px_rgb(0_102_255/0.12)] focus:outline-none';
+
+/**
+ * The field labels.
+ *
+ * `font-medium` at 13px with normal letter-spacing. The previous `font-semibold tracking-wide`
+ * was the problem: widened tracking belongs to small-caps section labels, and applying it to
+ * an ordinary form label makes it compete with the heading above it. A label is a quiet
+ * annotation on its field — it should be legible and then get out of the way.
+ */
+const LABEL_CLASS = 'text-[13px] leading-none font-medium text-ink-600';
+
 export function LoginPage(): React.JSX.Element {
-  const { signIn, user } = useSession();
-  const navigate = useNavigate();
+  const { signIn, signInWithGoogle, user } = useSession();
   const emailId = useId();
   const passwordId = useId();
-  const roleId = useId();
-  const [role, setRole] = useState<Role>('employee');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  /** Set when Google succeeded but nobody has approved the account yet. */
+  const [pending, setPending] = useState<boolean>(false);
 
   if (user) {
     return <Navigate to={ROUTES.dashboard} replace />;
   }
 
-  function onSubmit(event: FormEvent<HTMLFormElement>): void {
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    signIn(role);
-    void navigate(ROUTES.dashboard, { replace: true });
+    const form = new FormData(event.currentTarget);
+    // FormData entries are string | File; these inputs are text, so narrow explicitly
+    // rather than stringifying whatever came back.
+    const readField = (name: string): string => {
+      const value = form.get(name);
+
+      return typeof value === 'string' ? value : '';
+    };
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      setPending(false);
+      await signIn(readField('email'), readField('password'));
+      // No navigation here: the guard redirects as soon as the session resolves, so the
+      // route is decided in one place rather than in every entry point.
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError
+          ? cause.message
+          : 'Could not reach the server. Please try again.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function onGoogleCredential(idToken: string): Promise<void> {
+    setError(null);
+    setPending(false);
+    setSubmitting(true);
+
+    try {
+      // Null means the account exists and is waiting on an approver. Nothing failed, so
+      // this is a message rather than an error, and it stays on screen until they retry.
+      const session = await signInWithGoogle(idToken);
+      setPending(session === null);
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError ? cause.message : 'Could not reach the server. Please try again.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[565px_1fr]">
-      <section className="flex flex-col bg-brand-700 px-8 py-14 text-white lg:px-[59px]">
-        <img src={logoWhite} alt="Blinto" width={239} height={57} className="h-10 w-auto lg:h-14" />
+    /*
+     * 38/62 rather than a fixed 565px left column.
+     *
+     * The fixed width was the root of what looked wrong: on a wide monitor the navy panel
+     * stayed narrow while the white side grew to fill everything, so the two halves were
+     * visibly unrelated. Proportional columns hold the relationship at any width.
+     *
+     * The brand panel takes the smaller share deliberately. It is context, not the task --
+     * anything approaching half the screen makes the marketing outweigh the one thing
+     * somebody came here to do.
+     */
+    <div className="grid min-h-screen lg:grid-cols-[38fr_62fr]">
+      <section className="relative flex flex-col overflow-hidden bg-linear-to-b from-brand-700 via-brand-800 to-brand-900 px-6 py-7 text-white sm:px-8 sm:py-10 lg:px-12 lg:py-12">
+        {/* Two soft lights, off-canvas, so the flat navy has a direction without a pattern. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-40 -left-32 size-115 rounded-full bg-brand-500/25 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-28 -bottom-40 size-95 rounded-full bg-brand-500/15 blur-3xl"
+        />
+        <img
+          src={logoWhite}
+          alt="Blinto"
+          width={239}
+          height={57}
+          className="relative h-20 w-auto lg:h-24"
+        />
 
-        <div className="my-auto max-w-[468px] py-12">
-          <h1 className="font-display text-4xl leading-[1.3] font-bold sm:text-5xl lg:text-[56px]">
-            HR Management Platform
+        {/* `my-auto` on both columns is what actually balances them: each half centres its
+            own content, so neither is anchored to the top while the other floats. */}
+        <div className="animate-rise  my-auto mx-auto py-10 px-5">
+          <h1 className="font-display text-3xl leading-[1.15] font-bold tracking-tight sm:text-4xl">
+            Everything HR, in one place.
           </h1>
-          <p className="mt-3 text-base leading-[1.5] font-medium lg:text-lg">
-            Manage all employees, payrolls, and other human resource operations.
+          <p className="mt-4 text-base leading-relaxed text-brand-100">
+            Attendance, leave, and the people who work here — kept in one system instead of three
+            spreadsheets.
           </p>
+
+          <ul className="mt-10 flex flex-col gap-3">
+            {HIGHLIGHTS.map((highlight) => (
+              <li
+                key={highlight.title}
+                // A translucent tile rather than a bullet: it gives the list an edge against
+                // the gradient, which plain text on a graduated ground never quite gets.
+                className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 backdrop-blur-sm"
+              >
+                <p className="text-sm font-semibold text-white">{highlight.title}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-brand-100">{highlight.body}</p>
+              </li>
+            ))}
+          </ul>
         </div>
+
+        <p className="relative text-xs text-brand-200 px-6">
+          Internal system. Access is granted by an administrator.
+        </p>
       </section>
 
-      <section className="flex items-center justify-center px-6 py-14 lg:px-[61px]">
-        <div className="w-full max-w-[753px]">
-          <h2 className="font-display text-4xl leading-[1.3] font-bold text-brand-800 sm:text-5xl lg:text-[64px]">
-            Welcome to Blinto
+      <section className="flex items-center justify-center bg-white px-5 py-10 sm:px-6 sm:py-12 lg:px-12">
+        {/*
+          No card. A card inside a half-page column is a box inside a box -- the split itself
+          already frames the form. Everything in here shares one left rail: the labels, the
+          fields, the submit, the Google button, and every helper line.
+        */}
+        <div className="animate-rise w-full max-w-100">
+          <h2 className="font-display text-3xl leading-tight font-bold tracking-tight text-ink-900 mb-5 text-center">
+            Sign in
           </h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink-500">
+            Welcome back. Use your Google account, or an email and password.
+          </p>
 
-          <form onSubmit={onSubmit} className="mt-12 flex flex-col gap-10 lg:mt-20">
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-col gap-3">
-                <label
-                  htmlFor={emailId}
-                  className="font-display text-[22px] font-bold text-brand-800"
-                >
-                  Email
+          {pending ? (
+            <div
+              role="status"
+              className="animate-slide-up mt-6 rounded-xl border border-brand-100 bg-brand-50 px-4 py-3.5"
+            >
+              <p className="text-sm font-bold text-brand-800">Waiting for approval</p>
+              <p className="mt-1 text-xs leading-relaxed text-ink-600">
+                Your account has been created and an administrator has been notified. You will be
+                able to sign in as soon as it is approved.
+              </p>
+            </div>
+          ) : null}
+
+          <form onSubmit={(event) => void onSubmit(event)} className="mt-8 flex flex-col gap-5">
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={emailId} className={LABEL_CLASS}>
+                  Email address
                 </label>
                 <input
                   id={emailId}
                   type="email"
                   name="email"
                   autoComplete="email"
-                  defaultValue="imran.hossain@blinto.co"
-                  className="h-[61px] w-full rounded-md border-2 border-brand-100 bg-white px-4 text-lg text-ink-800 shadow-field focus:border-brand-500 focus:outline-none"
+                  placeholder="you@blinto.co"
+                  required
+                  className={FIELD_CLASS}
                 />
               </div>
 
-              <div className="flex flex-col gap-3">
-                <label
-                  htmlFor={passwordId}
-                  className="font-display text-[22px] font-bold text-brand-800"
-                >
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={passwordId} className={LABEL_CLASS}>
                   Password
                 </label>
                 <input
@@ -84,47 +219,62 @@ export function LoginPage(): React.JSX.Element {
                   type="password"
                   name="password"
                   autoComplete="current-password"
-                  defaultValue="blinto-demo"
-                  className="h-[61px] w-full rounded-md border-2 border-brand-100 bg-white px-4 text-lg text-ink-800 shadow-field focus:border-brand-500 focus:outline-none"
-                />
-              </div>
-
-              {/*
-                Not part of the Figma frame: the design ships Employee, HR and
-                Admin variants of every screen, so the demo needs a way to pick
-                which role the session should render.
-              */}
-              <div className="mt-4 flex flex-col gap-3">
-                <label
-                  htmlFor={roleId}
-                  className="font-display text-[22px] font-bold text-brand-800"
-                >
-                  Sign in as
-                </label>
-                <Select
-                  id={roleId}
-                  options={ROLE_OPTIONS}
-                  value={role}
-                  onChange={(event) => setRole(event.target.value as Role)}
-                  className="h-[61px] border-2 border-brand-100 text-lg shadow-field"
+                  placeholder="Enter your password"
+                  required
+                  className={FIELD_CLASS}
                 />
               </div>
             </div>
 
+            {error ? (
+              <p
+                role="alert"
+                className="animate-slide-up rounded-xl bg-danger-50 px-4 py-3 text-sm font-medium text-danger-700 ring-1 ring-danger-500/20"
+              >
+                {error}
+              </p>
+            ) : null}
+
             <button
               type="submit"
-              className="self-start rounded-lg bg-brand-500 px-8 py-4 font-display text-[28px] font-bold text-white transition-colors hover:bg-brand-600"
+              disabled={submitting}
+              className="w-full rounded-lg bg-brand-500 px-8 py-2.5 text-sm font-semibold text-white shadow-brand transition-all duration-200 ease-out hover:-translate-y-px hover:bg-brand-600 hover:shadow-panel active:translate-y-0 disabled:pointer-events-none disabled:opacity-60"
             >
-              Login
+              {submitting ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
 
-          <a
-            href="#forgot-password"
-            className="mt-12 inline-block text-[22px] leading-[1.4] text-brand-600 hover:underline lg:mt-20"
-          >
-            Forgot Password?
-          </a>
+          <div className="mt-7 flex items-center gap-3">
+            <span className="h-px flex-1 bg-line-300" />
+            <span className="text-[10px] font-bold tracking-wider text-ink-400 uppercase">or</span>
+            <span className="h-px flex-1 bg-line-300" />
+          </div>
+
+          {/*
+            Google sits below the password form.
+
+            Both routes are offered, and putting the fields first means the form is what the
+            page opens with rather than a single button above an empty gap. The button is still
+            on the same left rail as everything above it, and its helper line explains what
+            using it does for somebody who has no account yet.
+          */}
+          <div className="mt-6 flex flex-col gap-2">
+            <GoogleSignInButton
+              disabled={submitting}
+              onCredential={(idToken) => void onGoogleCredential(idToken)}
+            />
+            <p className="text-xs leading-relaxed text-ink-400">
+              New here? Signing in with Google creates your account and sends it for approval.
+            </p>
+          </div>
+
+          {/*
+            Still unimplemented -- a reset needs outgoing email, which is not configured --
+            so it is stated as a fact rather than dressed up as a link that goes nowhere.
+          */}
+          <p className="mt-6 border-t border-line-200 pt-5 text-xs leading-relaxed text-ink-400">
+            Forgot your password? Ask an administrator to reset it, or sign in with Google.
+          </p>
         </div>
       </section>
     </div>

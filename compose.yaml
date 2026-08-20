@@ -4,11 +4,11 @@ services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: hrms
-      POSTGRES_PASSWORD: hrms
-      POSTGRES_DB: hrms
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: blinto_hrms
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U hrms -d hrms']
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d blinto_hrms']
       interval: 10s
       timeout: 3s
       retries: 5
@@ -19,18 +19,25 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
 
-  # Migrations run as a one-shot job rather than on API start-up, so scaling the API to
-  # several replicas cannot have them racing each other.
+  # The schema is applied by a one-shot job rather than on API start-up, so scaling the
+  # API to several replicas cannot have them racing each other altering tables. The API
+  # service itself runs with DB_SYNCHRONIZE unset, which configuration refuses in
+  # production anyway.
   migrate:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-    command: ['./node_modules/.bin/prisma', 'migrate', 'deploy']
+    command: ['node', 'dist/database/sync-schema.js']
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://hrms:hrms@postgres:5432/hrms?schema=public
+      NODE_ENV: development
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_DATABASE: blinto_hrms
     restart: 'no'
 
   api:
@@ -53,7 +60,12 @@ services:
       SWAGGER_ENABLED: 'true'
       THROTTLE_LIMIT: 100
       THROTTLE_TTL_MS: 60000
-      DATABASE_URL: postgresql://hrms:hrms@postgres:5432/hrms?schema=public
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_DATABASE: blinto_hrms
+      DB_SYNCHRONIZE: 'false'
       # Compose defaults are for local use only. Supply real secrets through the
       # platform's secret store when deploying, and terminate TLS at the ingress.
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET to a 32+ character random value}

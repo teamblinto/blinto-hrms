@@ -6,6 +6,18 @@ import { Icon } from './icon';
 
 const WINDOW_SIZE = 3;
 
+/*
+ * Shared by every pager control.
+ *
+ * `disabled:` sheds the hover affordances as well as dimming, so a Prev button on page one
+ * neither highlights nor moves -- an inert control that still reacts is the thing that
+ * makes pagination feel broken.
+ */
+const PAGER_CONTROL =
+  'rounded-lg border border-line-400 bg-white text-ink-600 transition-all duration-200 ease-out ' +
+  'hover:border-brand-200 hover:bg-brand-50 hover:text-brand-600 ' +
+  'disabled:pointer-events-none disabled:opacity-40';
+
 /** At most three page numbers, sliding to keep the current page in view. */
 function pageWindow(page: number, pageCount: number): number[] {
   const size = Math.min(WINDOW_SIZE, pageCount);
@@ -41,7 +53,7 @@ export function Pagination({
           aria-label="Previous page"
           disabled={!canPrevious}
           onClick={() => onPageChange(page - 1)}
-          className="rounded border border-line-400 p-1.5 disabled:opacity-40"
+          className={cn(PAGER_CONTROL, 'p-2')}
         >
           <Icon src={chevronLeft} size={10} />
         </button>
@@ -50,7 +62,7 @@ export function Pagination({
           aria-label="Next page"
           disabled={!canNext}
           onClick={() => onPageChange(page + 1)}
-          className="rounded border border-line-400 p-1.5 disabled:opacity-40"
+          className={cn(PAGER_CONTROL, 'p-2')}
         >
           <Icon src={chevronRight} size={10} />
         </button>
@@ -64,7 +76,7 @@ export function Pagination({
         type="button"
         disabled={!canPrevious}
         onClick={() => onPageChange(page - 1)}
-        className="rounded border border-line-400 px-3 py-1.5 text-ink-400 disabled:opacity-40"
+        className={cn(PAGER_CONTROL, 'px-3 py-1.5 font-medium')}
       >
         Prev
       </button>
@@ -75,10 +87,11 @@ export function Pagination({
           aria-current={entry === page ? 'page' : undefined}
           onClick={() => onPageChange(entry)}
           className={cn(
-            'min-w-8 rounded border px-2.5 py-1.5 font-medium transition-colors',
+            'min-w-9 rounded-lg border px-2.5 py-1.5 font-medium tabular-nums',
+            'transition-all duration-200 ease-out',
             entry === page
-              ? 'border-brand-500 bg-brand-500 text-white'
-              : 'border-line-400 text-ink-700 hover:bg-surface-subtle',
+              ? 'border-brand-500 bg-brand-500 text-white shadow-brand'
+              : 'border-line-400 bg-white text-ink-600 hover:border-brand-200 hover:bg-brand-50 hover:text-brand-600',
           )}
         >
           {entry}
@@ -88,7 +101,7 @@ export function Pagination({
         type="button"
         disabled={!canNext}
         onClick={() => onPageChange(page + 1)}
-        className="rounded border border-line-400 px-3 py-1.5 text-ink-700 disabled:opacity-40"
+        className={cn(PAGER_CONTROL, 'px-3 py-1.5 font-medium')}
       >
         Next
       </button>

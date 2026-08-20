@@ -1,0 +1,203 @@
+import type {
+  AuthenticatedUser,
+  EmployeeDashboard,
+  LeaveType,
+  Role,
+  TeamDashboard,
+} from '@repo/types';
+import { vi } from 'vitest';
+
+/**
+ * A stand-in for the API, built from the real published contracts.
+ *
+ * Typing the fixtures as `@repo/types` rather than as loose objects is the point: if the
+ * server changes a field, these stop compiling, so the front end cannot drift away from
+ * the contract without the test suite noticing.
+ */
+
+export function buildUser(role: Role, overrides: Partial<AuthenticatedUser> = {}): AuthenticatedUser {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    employeeCode: 'BLT-0002',
+    firstName: 'Imran',
+    lastName: 'Hossain',
+    fullName: 'Imran Hossain',
+    email: 'imran.hossain@blinto.co',
+    phone: '+880 1700 000001',
+    designation: 'UI/UX Designer',
+    department: 'Design',
+    departmentId: '22222222-2222-4222-8222-222222222222',
+    designationId: '33333333-3333-4333-8333-333333333333',
+    avatarUrl: null,
+    joinedOn: '2024-03-30',
+    role,
+    status: 'ACTIVE',
+    shiftStartTime: '08:30:00',
+    mustChangePassword: false,
+    hasPassword: true,
+    hasGoogle: false,
+    lastLoginAt: '2026-08-18T02:30:00.000Z',
+    createdAt: '2024-03-30T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+export const LEAVE_TYPES: LeaveType[] = [
+  {
+    id: '44444444-4444-4444-8444-444444444444',
+    code: 'ANNUAL',
+    name: 'Annual Leave',
+    description: null,
+    isPaid: true,
+    defaultDays: 15,
+    requiresAttachment: false,
+    color: '#0048b5',
+    displayOrder: 1,
+    isActive: true,
+  },
+];
+
+export function buildDashboard(): EmployeeDashboard {
+  return {
+    today: {
+      date: '2026-08-18',
+      presence: 'CLOCKED_IN',
+      attendanceStatus: 'ON_TIME',
+      firstClockInAt: '2026-08-18T02:30:00.000Z',
+      lastClockOutAt: null,
+      workedSeconds: 26_580,
+      shiftStartTime: '08:30:00',
+      sessions: [],
+    },
+    balances: [
+      {
+        leaveTypeId: LEAVE_TYPES[0]!.id,
+        leaveTypeName: 'Annual Leave',
+        leaveTypeCode: 'ANNUAL',
+        color: '#0048b5',
+        leaveYear: 2026,
+        allocated: 15,
+        carriedForward: 0,
+        used: 2,
+        reserved: 0,
+        adjustments: 0,
+        remaining: 13,
+      },
+    ],
+    lastWorkingDays: [
+      {
+        id: 'day-1',
+        attendanceDate: '2026-08-18',
+        firstClockInAt: '2026-08-18T02:30:00.000Z',
+        lastClockOutAt: null,
+        attendanceStatus: 'ON_TIME',
+        totalWorkSeconds: 26_580,
+        requiresReview: false,
+        note: null,
+      },
+    ],
+    workforce: {
+      presentCount: 1,
+      onLeaveCount: 0,
+      totalCount: 2,
+      members: [
+        {
+          employee: {
+            id: '55555555-5555-4555-8555-555555555555',
+            employeeCode: 'BLT-0003',
+            firstName: 'Abu',
+            lastName: 'Sayem',
+            fullName: 'Abu Sayem',
+            designation: 'Backend Developer',
+            department: 'Engineering',
+            avatarUrl: null,
+          },
+          presence: 'CLOCKED_IN',
+          firstClockInAt: '2026-08-18T02:45:00.000Z',
+          leaveTypeName: null,
+        },
+      ],
+    },
+  };
+}
+
+export function buildTeamDashboard(): TeamDashboard {
+  const dashboard = buildDashboard();
+
+  return {
+    metrics: { headCount: 15, presentToday: 12, pendingLeaves: 4 },
+    pendingLeaveRequests: [],
+    workforce: dashboard.workforce,
+  };
+}
+
+export interface MockOptions {
+  /** Null makes `/auth/me` answer 401, which is what a signed-out visitor sees. */
+  user?: AuthenticatedUser | null;
+  /** Extra routes, keyed by the path after `/api/v1`. */
+  routes?: Record<string, unknown>;
+}
+
+/**
+ * Installs a `fetch` that answers the endpoints the screens call.
+ *
+ * Matching on the path after `/api/v1` keeps the mock honest about the URLs the client
+ * actually builds: a typo in a route in `data/api.ts` falls through to the 404 branch
+ * and fails the test rather than being quietly absorbed.
+ */
+export function mockApi(options: MockOptions = {}): void {
+  const user = options.user === undefined ? buildUser('EMPLOYEE') : options.user;
+
+  const routes: Record<string, unknown> = {
+    '/auth/me': user,
+    '/dashboard/me': buildDashboard(),
+    '/dashboard/team': buildTeamDashboard(),
+    '/attendance/workforce': buildDashboard().workforce,
+    '/leave/balances/me': buildDashboard().balances,
+    '/leave/requests': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
+    '/leave/requests/pending': [],
+    '/configuration/leave-types': LEAVE_TYPES,
+    '/configuration/departments': [],
+    '/configuration/designations': [],
+    '/users': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
+    ...options.routes,
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string | URL) => {
+      const path = new URL(String(input), 'http://localhost').pathname.replace('/api/v1', '');
+
+      if (path === '/auth/login') {
+        return jsonResponse(200, { user: user ?? buildUser('EMPLOYEE'), expiresIn: 900 });
+      }
+
+      if (path === '/auth/me' && !user) {
+        return jsonResponse(401, {
+          statusCode: 401,
+          code: 'MISSING_ACCESS_TOKEN',
+          message: 'Authentication required.',
+        });
+      }
+
+      if (path in routes) {
+        return jsonResponse(200, routes[path]);
+      }
+
+      return jsonResponse(404, {
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        message: `No mock for ${path}`,
+      });
+    }),
+  );
+}
+
+function jsonResponse(status: number, body: unknown): Promise<Response> {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+}

@@ -33,7 +33,7 @@ export function EmployeeDetailsPage(): React.JSX.Element {
         items={[{ label: 'Team Operations', to: ROUTES.teamOperations }, { label: 'Details' }]}
       />
 
-      <h1 className="font-display text-3xl font-bold text-ink-900">Employee Details</h1>
+      <h1 className="font-display text-2xl font-bold tracking-tight text-ink-900 sm:text-3xl">Employee Details</h1>
 
       <Card className="p-6">
         <div className="flex flex-wrap items-center gap-6">
@@ -55,8 +55,8 @@ export function EmployeeDetailsPage(): React.JSX.Element {
         </div>
       </Card>
 
-      <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,330px)]">
-        <Card className="flex flex-col gap-6 p-6">
+      <div className="grid gap-5 sm:gap-6 xl:gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,330px)]">
+        <Card className="flex flex-col gap-6 p-4 sm:p-6">
           <h2 className="text-xl font-semibold text-ink-800">Current Leave Request</h2>
 
           <dl className="grid gap-4 rounded-lg border border-line-300 p-4 sm:grid-cols-3">

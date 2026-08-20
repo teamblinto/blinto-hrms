@@ -20,6 +20,9 @@ const INITIAL_PALETTES = [
 ];
 
 export function Avatar({ className, name, size = 40, src }: AvatarProps): React.JSX.Element {
+  // Inline width/height rather than classes, because the size is a number a caller passes.
+  // A responsive override is still possible: a `size-*` utility in `className` wins over
+  // these, which is how the banner grows its avatar from `sm` up.
   const dimensions = { height: size, width: size };
 
   if (src) {
@@ -30,7 +33,12 @@ export function Avatar({ className, name, size = 40, src }: AvatarProps): React.
         width={size}
         height={size}
         style={dimensions}
-        className={cn('shrink-0 rounded-full border border-brand-50 object-cover', className)}
+        // A white ring plus a shadow, so an avatar stacked over a coloured header or
+        // overlapping another avatar still reads as a separate disc.
+        className={cn(
+          'shrink-0 rounded-full object-cover ring-2 ring-white shadow-card',
+          className,
+        )}
       />
     );
   }
@@ -44,7 +52,7 @@ export function Avatar({ className, name, size = 40, src }: AvatarProps): React.
       aria-label={name}
       style={{ ...dimensions, fontSize: Math.round(size * 0.4) }}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full font-bold',
+        'inline-flex shrink-0 items-center justify-center rounded-full font-bold ring-2 ring-white shadow-card',
         INITIAL_PALETTES[paletteIndex],
         className,
       )}

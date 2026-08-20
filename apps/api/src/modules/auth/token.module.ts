@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
+import { TypeOrmModule } from '@nestjs/typeorm';
 
 import type { Environment } from '../../config/environment';
+import { SessionEntity } from '../../database/entities';
 import { TokenService } from './token.service';
 
 /**
@@ -13,6 +15,7 @@ import { TokenService } from './token.service';
  */
 @Module({
   imports: [
+    TypeOrmModule.forFeature([SessionEntity]),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Environment, true>) => ({

@@ -1,0 +1,158 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
+
+import { LeaveRequestStatus, LeaveUrgency } from '../../../database/enums';
+
+export class CreateLeaveRequestDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  leaveTypeId!: string;
+
+  @ApiProperty({ format: 'date', example: '2026-07-01' })
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  startDate!: string;
+
+  @ApiProperty({ format: 'date', example: '2026-07-07' })
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  endDate!: string;
+
+  @ApiProperty({ example: 'Personal travel.', maxLength: 1000 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  reason!: string;
+
+  @ApiPropertyOptional({ enum: [LeaveUrgency.REGULAR, LeaveUrgency.EMERGENCY] })
+  @IsOptional()
+  @IsEnum(LeaveUrgency)
+  urgency?: LeaveUrgency;
+
+  @ApiPropertyOptional({
+    default: true,
+    description: 'False saves a draft, which holds no leave balance.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  submit?: boolean;
+}
+
+/**
+ * Editing a request that has not been decided yet.
+ *
+ * `submit` is absent on purpose: a draft is sent with `POST /requests/:id/submit`, so an
+ * edit cannot change a request's status as a side effect of saving it.
+ */
+export class UpdateLeaveRequestDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  leaveTypeId?: string;
+
+  @ApiPropertyOptional({ format: 'date', example: '2026-07-01' })
+  @IsOptional()
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  startDate?: string;
+
+  @ApiPropertyOptional({ format: 'date', example: '2026-07-07' })
+  @IsOptional()
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  endDate?: string;
+
+  @ApiPropertyOptional({ example: 'Personal travel.', maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  reason?: string;
+
+  @ApiPropertyOptional({ enum: [LeaveUrgency.REGULAR, LeaveUrgency.EMERGENCY] })
+  @IsOptional()
+  @IsEnum(LeaveUrgency)
+  urgency?: LeaveUrgency;
+}
+
+export class ReviewLeaveRequestDto {
+  @ApiPropertyOptional({
+    maxLength: 200,
+    description: 'Optional when approving. Required when rejecting.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  comment?: string;
+}
+
+export class ListLeaveRequestsDto {
+  @ApiPropertyOptional({ minimum: 1, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page = 1;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize = 20;
+
+  @ApiPropertyOptional({ enum: Object.values(LeaveRequestStatus) })
+  @IsOptional()
+  @IsEnum(LeaveRequestStatus)
+  status?: LeaveRequestStatus;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Restrict to one employee. Requires permission to read others.',
+  })
+  @IsOptional()
+  @IsUUID()
+  userId?: string;
+}
+
+export class LeaveYearDto {
+  @ApiPropertyOptional({ example: 2026, description: 'Defaults to the current leave year.' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2000)
+  @Max(2100)
+  leaveYear?: number;
+}
+
+export class AdjustLeaveBalanceDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  leaveTypeId!: string;
+
+  @ApiProperty({
+    example: 2,
+    description: 'Signed. Positive grants days, negative removes them.',
+  })
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(-365)
+  @Max(365)
+  days!: number;
+
+  @ApiProperty({ example: 'Carry-over approved by management.', maxLength: 200 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  description!: string;
+}

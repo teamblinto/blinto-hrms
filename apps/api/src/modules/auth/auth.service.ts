@@ -1,15 +1,20 @@
 import { ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AuthenticatedUser } from '@repo/types';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import type { AuthenticatedUser, PendingApprovalResponse } from '@repo/types';
 
 import type { Environment } from '../../config/environment';
-import { Role, UserStatus } from '../../generated/prisma/enums';
-import type { User } from '../../generated/prisma/client';
+import { UserStatus } from '../../database/enums';
+import type { User } from '../../database/entities';
+import { NotificationEvent } from '../notifications/notification-events';
 import { toAuthenticatedUser } from '../users/user.mapper';
 import { UsersService } from '../users/users.service';
 import { AuthErrorCode } from './auth.constants';
+import type { ChangePasswordDto } from './dto/change-password.dto';
 import type { LoginDto } from './dto/login.dto';
-import type { RegisterDto } from './dto/register.dto';
+import type { SetPasswordDto } from './dto/set-password.dto';
+import type { GoogleIdentity } from './google-auth.service';
+import { GoogleAuthService } from './google-auth.service';
 import { PasswordService } from './password.service';
 import type { IssuedTokens, SessionContext } from './token.service';
 import { TokenService } from './token.service';
@@ -18,6 +23,9 @@ export interface AuthResult {
   user: AuthenticatedUser;
   tokens: IssuedTokens;
 }
+
+/** Google sign-in either seats the caller or reports that nobody has approved them yet. */
+export type GoogleSignInResult = AuthResult | PendingApprovalResponse;
 
 /**
  * Orchestrates the credential flows. Deliberately thin: password mechanics belong to
@@ -35,29 +43,12 @@ export class AuthService {
     private readonly users: UsersService,
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
+    private readonly google: GoogleAuthService,
+    private readonly bus: EventEmitter2,
     config: ConfigService<Environment, true>,
   ) {
     this.maxFailedAttempts = config.get('AUTH_MAX_FAILED_ATTEMPTS', { infer: true });
     this.lockoutMinutes = config.get('AUTH_LOCKOUT_MINUTES', { infer: true });
-  }
-
-  /** Public registration. The role is fixed at EMPLOYEE and is not caller-controllable. */
-  async register(dto: RegisterDto, context: SessionContext): Promise<AuthResult> {
-    const passwordHash = await this.passwords.hash(dto.password);
-    const user = await this.users.create({
-      email: dto.email,
-      passwordHash,
-      firstName: dto.firstName,
-      lastName: dto.lastName,
-      role: Role.EMPLOYEE,
-    });
-
-    this.logger.log(`Registered user ${user.id}`);
-
-    return {
-      user: toAuthenticatedUser(user),
-      tokens: await this.tokens.issueForUser(user, context),
-    };
   }
 
   async login(dto: LoginDto, context: SessionContext): Promise<AuthResult> {
@@ -66,6 +57,14 @@ export class AuthService {
     if (!user) {
       // Spend comparable time so response latency does not reveal whether the
       // address is registered.
+      await this.passwords.verifyDecoy(dto.password);
+      throw this.invalidCredentials();
+    }
+
+    // An account that has only ever used Google has no hash to compare against. It is
+    // answered exactly like a wrong password, so the response cannot be used to discover
+    // which accounts are Google-only -- and the decoy keeps the timing alike too.
+    if (user.passwordHash === null) {
       await this.passwords.verifyDecoy(dto.password);
       throw this.invalidCredentials();
     }
@@ -88,9 +87,128 @@ export class AuthService {
     const updated = await this.users.recordSuccessfulLogin(user.id, rehashed);
 
     return {
-      user: toAuthenticatedUser(updated),
+      user: toAuthenticatedUser(updated, { shiftStartTime: await this.shiftStartFor(updated) }),
       tokens: await this.tokens.issueForUser(updated, context),
     };
+  }
+
+  /**
+   * Signs in, or registers, through Google.
+   *
+   * Registration and sign-in are the same call because the browser cannot tell them apart:
+   * the button returns an identity, and what happens next depends on whether that identity
+   * is already known here. Three cases, in order of preference:
+   *
+   * 1. The Google account is already linked -- sign in.
+   * 2. The address matches an existing account with no Google link -- link and sign in.
+   *    Google asserts the address is verified, which is what makes this safe, and it is
+   *    what lets accounts predating this flow start using the button.
+   * 3. Nobody matches -- create a pending row and hand back a "wait for approval".
+   *
+   * A pending account is issued no tokens at all. Refusing the session at the door means
+   * every guard, query, and page behind it can assume its caller was approved, rather than
+   * each having to remember to check.
+   */
+  async googleSignIn(idToken: string, context: SessionContext): Promise<GoogleSignInResult> {
+    const identity = await this.google.verify(idToken);
+
+    const linked = await this.users.findByGoogleSub(identity.sub);
+    const user = linked ?? (await this.linkOrRegister(identity));
+
+    if (user.status === UserStatus.PENDING) {
+      return {
+        status: 'PENDING_APPROVAL',
+        email: user.email,
+        fullName: `${user.firstName} ${user.lastName}`.trim(),
+      };
+    }
+
+    this.assertActive(user);
+
+    const updated = await this.users.recordSuccessfulLogin(user.id);
+
+    return {
+      user: toAuthenticatedUser(updated, { shiftStartTime: await this.shiftStartFor(updated) }),
+      tokens: await this.tokens.issueForUser(updated, context),
+    };
+  }
+
+  /**
+   * Sets a first password on an account that has only used Google.
+   *
+   * Separate from {@link changePassword} because there is no current password to prove, and
+   * the proof is the live session instead. Existing sessions are deliberately *not* revoked:
+   * nothing has been replaced, so there is no compromised credential to cut off, and logging
+   * somebody out for adding a sign-in method would be a strange reward.
+   */
+  async setPassword(userId: string, dto: SetPasswordDto): Promise<AuthenticatedUser> {
+    const user = await this.users.getById(userId);
+
+    if (user.passwordHash !== null) {
+      throw new ForbiddenException({
+        code: AuthErrorCode.INVALID_CREDENTIALS,
+        message: 'This account already has a password. Change it instead.',
+      });
+    }
+
+    const updated = await this.users.setPassword(
+      userId,
+      await this.passwords.hash(dto.newPassword),
+      false,
+    );
+
+    return toAuthenticatedUser(updated, { shiftStartTime: await this.shiftStartFor(updated) });
+  }
+
+  /**
+   * Replaces the caller's own password.
+   *
+   * Every existing session is revoked and a fresh one issued, so a change made because
+   * a password may have leaked actually ends the sessions that leak could have created.
+   * This is also what clears `mustChangePassword` for an administrator-provisioned
+   * account.
+   */
+  async changePassword(
+    userId: string,
+    dto: ChangePasswordDto,
+    context: SessionContext,
+  ): Promise<AuthResult> {
+    const user = await this.users.getById(userId);
+
+    if (user.passwordHash === null) {
+      throw new ForbiddenException({
+        code: AuthErrorCode.PASSWORD_NOT_SET,
+        message: 'This account has no password yet. Set one instead of changing it.',
+      });
+    }
+
+    if (!(await this.passwords.verify(user.passwordHash, dto.currentPassword))) {
+      throw new UnauthorizedException({
+        code: AuthErrorCode.INVALID_CREDENTIALS,
+        message: 'The current password is incorrect.',
+      });
+    }
+
+    const updated = await this.users.setPassword(
+      userId,
+      await this.passwords.hash(dto.newPassword),
+      false,
+    );
+
+    await this.tokens.revokeAllForUser(userId);
+
+    return {
+      user: toAuthenticatedUser(updated, { shiftStartTime: await this.shiftStartFor(updated) }),
+      tokens: await this.tokens.issueForUser(updated, context),
+    };
+  }
+
+  /** Shift start from the attendance policy in force for a user today. */
+  async shiftStartFor(user: Pick<User, 'attendancePolicyId'>): Promise<string | null> {
+    const today = new Date().toISOString().slice(0, 10);
+    const version = await this.users.resolvePolicyVersion(user, today);
+
+    return version?.workStartTime ?? null;
   }
 
   async refresh(rawRefreshToken: string | undefined, context: SessionContext): Promise<AuthResult> {
@@ -103,7 +221,10 @@ export class AuthService {
 
     const { tokens, user } = await this.tokens.rotate(rawRefreshToken, context);
 
-    return { user: toAuthenticatedUser(user), tokens };
+    return {
+      user: toAuthenticatedUser(user, { shiftStartTime: await this.shiftStartFor(user) }),
+      tokens,
+    };
   }
 
   /** Idempotent: an absent or unrecognised token simply revokes nothing. */
@@ -113,6 +234,34 @@ export class AuthService {
 
   logoutAll(userId: string): Promise<number> {
     return this.tokens.revokeAllForUser(userId);
+  }
+
+  /** Cases 2 and 3 of {@link googleSignIn}: an unlinked match, or somebody new. */
+  private async linkOrRegister(identity: GoogleIdentity): Promise<User> {
+    const byEmail = await this.users.findByEmail(identity.email);
+
+    if (byEmail) {
+      return this.users.linkGoogle(byEmail.id, identity.sub, byEmail.avatarUrl ?? identity.avatarUrl);
+    }
+
+    const created = await this.users.createPendingFromGoogle({
+      googleSub: identity.sub,
+      email: identity.email,
+      firstName: identity.firstName,
+      lastName: identity.lastName,
+      avatarUrl: identity.avatarUrl,
+    });
+
+    // Emitted rather than published directly, so the approvals queue lights up for HR and
+    // administrators the moment somebody signs up. Nobody else is told: a signup is not
+    // news until it has been approved.
+    this.bus.emit(NotificationEvent.SIGNUP_REQUESTED, {
+      userId: created.id,
+      fullName: `${created.firstName} ${created.lastName}`.trim(),
+      email: created.email,
+    });
+
+    return created;
   }
 
   private async registerFailedAttempt(user: User): Promise<void> {

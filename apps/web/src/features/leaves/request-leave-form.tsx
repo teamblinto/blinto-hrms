@@ -4,11 +4,18 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Input, Radio, Select, Textarea } from '@/components/ui/input';
-import { LEAVE_TYPE_OPTIONS } from '@/data/fixtures';
+import { useLeaveTypes } from '@/data/queries';
 
 export interface RequestLeaveFormProps {
-  onSubmit: (draft: LeaveDraft) => void;
+  /**
+   * Resolves when the request was accepted, which is when the form clears. A rejection
+   * leaves what the employee typed in place so they can correct it.
+   */
+  onSubmit: (draft: LeaveDraft) => Promise<void>;
   className?: string;
+  /** Rendered under the form, for a submission the server refused. */
+  error?: string | null;
+  submitting?: boolean;
 }
 
 export interface LeaveDraft {
@@ -27,12 +34,37 @@ const EMPTY: LeaveDraft = {
   urgency: 'regular',
 };
 
+/**
+ * Today as `YYYY-MM-DD`, the format a `<input type="date">` `min` expects.
+ *
+ * Derived from the viewer's own clock, which is the only date the picker can meaningfully
+ * be bounded by. The server re-checks against the organisation's timezone, so a device
+ * with a wrong clock cannot smuggle a backdated request past it.
+ */
+function today(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+
+  return `${String(now.getFullYear())}-${month}-${day}`;
+}
+
 export function RequestLeaveForm({
   className,
+  error,
   onSubmit,
+  submitting = false,
 }: RequestLeaveFormProps): React.JSX.Element {
   const urgencyName = useId();
   const [draft, setDraft] = useState<LeaveDraft>(EMPTY);
+  // Read once per render rather than memoised: it only has to be right at the moment the
+  // picker opens, and a form left open across midnight should tighten, not keep yesterday.
+  const minDate = today();
+  const { data: leaveTypes = [] } = useLeaveTypes();
+
+  // The value carried by the form is the leave type's id, because that is what the API
+  // expects; the label is whatever HR named it.
+  const leaveTypeOptions = leaveTypes.map((type) => ({ label: type.name, value: type.id }));
 
   function update<K extends keyof LeaveDraft>(key: K, value: LeaveDraft[K]): void {
     setDraft((previous) => ({ ...previous, [key]: value }));
@@ -40,8 +72,9 @@ export function RequestLeaveForm({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    onSubmit(draft);
-    setDraft(EMPTY);
+    void onSubmit(draft).then(() => {
+      setDraft(EMPTY);
+    });
   }
 
   return (
@@ -50,14 +83,20 @@ export function RequestLeaveForm({
         Request New Leave
       </h2>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-6 p-6">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-6 p-4 sm:p-6">
+        {error ? (
+          <p role="alert" className="rounded-lg bg-danger-50 px-4 py-3 text-sm text-danger-700">
+            {error}
+          </p>
+        ) : null}
+
         <div className="grid gap-6 md:grid-cols-2">
           <Field label="Leave Type">
             {(props) => (
               <Select
                 {...props}
                 required
-                options={LEAVE_TYPE_OPTIONS}
+                options={leaveTypeOptions}
                 placeholder="Select leave type"
                 value={draft.leaveType}
                 onChange={(event) => update('leaveType', event.target.value)}
@@ -91,6 +130,8 @@ export function RequestLeaveForm({
                 {...props}
                 type="date"
                 required
+                // Leave is applied for ahead of time, so the picker starts at today.
+                min={minDate}
                 value={draft.startDate}
                 onChange={(event) => update('startDate', event.target.value)}
               />
@@ -103,7 +144,8 @@ export function RequestLeaveForm({
                 {...props}
                 type="date"
                 required
-                min={draft.startDate || undefined}
+                // Never before the start date, and never in the past when start is unset.
+                min={draft.startDate || minDate}
                 value={draft.endDate}
                 onChange={(event) => update('endDate', event.target.value)}
               />
@@ -124,10 +166,12 @@ export function RequestLeaveForm({
         </Field>
 
         <div className="flex flex-wrap gap-3">
-          <Button type="button" variant="secondary">
+          <Button type="button" variant="secondary" disabled>
             Save as Draft
           </Button>
-          <Button type="submit">Submit Request</Button>
+          <Button type="submit" disabled={submitting}>
+            {submitting ? 'Submitting…' : 'Submit Request'}
+          </Button>
         </div>
       </form>
     </Card>

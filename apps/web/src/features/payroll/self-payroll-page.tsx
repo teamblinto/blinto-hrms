@@ -26,7 +26,7 @@ function Footnote({ children }: { children: React.ReactNode }): React.JSX.Elemen
 export function SelfPayrollPage(): React.JSX.Element {
   return (
     <>
-      <div className="grid gap-8 lg:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 lg:gap-8">
         <StatCard
           label="Next pay date"
           value={formatMediumDate(SELF_PAYROLL_SUMMARY.nextPayDate)}
@@ -52,7 +52,7 @@ export function SelfPayrollPage(): React.JSX.Element {
         />
       </div>
 
-      <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,455px)]">
+      <div className="grid gap-5 sm:gap-6 xl:gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,455px)]">
         <Card className="overflow-hidden">
           <div className="px-6 py-5">
             <CardHeader
@@ -83,12 +83,12 @@ export function SelfPayrollPage(): React.JSX.Element {
           >
             {PAYSTUBS.map((stub) => (
               <TableRow key={stub.id}>
-                <Td className="text-lg text-ink-800">{formatLongDate(stub.payDate)}</Td>
-                <Td className="text-sm text-ink-400">
+                <Td label="Pay date" className="text-lg text-ink-800">{formatLongDate(stub.payDate)}</Td>
+                <Td label="Period" className="text-sm text-ink-400">
                   {`${formatDayInMonth(stub.periodStart)} - ${formatDayInMonth(stub.periodEnd)}`}
                 </Td>
-                <Td className="text-lg text-ink-800">{formatCurrency(stub.grossPay)}</Td>
-                <Td className="text-lg text-ink-800">{formatCurrency(stub.netPay)}</Td>
+                <Td label="Gross" className="text-lg text-ink-800">{formatCurrency(stub.grossPay)}</Td>
+                <Td label="Net" className="text-lg text-ink-800">{formatCurrency(stub.netPay)}</Td>
                 <Td className="text-center">
                   <IconButton label={`Download paystub for ${formatLongDate(stub.payDate)}`}>
                     <Icon src={downloadBlue} size={18} />

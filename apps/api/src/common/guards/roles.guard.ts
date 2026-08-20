@@ -9,7 +9,7 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 
 import { AuthErrorCode } from '../../modules/auth/auth.constants';
-import type { Role } from '../../generated/prisma/enums';
+import type { Role } from '../../database/enums';
 import { ROLES_KEY } from '../decorators/roles.decorator';
 
 /**

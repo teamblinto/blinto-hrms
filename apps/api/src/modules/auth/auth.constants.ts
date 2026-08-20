@@ -14,7 +14,11 @@ export const REFRESH_TOKEN_COOKIE = 'hrms_refresh_token';
  * account-lockout thresholds, which are applied at runtime, remain configurable.
  */
 export const LOGIN_RATE_LIMIT = { limit: 5, ttl: 60_000 } as const;
-export const REGISTER_RATE_LIMIT = { limit: 3, ttl: 60_000 } as const;
+/**
+ * Google sign-in is public and creates rows, so it is limited harder than login: a signup
+ * needs one call, and anything beyond a handful a minute from one address is not a person.
+ */
+export const GOOGLE_RATE_LIMIT = { limit: 10, ttl: 60_000 } as const;
 export const REFRESH_RATE_LIMIT = { limit: 30, ttl: 60_000 } as const;
 
 /** Machine-readable `code` values in error responses. */
@@ -29,6 +33,13 @@ export const AuthErrorCode = {
   INVALID_ACCESS_TOKEN: 'INVALID_ACCESS_TOKEN',
   INSUFFICIENT_ROLE: 'INSUFFICIENT_ROLE',
   INSUFFICIENT_PERMISSIONS: 'INSUFFICIENT_PERMISSIONS',
+  INVALID_GOOGLE_TOKEN: 'INVALID_GOOGLE_TOKEN',
+  GOOGLE_EMAIL_UNVERIFIED: 'GOOGLE_EMAIL_UNVERIFIED',
+  GOOGLE_NOT_CONFIGURED: 'GOOGLE_NOT_CONFIGURED',
+  /** The account exists but nobody has approved it yet. */
+  ACCOUNT_PENDING_APPROVAL: 'ACCOUNT_PENDING_APPROVAL',
+  /** A password sign-in was attempted against a Google-only account. */
+  PASSWORD_NOT_SET: 'PASSWORD_NOT_SET',
 } as const;
 
 export type AuthErrorCode = (typeof AuthErrorCode)[keyof typeof AuthErrorCode];

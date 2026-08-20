@@ -27,7 +27,7 @@ export function Field({
 
   return (
     <div className={cn('flex min-w-0 flex-col gap-2', className)}>
-      <label htmlFor={id} className="text-sm font-semibold text-ink-800">
+      <label htmlFor={id} className="text-sm font-semibold tracking-wide text-ink-700">
         {label}
         {required ? (
           <span className="text-danger-500" aria-hidden="true">
@@ -38,7 +38,7 @@ export function Field({
       </label>
       {children({ 'aria-describedby': hintId, id })}
       {hint ? (
-        <p id={hintId} className="text-xs text-ink-400">
+        <p id={hintId} className="text-xs leading-relaxed text-ink-400">
           {hint}
         </p>
       ) : null}

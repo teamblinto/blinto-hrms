@@ -10,7 +10,7 @@ import type { Request } from 'express';
 
 import { ACCESS_TOKEN_COOKIE, AuthErrorCode } from '../../modules/auth/auth.constants';
 import { TokenService } from '../../modules/auth/token.service';
-import { UserStatus } from '../../generated/prisma/enums';
+import { UserStatus } from '../../database/enums';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 const BEARER_PREFIX = 'Bearer ';
@@ -68,18 +68,15 @@ export class JwtAuthGuard implements CanActivate {
       });
     }
 
-    request.user = {
-      id: session.user.id,
-      email: session.user.email,
-      firstName: session.user.firstName,
-      lastName: session.user.lastName,
-      // Read from the record, not the token, so a role change applies at once.
-      role: session.user.role,
-      status: session.user.status,
-      createdAt: session.user.createdAt,
-      lastLoginAt: session.user.lastLoginAt,
-      sessionId: claims.sid,
-    };
+    // Spread the loaded row -- read from the record, not the token, so a role change
+    // applies at once -- but drop the credentials, which nothing downstream needs and
+    // which must never be one careless spread away from a response body.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- destructured to drop
+    const { passwordHash, sessions, ...principal } = session.user;
+
+    // Whether a password exists still has to travel: the profile screen offers "set" or
+    // "change" on the strength of it. The boolean is safe where the hash is not.
+    request.user = { ...principal, hasPassword: passwordHash !== null, sessionId: claims.sid };
 
     return true;
   }

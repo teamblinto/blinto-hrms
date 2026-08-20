@@ -14,7 +14,16 @@ export type RequestStatus = 'approved' | 'pending' | 'rejected';
 
 export type PayrollStatus = 'approved' | 'pending' | 'on-hold';
 
-export type CalendarEventKind = 'annual-leave' | 'sick-leave' | 'company-event' | 'public-holiday';
+/**
+ * The four things the calendar plots, matching what the server actually returns.
+ *
+ * The Figma legend separates "Annual Leave" from "Sick Leave", but that split cannot be
+ * represented honestly: five leave types are configured, so Casual or Maternity leave
+ * would have no legend entry, and the leave type is deliberately hidden from colleagues
+ * anyway. One `leave` kind carries the leave type's own colour instead, which keeps the
+ * types visually distinct for the managers allowed to tell them apart.
+ */
+export type CalendarEventKind = 'leave' | 'holiday' | 'company-event' | 'anniversary';
 
 export interface Person {
   id: string;
@@ -31,14 +40,29 @@ export interface CurrentUser extends Person {
   phone: string;
   department: string;
   shiftStart: string;
+  /** True until the seeded administrator's initial password has been replaced. */
+  mustChangePassword: boolean;
+  /** False for an account that has only ever signed in with Google. */
+  hasPassword: boolean;
+  /** Whether a Google account is linked. Both can be true; at least one always is. */
+  hasGoogle: boolean;
 }
 
 export interface LeaveBalance {
   kind: LeaveKind;
   label: string;
+  /**
+   * Days still available. This is the large figure the design shows -- the Employee
+   * Details panel reads "13/15" beside "Used 2", so the numerator is what is left, not
+   * what has been taken.
+   */
+  remaining: number;
+  /** Days consumed by approved leave. Only this reduces `remaining`. */
   used: number;
+  /** Days in requests still awaiting a decision. Shown, but not yet deducted. */
+  pending?: number;
   total: number;
-  /** CSS colour token for the progress bar fill. */
+  /** Colour for the progress bar fill, supplied by the leave type. */
   accent: string;
 }
 
@@ -66,6 +90,8 @@ export interface TodayStatus {
 
 export interface LeaveRequest {
   id: string;
+  /** Needed to pre-select the type when editing, which the label alone cannot do. */
+  leaveTypeId: string;
   kind: LeaveKind;
   label: string;
   durationDays: number;
@@ -74,6 +100,7 @@ export interface LeaveRequest {
   appliedOn: string;
   status: RequestStatus;
   reason: string;
+  urgency: 'regular' | 'emergency';
 }
 
 export interface TeamLeaveRequest {
@@ -124,15 +151,23 @@ export interface PayrollRun {
 
 export interface CalendarEvent {
   id: string;
+  /** Row id in the table the entry came from. Only meaningful when `editable`. */
+  sourceId: string;
   title: string;
+  /** First day. Named `date` because the grid keys cells by it. */
   date: string;
-  endDate?: string;
+  endDate: string;
   kind: CalendarEventKind;
+  /** Already formatted for display, e.g. "10:00 am". Absent for an all-day entry. */
   startTime?: string;
   endTime?: string;
   location?: string;
   visibility?: string;
   description?: string;
+  /** Chip fill, decided by the server so a new leave type needs no client change. */
+  color: string;
+  /** True only for company events; everything else is managed where it lives. */
+  editable: boolean;
 }
 
 export interface UpcomingEvent {
@@ -146,9 +181,12 @@ export interface Announcement {
   id: string;
   subject: string;
   summary: string;
+  body: string;
+  category: string;
   audience: string;
-  publishedAt: string;
-  status: 'live' | 'scheduled' | 'draft';
+  /** Release time, or null while it is still a draft. */
+  publishedAt: string | null;
+  status: 'live' | 'scheduled' | 'draft' | 'archived';
 }
 
 export interface DirectoryEmployee extends Person {

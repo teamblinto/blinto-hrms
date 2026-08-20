@@ -1,23 +1,19 @@
-import type { Role, UserStatus } from '../../generated/prisma/enums';
+import type { UserEntity } from '../../database/entities';
 
 /**
  * The authenticated principal attached to the request by {@link JwtAuthGuard}.
  *
- * Deliberately narrow: it carries what authorization decisions need plus the session id
- * used for logout, and never the password hash.
+ * It is the loaded user row minus its credentials, plus the session that presented the
+ * token. Carrying the whole row means a handler can map a full profile without a second
+ * query, while `passwordHash` is dropped at the guard so it cannot reach a response by
+ * accident even if a mapper is bypassed.
  */
-export interface RequestUser {
-  id: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  role: Role;
-  status: UserStatus;
-  createdAt: Date;
-  lastLoginAt: Date | null;
+export type RequestUser = Omit<UserEntity, 'passwordHash' | 'sessions'> & {
+  /** Whether a password is set, which is all a handler ever needs to know about one. */
+  hasPassword: boolean;
   /** Session that issued the presented access token. */
   sessionId: string;
-}
+};
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace

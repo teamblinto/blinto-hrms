@@ -1,0 +1,125 @@
+import type { AudienceScope, NotificationCategory, NotificationType } from '../../database/enums';
+
+/**
+ * Domain events, emitted by the feature services and consumed here.
+ *
+ * The point of the indirection is that `leave.service.ts` must not know a bell exists.
+ * It announces that a request was submitted; whether that is worth telling anyone, and
+ * whom, is decided in one place instead of being spread across every service that
+ * happens to change something.
+ *
+ * Events are emitted *after* the surrounding transaction commits. Emitting inside one
+ * would let a rolled-back leave request still notify HR that it exists.
+ */
+export const NotificationEvent = {
+  LEAVE_REQUESTED: 'notify.leave.requested',
+  LEAVE_DECIDED: 'notify.leave.decided',
+  LEAVE_CANCELLED: 'notify.leave.cancelled',
+  ANNOUNCEMENT_PUBLISHED: 'notify.announcement.published',
+  ANNOUNCEMENT_SCHEDULED: 'notify.announcement.scheduled',
+  EVENT_CREATED: 'notify.event.created',
+  EVENT_CANCELLED: 'notify.event.cancelled',
+  HOLIDAY_DECLARED: 'notify.holiday.declared',
+  ATTENDANCE_CLOCKED: 'notify.attendance.clocked',
+  EMPLOYEE_JOINED: 'notify.employee.joined',
+  SIGNUP_REQUESTED: 'notify.signup.requested',
+} as const;
+
+export interface LeaveRequestedEvent {
+  requestId: string;
+  userId: string;
+  employeeName: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+  requestedDays: number;
+}
+
+export interface LeaveDecidedEvent {
+  requestId: string;
+  userId: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+  approved: boolean;
+  reviewerId: string;
+  reviewerName: string;
+  comment?: string | null;
+}
+
+export interface LeaveCancelledEvent {
+  requestId: string;
+  userId: string;
+  employeeName: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface AnnouncementEvent {
+  announcementId: string;
+  title: string;
+  summary: string;
+  audienceScope: AudienceScope;
+  departmentId: string | null;
+  actorUserId: string;
+  /** Only on a scheduled announcement: when it will actually go out. */
+  publishAt?: string;
+}
+
+export interface CompanyEventEvent {
+  eventId: string;
+  title: string;
+  startDate: string;
+  visibilityScope: AudienceScope;
+  departmentId: string | null;
+  actorUserId: string;
+}
+
+export interface HolidayDeclaredEvent {
+  holidayId: string;
+  name: string;
+  holidayDate: string;
+  actorUserId: string;
+}
+
+export interface AttendanceClockedEvent {
+  userId: string;
+  employeeName: string;
+  /** `IN` or `OUT`; the wording and the icon differ but the audience does not. */
+  direction: 'IN' | 'OUT';
+  at: string;
+  /** Arrival classification, present on a clock-in only. */
+  status?: string;
+}
+
+/**
+ * A Google signup awaiting approval.
+ *
+ * There is no actor: the person is not an account yet in any sense that matters, so the
+ * notification carries their name as text rather than as a link to a profile that would
+ * disappear the moment the signup is rejected.
+ */
+export interface SignupRequestedEvent {
+  userId: string;
+  fullName: string;
+  email: string;
+}
+
+export interface EmployeeJoinedEvent {
+  userId: string;
+  employeeName: string;
+  employeeCode: string;
+}
+
+/** What a resolved notification looks like by the time it is written. */
+export interface NotificationDraft {
+  category: NotificationCategory;
+  type: NotificationType;
+  title: string;
+  body?: string | null;
+  entityType?: string | null;
+  entityId?: string | null;
+  actorUserId?: string | null;
+  recipientIds: string[];
+}

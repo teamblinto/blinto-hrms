@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import calendarBlue from '@/assets/icons/calendar-blue.svg';
 import calendarIcon from '@/assets/icons/calendar.svg';
+import downloadIcon from '@/assets/icons/download.svg';
 import megaphoneIcon from '@/assets/icons/megaphone.svg';
 import userIcon from '@/assets/icons/user.svg';
 import usersIcon from '@/assets/icons/users.svg';
@@ -13,41 +14,91 @@ import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { StatCard } from '@/components/ui/stat-card';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
-import {
-  TEAM_LEAVE_REQUESTS,
-  TEAM_METRICS,
-  UPCOMING_EVENTS,
-  WORKFORCE,
-  WORKFORCE_COUNTS,
-} from '@/data/fixtures';
-import type { CalendarEvent, TeamLeaveRequest } from '@/data/types';
+import { PageHeader, SectionHeading } from '@/components/ui/page-header';
+import { EmptyState } from '@/components/ui/states';
+import { exportsApi } from '@/data/api';
+import { toTeamLeaveRequest, toWorkforceMembers } from '@/data/adapters';
+// Events remain fixtures: the calendar module is not part of this release.
+import { useReviewLeaveRequest, useTeamDashboard, useUpcomingEvents } from '@/data/queries';
+import { ApiError } from '@/lib/api-client';
 import { BroadcastDialog } from '@/features/announcements/broadcast-dialog';
 import { CreateEventDialog } from '@/features/calendar/create-event-dialog';
 import { WorkforceStatusCard } from '@/features/dashboard/workforce-status-card';
 import { formatShortDate } from '@/lib/format';
+import { useExport } from '@/lib/use-export';
 
+import { RejectLeaveDialog } from './reject-leave-dialog';
 import { UpcomingEventsCard } from './upcoming-events-card';
+
+/**
+ * The first of this month through today.
+ *
+ * Month-to-date rather than a whole month because the useful export is almost always "how
+ * are we doing so far"; a finished month is a special case of the same thing, exported on
+ * the first.
+ */
+function monthToDate(): { from: string; to: string } {
+  const now = new Date();
+  const iso = (date: Date): string => date.toISOString().slice(0, 10);
+
+  return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) };
+}
 
 export function TeamOperationsPage(): React.JSX.Element {
   const navigate = useNavigate();
-  const [requests, setRequests] = useState<TeamLeaveRequest[]>(TEAM_LEAVE_REQUESTS);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [eventOpen, setEventOpen] = useState(false);
-  const [savedEvents, setSavedEvents] = useState<CalendarEvent[]>([]);
+  const csv = useExport();
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<string | null>(null);
 
-  function resolve(id: string): void {
-    setRequests((previous) => previous.filter((request) => request.id !== id));
+  const { data, isPending } = useTeamDashboard();
+  const upcomingEvents = useUpcomingEvents(3);
+  const review = useReviewLeaveRequest();
+
+  const metrics = data?.metrics ?? { headCount: 0, presentToday: 0, pendingLeaves: 0 };
+  const requests = (data?.pendingLeaveRequests ?? []).map(toTeamLeaveRequest);
+  const members = data ? toWorkforceMembers(data.workforce) : [];
+
+  function decide(id: string, decision: 'approve' | 'reject', comment?: string): void {
+    setReviewError(null);
+    review.mutate(
+      { id, decision, ...(comment === undefined ? {} : { comment }) },
+      {
+        onError: (error) => {
+          // A request another reviewer has already handled comes back as a conflict;
+          // saying so is more useful than the row silently staying put.
+          setReviewError(
+            error instanceof ApiError ? error.message : 'Could not record that decision.',
+          );
+        },
+        onSettled: () => {
+          setRejecting(null);
+        },
+      },
+    );
   }
 
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-display text-3xl font-bold text-ink-900">Overview</h1>
-          <p className="mt-1 text-base text-ink-500">Real-time pulse of your team.</p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-4">
+      <PageHeader
+        title="Team Operations"
+        description="Real-time pulse of your team."
+        actions={
+          <>
+          {/* The whole organisation, this month to date -- the range HR reconciles against. */}
+          <Button
+            variant="secondary"
+            className="rounded-lg"
+            disabled={csv.isPending}
+            onClick={() => {
+              const range = monthToDate();
+              csv.run(() => exportsApi.attendance(range.from, range.to));
+            }}
+            leadingIcon={<Icon src={downloadIcon} size={16} />}
+          >
+            {csv.isPending ? 'Preparing…' : 'Export Attendance'}
+          </Button>
           <Button
             variant="secondary"
             className="rounded-lg"
@@ -56,46 +107,57 @@ export function TeamOperationsPage(): React.JSX.Element {
           >
             Broadcast Announcement
           </Button>
-          <Button
-            className="rounded-lg"
-            onClick={() => setEventOpen(true)}
-            leadingIcon={<Icon src={calendarIcon} size={16} className="brightness-0 invert" />}
-          >
-            Schedule Team Event
-          </Button>
-        </div>
-      </div>
+            <Button
+              className="rounded-lg"
+              onClick={() => setEventOpen(true)}
+              leadingIcon={<Icon src={calendarIcon} size={16} className="brightness-0 invert" />}
+            >
+              Schedule Team Event
+            </Button>
+          </>
+        }
+      />
 
-      <div className="grid gap-8 lg:grid-cols-3">
+      {csv.error ? (
+        <p role="alert" className="text-base text-danger-500">
+          {csv.error}
+        </p>
+      ) : null}
+
+      <div className="stagger grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 lg:gap-8">
         <StatCard
           label="Total head count"
-          value={TEAM_METRICS.headCount}
+          value={metrics.headCount}
           icon={<Icon src={usersIcon} size={32} className="h-4 w-8" />}
         />
         <StatCard
           label="Present today"
-          value={TEAM_METRICS.presentToday}
+          value={metrics.presentToday}
           icon={<Icon src={userIcon} size={28} />}
         />
         <StatCard
           label="Pending leaves"
-          value={String(TEAM_METRICS.pendingLeaves).padStart(2, '0')}
+          value={String(metrics.pendingLeaves).padStart(2, '0')}
           valueClassName="text-warning-600"
           icon={<Icon src={calendarBlue} size={28} />}
         />
       </div>
 
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 pt-6">
-          <h2 className="font-display text-2xl font-bold text-ink-800">Leave Requests</h2>
-          <button
-            type="button"
-            onClick={() => void navigate(ROUTES.leaves)}
-            className="text-base font-medium text-brand-500 hover:underline"
-          >
-            View All
-          </button>
-        </div>
+        <SectionHeading
+          className="px-6 pt-6"
+          title="Leave Requests"
+          description="Waiting on a decision, emergencies first."
+          action={
+            <button
+              type="button"
+              onClick={() => void navigate(ROUTES.leaves)}
+              className="rounded-lg px-2 py-1 text-sm font-semibold text-brand-500 transition-colors duration-150 hover:bg-brand-50 hover:text-brand-600"
+            >
+              View all
+            </button>
+          }
+        />
 
         <DataTable
           label="Pending team leave requests"
@@ -113,7 +175,7 @@ export function TeamOperationsPage(): React.JSX.Element {
         >
           {requests.map((request) => (
             <TableRow key={request.id}>
-              <Td className="pl-6">
+              <Td label="Employee" className="pl-6">
                 <button
                   type="button"
                   onClick={() => void navigate(`${ROUTES.teamOperations}/${request.id}`)}
@@ -128,9 +190,9 @@ export function TeamOperationsPage(): React.JSX.Element {
                   </span>
                 </button>
               </Td>
-              <Td className="text-ink-500">{request.label}</Td>
-              <Td className="text-ink-500">{request.reason}</Td>
-              <Td>
+              <Td label="Leave type" className="text-ink-500">{request.label}</Td>
+              <Td label="Reason" className="text-ink-500">{request.reason}</Td>
+              <Td label="Duration">
                 <span className="block text-ink-800">{`${request.durationDays} Days`}</span>
                 <span className="block text-sm text-ink-400">
                   {`${formatShortDate(request.startDate)} - ${formatShortDate(request.endDate)}`}
@@ -142,11 +204,17 @@ export function TeamOperationsPage(): React.JSX.Element {
                     variant="secondary"
                     size="sm"
                     className="min-w-[98px]"
-                    onClick={() => resolve(request.id)}
+                    disabled={review.isPending}
+                    onClick={() => setRejecting(request.id)}
                   >
                     Decline
                   </Button>
-                  <Button size="sm" className="min-w-[98px]" onClick={() => resolve(request.id)}>
+                  <Button
+                    size="sm"
+                    className="min-w-[98px]"
+                    disabled={review.isPending}
+                    onClick={() => decide(request.id, 'approve')}
+                  >
                     Approve
                   </Button>
                 </span>
@@ -155,44 +223,50 @@ export function TeamOperationsPage(): React.JSX.Element {
           ))}
         </DataTable>
 
-        {requests.length === 0 ? (
-          <p className="px-6 py-10 text-center text-base text-ink-400">
-            No leave requests are waiting on you.
+        {reviewError ? (
+          <p role="alert" className="px-6 pb-4 text-sm text-danger-500">
+            {reviewError}
           </p>
+        ) : null}
+
+        {!isPending && requests.length === 0 ? (
+          <EmptyState
+            title="Nothing waiting on you"
+            description="Leave requests appear here the moment somebody submits one."
+          />
         ) : null}
       </Card>
 
       <Card className="p-6">
-        <div className="grid gap-8 xl:grid-cols-2">
+        <div className="grid gap-5 sm:gap-6 xl:gap-8 xl:grid-cols-2">
           <WorkforceStatusCard
-            members={WORKFORCE}
-            presentCount={WORKFORCE_COUNTS.present}
-            onLeaveCount={3}
+            members={members}
+            presentCount={data?.workforce.presentCount ?? 0}
+            onLeaveCount={data?.workforce.onLeaveCount ?? 0}
           />
           <UpcomingEventsCard
-            events={UPCOMING_EVENTS}
+            events={upcomingEvents.data ?? []}
             onViewCalendar={() => void navigate(ROUTES.calendar)}
           />
         </div>
       </Card>
 
-      <BroadcastDialog
-        open={broadcastOpen}
-        onClose={() => setBroadcastOpen(false)}
-        onBroadcast={() => undefined}
+      {/* The API requires a reason on rejection, so the dialog collects one first. */}
+      <RejectLeaveDialog
+        open={rejecting !== null}
+        onClose={() => setRejecting(null)}
+        onConfirm={(comment) => {
+          if (rejecting) {
+            decide(rejecting, 'reject', comment);
+          }
+        }}
       />
 
-      <CreateEventDialog
-        open={eventOpen}
-        onClose={() => setEventOpen(false)}
-        onSave={(event) => setSavedEvents((previous) => [...previous, event])}
-      />
+      <BroadcastDialog open={broadcastOpen} onClose={() => setBroadcastOpen(false)} />
 
-      {savedEvents.length > 0 ? (
-        <p role="status" className="text-sm text-success-500">
-          {`${savedEvents.length} event${savedEvents.length === 1 ? '' : 's'} scheduled.`}
-        </p>
-      ) : null}
+      {/* Both dialogs persist through the API and invalidate their own queries, so this
+          screen no longer tracks what was created. */}
+      {eventOpen ? <CreateEventDialog open onClose={() => setEventOpen(false)} /> : null}
     </>
   );
 }

@@ -4,8 +4,6 @@
     "node_modules",
     "dist",
     "test",
-    "prisma",
-    "prisma.config.ts",
     "**/*.spec.ts",
     "**/*.test.ts"
   ]

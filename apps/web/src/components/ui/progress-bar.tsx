@@ -25,10 +25,14 @@ export function ProgressBar({
       aria-valuenow={value}
       aria-valuemin={0}
       aria-valuemax={max}
-      className={cn('h-2 w-full overflow-hidden rounded-full bg-line-300', className)}
+      className={cn('h-2 w-full overflow-hidden rounded-full bg-line-200', className)}
     >
+      {/*
+        Half a second on the soft curve: a balance bar that animates to its value reads as
+        a measurement being taken, where an instant fill reads as a static graphic.
+      */}
       <div
-        className="h-full rounded-full transition-[width] duration-300"
+        className="h-full rounded-full transition-[width] duration-500 ease-out"
         style={{ backgroundColor: accent, width: `${percentage}%` }}
       />
     </div>

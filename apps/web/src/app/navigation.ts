@@ -6,30 +6,52 @@ export const ROUTES = {
   dashboard: '/dashboard',
   leaves: '/leaves',
   login: '/login',
+  /*
+   * Payroll is hidden for now: the screens exist but run entirely on fixtures, and a menu
+   * item leading to invented salary figures is worse than no menu item. The route is kept
+   * out of `app.tsx` as well, so the path 404s rather than rendering fiction to anyone who
+   * types it or still has it bookmarked.
+   *
+   * Restoring it is two lines: this entry back into `NAV_ITEMS`, and the `<Route>` back into
+   * `app.tsx`. Nothing under `features/payroll/` has been deleted.
+   */
   payroll: '/payroll',
   profile: '/profile',
   settings: '/settings',
   teamOperations: '/team-operations',
   teamOperationsDetails: '/team-operations/:employeeId',
   workforce: '/workforce',
-  workforceNew: '/workforce/new',
 } as const;
+
+/**
+ * Which notification category a section's count comes from.
+ *
+ * Only sections with a backend behind them carry one; payroll has no notifications
+ * because it has no server-side events to produce them.
+ */
+export type NavCategory = 'LEAVE' | 'ANNOUNCEMENT' | 'CALENDAR' | 'WORKFORCE';
 
 export interface NavItem {
   label: string;
   to: string;
   /** Roles allowed to see the entry; omitted means every role. */
   roles?: Role[];
+  /** Unread notifications in this category are counted beside the label. */
+  category?: NavCategory;
 }
 
 const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', to: ROUTES.dashboard },
-  { label: 'Workforce', roles: ['hr', 'admin'], to: ROUTES.workforce },
-  { label: 'Team Operations', roles: ['hr', 'admin'], to: ROUTES.teamOperations },
-  { label: 'Leaves', to: ROUTES.leaves },
-  { label: 'Payroll', to: ROUTES.payroll },
-  { label: 'Calendar', to: ROUTES.calendar },
-  { label: 'Announcements', to: ROUTES.announcements },
+  { category: 'WORKFORCE', label: 'Workforce', roles: ['hr', 'admin'], to: ROUTES.workforce },
+  {
+    category: 'LEAVE',
+    label: 'Team Operations',
+    roles: ['hr', 'admin'],
+    to: ROUTES.teamOperations,
+  },
+  { category: 'LEAVE', label: 'Leaves', to: ROUTES.leaves },
+  { category: 'CALENDAR', label: 'Calendar', to: ROUTES.calendar },
+  { category: 'ANNOUNCEMENT', label: 'Announcements', to: ROUTES.announcements },
 ];
 
 export function navItemsFor(role: Role): NavItem[] {

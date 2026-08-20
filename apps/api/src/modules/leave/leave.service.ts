@@ -1,0 +1,970 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { InjectRepository } from '@nestjs/typeorm';
+import type { LeaveBalance, LeaveRequest as LeaveRequestResponse } from '@repo/types';
+import { DataSource, In, Not, Repository, type EntityManager, type FindOptionsWhere } from 'typeorm';
+
+import {
+  businessDate,
+  datesBetween,
+  isoWeekday,
+  leaveYearOf,
+} from '../../common/time/business-date';
+import {
+  HolidayEntity,
+  LeaveBalanceEntity,
+  LeaveBalanceTransactionEntity,
+  LeaveRequestDayEntity,
+  LeaveRequestEntity,
+  LeaveTypeEntity,
+} from '../../database/entities';
+import {
+  LeaveRequestStatus,
+  LeaveTransactionType,
+  LeaveUrgency,
+  NonWorkingReason,
+} from '../../database/enums';
+import { AuditAction, AuditService } from '../audit/audit.service';
+import { NotificationEvent } from '../notifications/notification-events';
+import { OrganizationSettingsService } from '../settings/organization-settings.service';
+import { toPersonSummary } from '../users/user.mapper';
+import { UsersService } from '../users/users.service';
+
+/** Statuses that hold or consume balance, and so block an overlapping request. */
+const ACTIVE_STATUSES = [LeaveRequestStatus.PENDING, LeaveRequestStatus.APPROVED];
+
+/** Fields an owner may change while a request is still a draft or pending. */
+export interface UpdateLeaveRequestInput {
+  leaveTypeId?: string;
+  startDate?: string;
+  endDate?: string;
+  reason?: string;
+  urgency?: LeaveUrgency;
+}
+
+export interface CreateLeaveRequestInput {
+  userId: string;
+  leaveTypeId: string;
+  startDate: string;
+  endDate: string;
+  reason: string;
+  urgency?: LeaveUrgency;
+  /** False leaves the request as a draft, which holds no balance. */
+  submit: boolean;
+}
+
+export interface ListLeaveRequestsOptions {
+  userId?: string | undefined;
+  status?: LeaveRequestStatus | undefined;
+  page: number;
+  pageSize: number;
+}
+
+const REQUEST_RELATIONS = {
+  user: { department: true, designation: true },
+  leaveType: true,
+  reviewedBy: { department: true, designation: true },
+  days: true,
+} as const;
+
+/**
+ * Leave requests, balances, and the approval workflow.
+ *
+ * Balances are never stored as a running total. `leave_balances` holds only what was
+ * granted; days held and days consumed are derived from the requests themselves, and
+ * every movement is also written to `leave_balance_transactions` so that any balance can
+ * be explained by the operations that produced it. Each status change and the ledger row
+ * it implies are written in one transaction.
+ */
+@Injectable()
+export class LeaveService {
+  constructor(
+    @InjectRepository(LeaveRequestEntity)
+    private readonly requests: Repository<LeaveRequestEntity>,
+    @InjectRepository(LeaveBalanceEntity)
+    private readonly balances: Repository<LeaveBalanceEntity>,
+    @InjectRepository(LeaveBalanceTransactionEntity)
+    private readonly ledger: Repository<LeaveBalanceTransactionEntity>,
+    @InjectRepository(LeaveTypeEntity)
+    private readonly leaveTypes: Repository<LeaveTypeEntity>,
+    @InjectRepository(HolidayEntity)
+    private readonly holidays: Repository<HolidayEntity>,
+    private readonly users: UsersService,
+    private readonly settings: OrganizationSettingsService,
+    private readonly audit: AuditService,
+    private readonly events: EventEmitter2,
+    private readonly dataSource: DataSource,
+  ) {}
+
+  /**
+   * A user's balance for every active leave type in a leave year.
+   *
+   * Returns a row per type even when no balance was ever opened, so the dashboard shows
+   * a complete card rather than silently omitting an entitlement nobody has used yet.
+   */
+  async balancesFor(userId: string, leaveYear?: number): Promise<LeaveBalance[]> {
+    const year = leaveYear ?? (await this.currentLeaveYear());
+    const types = await this.leaveTypes.find({
+      where: { isActive: true },
+      order: { displayOrder: 'ASC' },
+    });
+    const stored = await this.balances.find({ where: { userId, leaveYear: year } });
+
+    // Days consumed and days held are read from the requests themselves rather than by
+    // netting ledger rows against each other. A reservation released on approval and the
+    // days then charged are two separate ledger movements, so summing them by type would
+    // report a request as both reserved and used. The requests are the unambiguous
+    // source for the breakdown; the ledger remains the record of how it got there.
+    const requests = await this.requests.find({
+      where: { userId, leaveYear: year, status: In(ACTIVE_STATUSES) },
+      select: { leaveTypeId: true, status: true, requestedDays: true },
+    });
+    const adjustments = await this.ledger.find({
+      where: { userId, leaveYear: year, transactionType: LeaveTransactionType.ADJUSTMENT },
+    });
+
+    const storedByType = new Map(stored.map((balance) => [balance.leaveTypeId, balance]));
+
+    return types.map((type) => {
+      const balance = storedByType.get(type.id);
+      const allocated = Number(balance?.allocatedDays ?? type.defaultDays);
+      const carriedForward = Number(balance?.carriedForwardDays ?? 0);
+
+      const daysWith = (status: LeaveRequestStatus): number =>
+        requests
+          .filter((request) => request.leaveTypeId === type.id && request.status === status)
+          .reduce((total, request) => total + Number(request.requestedDays), 0);
+
+      const used = daysWith(LeaveRequestStatus.APPROVED);
+      const reserved = daysWith(LeaveRequestStatus.PENDING);
+      const adjustment = adjustments
+        .filter((entry) => entry.leaveTypeId === type.id)
+        .reduce((total, entry) => total + Number(entry.amount), 0);
+
+      return {
+        leaveTypeId: type.id,
+        leaveTypeName: type.name,
+        leaveTypeCode: type.code,
+        color: type.color,
+        leaveYear: year,
+        allocated,
+        carriedForward,
+        used,
+        reserved,
+        adjustments: adjustment,
+        // Only approved leave reduces the balance. Days awaiting a decision are reported
+        // separately in `reserved` so a screen can show them, but a request that may yet
+        // be refused must not read as though it had already been taken.
+        remaining: allocated + carriedForward + adjustment - used,
+      };
+    });
+  }
+
+  async findOne(id: string): Promise<LeaveRequestResponse> {
+    const request = await this.requests.findOne({ where: { id }, relations: REQUEST_RELATIONS });
+
+    if (!request) {
+      throw new NotFoundException('Leave request not found.');
+    }
+
+    return toLeaveRequestResponse(request);
+  }
+
+  async list(
+    options: ListLeaveRequestsOptions,
+  ): Promise<{ items: LeaveRequestResponse[]; total: number }> {
+    const where: FindOptionsWhere<LeaveRequestEntity> = {
+      ...(options.userId ? { userId: options.userId } : {}),
+      ...(options.status ? { status: options.status } : {}),
+    };
+
+    const [items, total] = await this.requests.findAndCount({
+      where,
+      relations: REQUEST_RELATIONS,
+      // Emergencies first, then newest, which is the order HR works the queue in.
+      order: { urgency: 'ASC', createdAt: 'DESC' },
+      skip: (options.page - 1) * options.pageSize,
+      take: options.pageSize,
+    });
+
+    return { items: items.map(toLeaveRequestResponse), total };
+  }
+
+  /** Requests awaiting a decision, for the Team Operations queue. */
+  async pending(limit = 20): Promise<LeaveRequestResponse[]> {
+    const items = await this.requests.find({
+      where: { status: LeaveRequestStatus.PENDING },
+      relations: REQUEST_RELATIONS,
+      order: { urgency: 'ASC', createdAt: 'ASC' },
+      take: limit,
+    });
+
+    return items.map(toLeaveRequestResponse);
+  }
+
+  async countPending(): Promise<number> {
+    return this.requests.countBy({ status: LeaveRequestStatus.PENDING });
+  }
+
+  /**
+   * Creates a request, either as a draft or submitted.
+   *
+   * Submitting reserves the days immediately, so a second request cannot be filed
+   * against balance the first one is already holding.
+   */
+  async create(input: CreateLeaveRequestInput): Promise<LeaveRequestResponse> {
+    if (input.endDate < input.startDate) {
+      throw new BadRequestException('The end date cannot fall before the start date.');
+    }
+
+    const settings = await this.settings.get();
+
+    // Leave is applied for, not recorded after the fact. Backdating would let someone
+    // paper over an absence that attendance has already marked, and it would charge a
+    // balance for a period the approver can no longer decide anything about. "Today" is
+    // the organisation's date rather than the server's, so a request filed late in the
+    // evening in Dhaka is not rejected for being yesterday in UTC.
+    const today = businessDate(settings.timezone);
+
+    if (input.startDate < today) {
+      throw new BadRequestException({
+        code: 'LEAVE_START_IN_PAST',
+        message: 'Leave cannot start before today. Choose today or a later date.',
+      });
+    }
+
+    const startMonth = settings.leaveYearStartMonth;
+    const leaveYear = leaveYearOf(input.startDate, startMonth);
+
+    if (leaveYearOf(input.endDate, startMonth) !== leaveYear) {
+      // One request charges exactly one balance, which is what keeps a balance
+      // reconstructable from the ledger.
+      throw new BadRequestException(
+        'A request cannot span two leave years. Please file one request per year.',
+      );
+    }
+
+    const leaveType = await this.leaveTypes.findOne({
+      where: { id: input.leaveTypeId, isActive: true },
+    });
+
+    if (!leaveType) {
+      throw new NotFoundException('Leave type not found or no longer available.');
+    }
+
+    await this.assertNoOverlap(input.userId, input.startDate, input.endDate);
+
+    const days = await this.expandDays(input.userId, input.startDate, input.endDate);
+    const requestedDays = days.reduce((total, day) => total + day.dayFraction, 0);
+
+    if (input.submit && requestedDays <= 0) {
+      throw new BadRequestException(
+        'That range contains no working days. Choose dates that include at least one.',
+      );
+    }
+
+    if (input.submit) {
+      // Filing a new request: everything already queued counts against the employee.
+      await this.assertSufficientBalance(
+        input.userId,
+        input.leaveTypeId,
+        leaveYear,
+        requestedDays,
+        true,
+      );
+    }
+
+    const id = await this.dataSource.transaction(async (manager) => {
+      const requests = manager.getRepository(LeaveRequestEntity);
+      const request = await requests.save(
+        requests.create({
+          userId: input.userId,
+          leaveTypeId: input.leaveTypeId,
+          leaveYear,
+          startDate: input.startDate,
+          endDate: input.endDate,
+          requestedDays: requestedDays.toFixed(2),
+          urgency: input.urgency ?? LeaveUrgency.REGULAR,
+          reason: input.reason,
+          status: input.submit ? LeaveRequestStatus.PENDING : LeaveRequestStatus.DRAFT,
+          appliedAt: input.submit ? new Date() : null,
+        }),
+      );
+
+      const dayRepository = manager.getRepository(LeaveRequestDayEntity);
+      await dayRepository.save(
+        days.map((day) =>
+          dayRepository.create({
+            leaveRequestId: request.id,
+            leaveDate: day.leaveDate,
+            dayFraction: day.dayFraction.toFixed(2),
+            nonWorkingReason: day.nonWorkingReason,
+          }),
+        ),
+      );
+
+      if (input.submit) {
+        await this.writeLedger(manager, request, LeaveTransactionType.RESERVED, -requestedDays);
+        await this.audit.record(
+          {
+            actorUserId: input.userId,
+            action: AuditAction.LEAVE_SUBMITTED,
+            entityType: 'leave_request',
+            entityId: request.id,
+            newValues: { requestedDays, startDate: input.startDate, endDate: input.endDate },
+          },
+          manager,
+        );
+      }
+
+      return request.id;
+    });
+
+    const response = await this.findOne(id);
+
+    if (input.submit) {
+      // A draft holds nothing and has been shown to nobody, so there is nothing to announce.
+      this.emitRequested(response);
+    }
+
+    return response;
+  }
+
+  /**
+   * Edits a request that has not been decided yet.
+   *
+   * Only the owner, and only while the request is a draft or still pending: once HR has
+   * approved or rejected it, changing the dates would alter what was decided after the
+   * fact. A pending request is holding days, so the reservation is released and rewritten
+   * at the new amount inside the same transaction -- writing the new one without reversing
+   * the old would double-count, and reversing without rewriting would quietly free days the
+   * request still needs.
+   */
+  async update(
+    id: string,
+    input: UpdateLeaveRequestInput,
+    actorUserId: string,
+  ): Promise<LeaveRequestResponse> {
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [
+        LeaveRequestStatus.DRAFT,
+        LeaveRequestStatus.PENDING,
+      ]);
+
+      if (request.userId !== actorUserId) {
+        throw new ForbiddenException('You may only edit your own request.');
+      }
+
+      const startDate = input.startDate ?? request.startDate;
+      const endDate = input.endDate ?? request.endDate;
+      const leaveTypeId = input.leaveTypeId ?? request.leaveTypeId;
+
+      if (endDate < startDate) {
+        throw new BadRequestException('The end date cannot fall before the start date.');
+      }
+
+      const settings = await this.settings.get();
+
+      if (startDate < businessDate(settings.timezone)) {
+        throw new BadRequestException({
+          code: 'LEAVE_START_IN_PAST',
+          message: 'Leave cannot start before today. Choose today or a later date.',
+        });
+      }
+
+      const leaveYear = leaveYearOf(startDate, settings.leaveYearStartMonth);
+
+      if (leaveYearOf(endDate, settings.leaveYearStartMonth) !== leaveYear) {
+        throw new BadRequestException(
+          'A request cannot span two leave years. Please file one request per year.',
+        );
+      }
+
+      const leaveType = await manager
+        .getRepository(LeaveTypeEntity)
+        .findOne({ where: { id: leaveTypeId, isActive: true } });
+
+      if (!leaveType) {
+        throw new NotFoundException('Leave type not found or no longer available.');
+      }
+
+      // Excludes itself, or a request would always collide with its own current dates.
+      await this.assertNoOverlap(request.userId, startDate, endDate, manager, id);
+
+      const days = await this.expandDays(request.userId, startDate, endDate);
+      const requestedDays = days.reduce((total, day) => total + day.dayFraction, 0);
+      const wasPending = request.status === LeaveRequestStatus.PENDING;
+
+      if (wasPending && requestedDays <= 0) {
+        throw new BadRequestException(
+          'That range contains no working days. Choose dates that include at least one.',
+        );
+      }
+
+      if (wasPending) {
+        await this.assertSufficientBalance(
+          request.userId,
+          leaveTypeId,
+          leaveYear,
+          requestedDays,
+          true,
+          Number(request.requestedDays),
+        );
+      }
+
+      const dayRepository = manager.getRepository(LeaveRequestDayEntity);
+      await dayRepository.delete({ leaveRequestId: id });
+      await dayRepository.save(
+        days.map((day) =>
+          dayRepository.create({
+            leaveRequestId: id,
+            leaveDate: day.leaveDate,
+            dayFraction: day.dayFraction.toFixed(2),
+            nonWorkingReason: day.nonWorkingReason,
+          }),
+        ),
+      );
+
+      if (wasPending) {
+        // Released against the old leave type and year, which may not be the new ones.
+        await this.writeLedger(
+          manager,
+          request,
+          LeaveTransactionType.REVERSAL,
+          Number(request.requestedDays),
+        );
+      }
+
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          leaveTypeId,
+          leaveYear,
+          startDate,
+          endDate,
+          requestedDays: requestedDays.toFixed(2),
+          ...(input.reason === undefined ? {} : { reason: input.reason }),
+          ...(input.urgency === undefined ? {} : { urgency: input.urgency }),
+        },
+      );
+
+      if (wasPending) {
+        await this.writeLedger(
+          manager,
+          { ...request, leaveTypeId, leaveYear },
+          LeaveTransactionType.RESERVED,
+          -requestedDays,
+        );
+      }
+
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_UPDATED,
+          entityType: 'leave_request',
+          entityId: id,
+          oldValues: {
+            startDate: request.startDate,
+            endDate: request.endDate,
+            requestedDays: Number(request.requestedDays),
+          },
+          newValues: { startDate, endDate, requestedDays },
+        },
+        manager,
+      );
+    });
+
+    return this.findOne(id);
+  }
+
+  /** Moves a draft to pending and reserves its days. */
+  async submit(id: string, actorUserId: string): Promise<LeaveRequestResponse> {
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.DRAFT]);
+
+      if (request.userId !== actorUserId) {
+        throw new ForbiddenException('You may only submit your own request.');
+      }
+
+      // A draft can sit unsent until its start date has passed, so the same rule that
+      // blocks filing backdated leave has to be re-checked at the moment it is submitted.
+      if (request.startDate < businessDate(await this.settings.timezone())) {
+        throw new BadRequestException({
+          code: 'LEAVE_START_IN_PAST',
+          message: 'This draft starts in the past. Update the dates before submitting it.',
+        });
+      }
+
+      await this.assertNoOverlap(request.userId, request.startDate, request.endDate, manager, id);
+      // A draft holds nothing, so other pending requests still count against it.
+      await this.assertSufficientBalance(
+        request.userId,
+        request.leaveTypeId,
+        request.leaveYear,
+        Number(request.requestedDays),
+        true,
+      );
+
+      await manager
+        .getRepository(LeaveRequestEntity)
+        .update({ id }, { status: LeaveRequestStatus.PENDING, appliedAt: new Date() });
+
+      await this.writeLedger(
+        manager,
+        request,
+        LeaveTransactionType.RESERVED,
+        -Number(request.requestedDays),
+      );
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_SUBMITTED,
+          entityType: 'leave_request',
+          entityId: id,
+        },
+        manager,
+      );
+    });
+
+    const response = await this.findOne(id);
+    this.emitRequested(response);
+
+    return response;
+  }
+
+  /**
+   * Approves a pending request: the reservation is released and the days are consumed.
+   *
+   * Any HR user or administrator may approve, except on their own request -- the same
+   * principle that stops an administrator changing their own role.
+   */
+  async approve(id: string, actorUserId: string, comment?: string): Promise<LeaveRequestResponse> {
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.PENDING]);
+      this.assertNotSelfReview(request, actorUserId);
+      // Checked again here because this is the moment the days are actually spent, and
+      // the balance may have moved since the request was filed.
+      await this.assertSufficientBalance(
+        request.userId,
+        request.leaveTypeId,
+        request.leaveYear,
+        Number(request.requestedDays),
+        false,
+      );
+
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          status: LeaveRequestStatus.APPROVED,
+          reviewedById: actorUserId,
+          reviewedAt: new Date(),
+          reviewComment: comment ?? null,
+        },
+      );
+
+      const days = Number(request.requestedDays);
+      // Release the hold, then charge the days, so the ledger reads as what happened.
+      await this.writeLedger(manager, request, LeaveTransactionType.REVERSAL, days);
+      await this.writeLedger(manager, request, LeaveTransactionType.USED, -days);
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_APPROVED,
+          entityType: 'leave_request',
+          entityId: id,
+          newValues: { days, comment: comment ?? null },
+        },
+        manager,
+      );
+    });
+
+    const response = await this.findOne(id);
+    this.emitDecided(response, actorUserId, true, comment);
+
+    return response;
+  }
+
+  /** Rejects a pending request and returns the reserved days. A reason is required. */
+  async reject(id: string, actorUserId: string, comment: string): Promise<LeaveRequestResponse> {
+    if (!comment.trim()) {
+      throw new BadRequestException('A reason is required when rejecting a request.');
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.PENDING]);
+      this.assertNotSelfReview(request, actorUserId);
+
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          status: LeaveRequestStatus.REJECTED,
+          reviewedById: actorUserId,
+          reviewedAt: new Date(),
+          reviewComment: comment,
+        },
+      );
+
+      await this.writeLedger(
+        manager,
+        request,
+        LeaveTransactionType.REVERSAL,
+        Number(request.requestedDays),
+      );
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_REJECTED,
+          entityType: 'leave_request',
+          entityId: id,
+          newValues: { comment },
+        },
+        manager,
+      );
+    });
+
+    const response = await this.findOne(id);
+    this.emitDecided(response, actorUserId, false, comment);
+
+    return response;
+  }
+
+  /** Withdraws a request. Returns whatever the request was holding or had consumed. */
+  async cancel(id: string, actorUserId: string): Promise<LeaveRequestResponse> {
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [
+        LeaveRequestStatus.DRAFT,
+        LeaveRequestStatus.PENDING,
+        LeaveRequestStatus.APPROVED,
+      ]);
+
+      if (request.userId !== actorUserId) {
+        throw new ForbiddenException('You may only cancel your own request.');
+      }
+
+      await manager
+        .getRepository(LeaveRequestEntity)
+        .update({ id }, { status: LeaveRequestStatus.CANCELLED, cancelledAt: new Date() });
+
+      // A draft never held anything, so there is nothing to give back.
+      if (request.status !== LeaveRequestStatus.DRAFT) {
+        await this.writeLedger(
+          manager,
+          request,
+          LeaveTransactionType.REVERSAL,
+          Number(request.requestedDays),
+        );
+      }
+
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_CANCELLED,
+          entityType: 'leave_request',
+          entityId: id,
+          oldValues: { status: request.status },
+        },
+        manager,
+      );
+    });
+
+    const response = await this.findOne(id);
+
+    // Withdrawing takes something out of the approval queue, so the queue's owners hear
+    // about it -- but only if it had reached them, which a draft never did.
+    if (response.employee.id === actorUserId && response.appliedAt) {
+      this.events.emit(NotificationEvent.LEAVE_CANCELLED, {
+        requestId: response.id,
+        userId: response.employee.id,
+        employeeName: response.employee.fullName,
+        leaveTypeName: response.leaveTypeName,
+        startDate: response.startDate,
+        endDate: response.endDate,
+      });
+    }
+
+    return response;
+  }
+
+  /** Grants or corrects an entitlement. Written to the ledger, never as an overwrite. */
+  async adjustBalance(
+    userId: string,
+    leaveTypeId: string,
+    days: number,
+    description: string,
+    actorUserId: string,
+  ): Promise<LeaveBalance[]> {
+    const leaveYear = await this.currentLeaveYear();
+
+    await this.dataSource.transaction(async (manager) => {
+      const ledger = manager.getRepository(LeaveBalanceTransactionEntity);
+      await ledger.save(
+        ledger.create({
+          userId,
+          leaveTypeId,
+          leaveYear,
+          transactionType: LeaveTransactionType.ADJUSTMENT,
+          amount: days.toFixed(2),
+          description,
+          createdById: actorUserId,
+        }),
+      );
+
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_BALANCE_ADJUSTED,
+          entityType: 'leave_balance',
+          entityId: userId,
+          newValues: { leaveTypeId, days, description },
+        },
+        manager,
+      );
+    });
+
+    return this.balancesFor(userId, leaveYear);
+  }
+
+  async currentLeaveYear(): Promise<number> {
+    const settings = await this.settings.get();
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: settings.timezone });
+
+    return leaveYearOf(today, settings.leaveYearStartMonth);
+  }
+
+  /**
+   * Expands a range into one row per calendar date, marking which are chargeable.
+   *
+   * Weekends come from the attendance policy and holidays from the holiday table, so
+   * neither is assumed. Non-working days are kept with a zero fraction rather than
+   * dropped, which is what lets the interface explain why 1-7 July costs five days.
+   */
+  private async expandDays(
+    userId: string,
+    startDate: string,
+    endDate: string,
+  ): Promise<{ leaveDate: string; dayFraction: number; nonWorkingReason: NonWorkingReason | null }[]> {
+    const user = await this.users.getById(userId);
+    const policyVersion = await this.users.resolvePolicyVersion(user, startDate);
+    const workingDays = policyVersion?.workingDays ?? [1, 2, 3, 4, 5];
+    const holidayRows = await this.holidays.find({ where: { isActive: true } });
+    const holidayDates = new Set(holidayRows.map((holiday) => holiday.holidayDate));
+
+    return datesBetween(startDate, endDate).map((leaveDate) => {
+      if (holidayDates.has(leaveDate)) {
+        return { leaveDate, dayFraction: 0, nonWorkingReason: NonWorkingReason.HOLIDAY };
+      }
+
+      if (!workingDays.includes(isoWeekday(leaveDate))) {
+        return { leaveDate, dayFraction: 0, nonWorkingReason: NonWorkingReason.WEEKEND };
+      }
+
+      return { leaveDate, dayFraction: 1, nonWorkingReason: null };
+    });
+  }
+
+  /**
+   * Loads a request and refuses the transition unless it is still in an expected state.
+   *
+   * `SELECT ... FOR UPDATE` serialises two reviewers acting at once: the second waits,
+   * then finds the status already changed and is told so, instead of both decisions
+   * landing and the balance being moved twice.
+   */
+  private async lockForTransition(
+    manager: EntityManager,
+    id: string,
+    allowed: LeaveRequestStatus[],
+  ): Promise<LeaveRequestEntity> {
+    const request = await manager
+      .getRepository(LeaveRequestEntity)
+      .findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+
+    if (!request) {
+      throw new NotFoundException('Leave request not found.');
+    }
+
+    if (!allowed.includes(request.status)) {
+      throw new ConflictException({
+        code: 'LEAVE_REQUEST_ALREADY_PROCESSED',
+        message: `This request is ${request.status.toLowerCase()} and can no longer be changed.`,
+      });
+    }
+
+    return request;
+  }
+
+  /**
+   * Refuses a request the balance cannot cover.
+   *
+   * `countPending` differs by moment, and getting it wrong is the easy mistake here.
+   * When an employee files or submits a request, days already awaiting a decision must
+   * count against them -- otherwise someone with fifteen days could file three separate
+   * fifteen-day requests and leave HR to discover the problem one approval too late.
+   * When HR approves, they must not: only approved leave has actually been spent, and a
+   * second request still sitting in the queue should not block the first from being
+   * granted.
+   */
+  private async assertSufficientBalance(
+    userId: string,
+    leaveTypeId: string,
+    leaveYear: number,
+    requestedDays: number,
+    countPending: boolean,
+    /**
+     * Days this same request is already holding, when it is being edited.
+     *
+     * Without it an edit would be checked against a reservation it is itself about to
+     * replace, so shortening a request that used the whole balance would be refused for
+     * lack of balance it was only holding on its own behalf.
+     */
+    ownReservation = 0,
+  ): Promise<void> {
+    const balances = await this.balancesFor(userId, leaveYear);
+    const balance = balances.find((entry) => entry.leaveTypeId === leaveTypeId);
+
+    if (!balance) {
+      return;
+    }
+
+    const pending = countPending ? Math.max(0, balance.reserved - ownReservation) : 0;
+    const available = balance.remaining - pending;
+
+    if (requestedDays > available) {
+      throw new ConflictException({
+        code: 'INSUFFICIENT_LEAVE_BALANCE',
+        message: `Only ${String(available)} day(s) of ${balance.leaveTypeName} remain${
+          pending > 0 ? ` once ${String(pending)} pending day(s) are counted` : ''
+        }.`,
+      });
+    }
+  }
+
+  private assertNotSelfReview(request: LeaveRequestEntity, actorUserId: string): void {
+    if (request.userId === actorUserId) {
+      throw new ForbiddenException('You cannot decide your own leave request.');
+    }
+  }
+
+  /** Refuses a range that collides with a request already holding or consuming balance. */
+  private async assertNoOverlap(
+    userId: string,
+    startDate: string,
+    endDate: string,
+    manager?: EntityManager,
+    excludeRequestId?: string,
+  ): Promise<void> {
+    const repository = manager
+      ? manager.getRepository(LeaveRequestEntity)
+      : this.requests;
+
+    const clashes = await repository.find({
+      where: {
+        userId,
+        status: In(ACTIVE_STATUSES),
+        ...(excludeRequestId ? { id: Not(excludeRequestId) } : {}),
+      },
+      select: { id: true, startDate: true, endDate: true },
+    });
+
+    // Two ranges overlap when each starts before the other ends.
+    const overlap = clashes.find(
+      (existing) => existing.startDate <= endDate && startDate <= existing.endDate,
+    );
+
+    if (overlap) {
+      throw new ConflictException({
+        code: 'LEAVE_DATES_OVERLAP',
+        message: `You already have leave covering ${overlap.startDate} to ${overlap.endDate}.`,
+      });
+    }
+  }
+
+  /**
+   * Announces what happened, once the transaction has committed.
+   *
+   * Emitted here rather than inside the transaction on purpose: a rolled-back request
+   * that had already told HR it existed would be worse than one nobody heard about.
+   */
+  private emitRequested(request: LeaveRequestResponse): void {
+    this.events.emit(NotificationEvent.LEAVE_REQUESTED, {
+      requestId: request.id,
+      userId: request.employee.id,
+      employeeName: request.employee.fullName,
+      leaveTypeName: request.leaveTypeName,
+      startDate: request.startDate,
+      endDate: request.endDate,
+      requestedDays: request.requestedDays,
+    });
+  }
+
+  private emitDecided(
+    request: LeaveRequestResponse,
+    reviewerId: string,
+    approved: boolean,
+    comment?: string,
+  ): void {
+    this.events.emit(NotificationEvent.LEAVE_DECIDED, {
+      requestId: request.id,
+      userId: request.employee.id,
+      leaveTypeName: request.leaveTypeName,
+      startDate: request.startDate,
+      endDate: request.endDate,
+      approved,
+      reviewerId,
+      reviewerName: request.reviewedBy?.fullName ?? '',
+      comment: comment ?? null,
+    });
+  }
+
+  private async writeLedger(
+    manager: EntityManager,
+    request: LeaveRequestEntity,
+    transactionType: LeaveTransactionType,
+    amount: number,
+  ): Promise<void> {
+    const ledger = manager.getRepository(LeaveBalanceTransactionEntity);
+    await ledger.save(
+      ledger.create({
+        userId: request.userId,
+        leaveTypeId: request.leaveTypeId,
+        leaveYear: request.leaveYear,
+        leaveRequestId: request.id,
+        transactionType,
+        amount: amount.toFixed(2),
+      }),
+    );
+  }
+}
+
+function toLeaveRequestResponse(request: LeaveRequestEntity): LeaveRequestResponse {
+  return {
+    id: request.id,
+    employee: toPersonSummary(request.user),
+    leaveTypeId: request.leaveTypeId,
+    leaveTypeName: request.leaveType.name,
+    color: request.leaveType.color,
+    leaveYear: request.leaveYear,
+    startDate: request.startDate,
+    endDate: request.endDate,
+    requestedDays: Number(request.requestedDays),
+    urgency: request.urgency,
+    reason: request.reason,
+    status: request.status,
+    appliedAt: request.appliedAt?.toISOString() ?? null,
+    reviewedBy: request.reviewedBy ? toPersonSummary(request.reviewedBy) : null,
+    reviewedAt: request.reviewedAt?.toISOString() ?? null,
+    reviewComment: request.reviewComment,
+    days: [...(request.days ?? [])]
+      .sort((a, b) => a.leaveDate.localeCompare(b.leaveDate))
+      .map((day) => ({
+        leaveDate: day.leaveDate,
+        dayFraction: Number(day.dayFraction),
+        nonWorkingReason: day.nonWorkingReason,
+      })),
+  };
+}

@@ -32,13 +32,13 @@ export function WorkingDaysCard({ className, days }: WorkingDaysCardProps): Reac
         >
           {days.map((day) => (
             <TableRow key={day.weekday} className="border-b-0">
-              <Td className="px-0">
+              <Td label="Day" className="px-0">
                 <span className="block font-semibold text-ink-800">{day.weekday}</span>
                 <span className="block text-sm text-ink-400">{formatShortDate(day.date)}</span>
               </Td>
-              <Td>{day.clockIn}</Td>
-              <Td>{day.clockOut}</Td>
-              <Td>
+              <Td label="Clock in">{day.clockIn}</Td>
+              <Td label="Clock out">{day.clockOut}</Td>
+              <Td label="Status">
                 <Badge tone={day.status === 'Present' ? 'success' : 'warning'}>{day.status}</Badge>
               </Td>
             </TableRow>

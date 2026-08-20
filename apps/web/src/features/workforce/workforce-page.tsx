@@ -1,79 +1,52 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import pencilIcon from '@/assets/icons/pencil.svg';
-import plusWhite from '@/assets/icons/plus-white.svg';
-import trashIcon from '@/assets/icons/trash.svg';
 import { ROUTES } from '@/app/navigation';
 import { Avatar } from '@/components/ui/avatar';
-import { IconButton } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Icon } from '@/components/ui/icon';
+import { EnumBadge } from '@/components/ui/enum-badge';
+import { PageHeader } from '@/components/ui/page-header';
 import { SearchInput, Select } from '@/components/ui/input';
 import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
-import { DIRECTORY } from '@/data/fixtures';
-import type { DirectoryEmployee } from '@/data/types';
+import { useDepartments, useEmployees } from '@/data/queries';
 
-const SORT_OPTIONS = [
-  { label: 'Name (A-Z)', value: 'name-asc' },
-  { label: 'Name (Z-A)', value: 'name-desc' },
-  { label: 'Department', value: 'department' },
-];
+import { SignupApprovals } from './signup-approvals';
 
-const PAGE_SIZE = 6;
-
-function sortEmployees(employees: DirectoryEmployee[], sort: string): DirectoryEmployee[] {
-  const sorted = [...employees];
-
-  switch (sort) {
-    case 'name-desc': {
-      return sorted.sort((a, b) => b.name.localeCompare(a.name));
-    }
-    case 'department': {
-      return sorted.sort((a, b) => a.department.localeCompare(b.department));
-    }
-    default: {
-      return sorted.sort((a, b) => a.name.localeCompare(b.name));
-    }
-  }
-}
+const PAGE_SIZE = 10;
 
 export function WorkforcePage(): React.JSX.Element {
-  const [employees, setEmployees] = useState<DirectoryEmployee[]>(DIRECTORY);
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState('name-asc');
+  const [departmentId, setDepartmentId] = useState('');
   const [page, setPage] = useState(1);
 
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const matched = needle
-      ? employees.filter(
-          (employee) =>
-            employee.name.toLowerCase().includes(needle) ||
-            employee.role.toLowerCase().includes(needle) ||
-            employee.department.toLowerCase().includes(needle),
-        )
-      : employees;
+  const departments = useDepartments();
+  // Filtering and paging happen on the server, so the table shows the whole workforce
+  // rather than whichever slice the client happened to load.
+  const { data, isPending } = useEmployees({
+    page,
+    pageSize: PAGE_SIZE,
+    ...(query.trim() ? { search: query.trim() } : {}),
+    ...(departmentId ? { departmentId } : {}),
+  });
 
-    return sortEmployees(matched, sort);
-  }, [employees, query, sort]);
-
-  const total = visible.length;
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const visible = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const pageCount = data?.totalPages ?? 1;
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-display text-3xl font-bold text-ink-900">Employee Directory</h1>
-        <Link
-          to={ROUTES.workforceNew}
-          className="inline-flex items-center gap-2 rounded-lg bg-brand-500 px-5 py-3 text-base font-semibold text-white transition-colors hover:bg-brand-600"
-        >
-          <Icon src={plusWhite} size={12} />
-          Add Employee
-        </Link>
-      </div>
+      <PageHeader
+        title="Employee Directory"
+        description="Everyone with an account, and anyone waiting for one."
+      />
+
+      {/*
+        People arrive by signing up with Google, so the queue sits above the directory:
+        somebody waiting here is the only thing on this page that needs acting on. The
+        panel hides itself when the queue is empty, and both HR and administrators see it.
+      */}
+      <SignupApprovals />
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <SearchInput
@@ -88,12 +61,21 @@ export function WorkforcePage(): React.JSX.Element {
         />
 
         <label className="flex items-center gap-2 text-lg text-ink-700">
-          Short by:
+          Department:
           <Select
-            aria-label="Sort employees"
-            options={SORT_OPTIONS}
-            value={sort}
-            onChange={(event) => setSort(event.target.value)}
+            aria-label="Filter by department"
+            options={[
+              { label: 'All Departments', value: '' },
+              ...(departments.data ?? []).map((option) => ({
+                label: option.name,
+                value: option.id,
+              })),
+            ]}
+            value={departmentId}
+            onChange={(event) => {
+              setDepartmentId(event.target.value);
+              setPage(1);
+            }}
             className="border-0 py-1 font-display text-lg font-bold text-ink-900 shadow-none"
           />
         </label>
@@ -108,46 +90,46 @@ export function WorkforcePage(): React.JSX.Element {
               <Th className="pl-6 text-lg">Employee</Th>
               <Th className="text-lg">Role</Th>
               <Th className="text-lg">Department</Th>
-              <Th className="pr-6 text-right text-lg">Action</Th>
+              <Th className="pr-6 text-right text-lg">Access</Th>
             </TableHeadRow>
           }
         >
-          {visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((employee) => (
+          {visible.map((employee) => (
             <TableRow key={employee.id}>
-              <Td className="pl-6">
+              <Td label="Employee" className="pl-6">
                 <Link
                   to={`${ROUTES.teamOperations}/${employee.id}`}
-                  className="flex items-center gap-3 rounded hover:underline"
+                  // `group-hover` rather than `hover`: the whole row is the target, so the
+                  // name should respond when the pointer is anywhere along it.
+                  className="flex items-center gap-3 rounded-lg transition-colors duration-150 group-hover:text-brand-600"
                 >
-                  <Avatar name={employee.name} src={employee.avatarUrl} size={32} />
+                  <Avatar name={employee.fullName} src={employee.avatarUrl ?? undefined} size={32} />
                   <span className="min-w-0">
-                    <span className="block text-sm font-bold text-ink-800">{employee.name}</span>
-                    <span className="block text-xs text-ink-400">{employee.title}</span>
+                    <span className="block text-sm font-bold text-ink-800">
+                      {employee.fullName}
+                    </span>
+                    <span className="block text-xs text-ink-400">
+                      {employee.employeeCode ? `#${employee.employeeCode}` : '—'}
+                    </span>
                   </span>
                 </Link>
               </Td>
-              <Td className="text-ink-500">{employee.role}</Td>
-              <Td className="text-ink-500">{employee.department}</Td>
-              <Td className="pr-6">
-                <span className="flex items-center justify-end gap-2">
-                  <IconButton label={`Edit ${employee.name}`}>
-                    <Icon src={pencilIcon} size={16} />
-                  </IconButton>
-                  <IconButton
-                    label={`Remove ${employee.name}`}
-                    onClick={() =>
-                      setEmployees((previous) =>
-                        previous.filter((entry) => entry.id !== employee.id),
-                      )
-                    }
-                  >
-                    <Icon src={trashIcon} size={16} />
-                  </IconButton>
+              <Td label="Role" className="text-ink-500">{employee.designation ?? '—'}</Td>
+              <Td label="Department" className="text-ink-500">{employee.department ?? '—'}</Td>
+              <Td label="Access" className="pr-6">
+                <span className="flex items-center justify-end">
+                  <EnumBadge value={employee.role} />
                 </span>
               </Td>
             </TableRow>
           ))}
         </DataTable>
+
+        {!isPending && total === 0 ? (
+          <p className="px-6 py-10 text-center text-base text-ink-400">
+            No employees match that search.
+          </p>
+        ) : null}
 
         <TableFooter
           page={page}
