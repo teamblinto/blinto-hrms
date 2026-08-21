@@ -118,9 +118,10 @@ verify_public_endpoint() {
 # anything is pulled, and the text arrives in the pipeline log -- which is where
 # whoever broke it is looking.
 #
-# GOOGLE_CLIENT_ID is deliberately absent: the compose file carries the public
-# client id as its default, so a host that never sets it still gets a working
-# Google sign-in. Setting it in .env overrides that, for a different project.
+# GOOGLE_CLIENT_ID is deliberately absent: the API image carries the public
+# client id and treats a blank value as "use it", so a host that never sets it
+# still gets a working Google sign-in. Setting it in .env overrides that, for a
+# different Google project.
 readonly REQUIRED_KEYS=(
   POSTGRES_USER
   POSTGRES_PASSWORD
@@ -149,8 +150,6 @@ require_configuration() {
   done
   log ""
   log "Set them in ${SECRET_ENV} on this host, then deploy again."
-  log "GOOGLE_CLIENT_ID must match the VITE_GOOGLE_CLIENT_ID the web image was"
-  log "built with; it is a public OAuth client id, not a secret."
   exit 1
 }
 
