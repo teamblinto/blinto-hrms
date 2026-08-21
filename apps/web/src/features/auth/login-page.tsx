@@ -163,7 +163,7 @@ export function LoginPage(): React.JSX.Element {
           alt="Blinto"
           width={239}
           height={57}
-          className="relative w-[min(68%,58vh)] min-w-36 shrink-0"
+          className="relative w-[min(68%,58vh)] min-w-36 shrink-0 mx-auto"
         />
 
         {/* `my-auto` on both columns is what actually balances them: each half centres its
