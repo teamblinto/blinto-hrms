@@ -106,6 +106,9 @@ services:
       # that cannot mint a token is one less place for it to leak from.
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD}
+      # Break glass. Set to "true" only to recover an administrator nobody can
+      # sign in as, then remove it: left set, it resets the password every deploy.
+      SEED_ADMIN_RESET_PASSWORD: ${SEED_ADMIN_RESET_PASSWORD:-}
       SEED_ADMIN_FIRST_NAME: ${SEED_ADMIN_FIRST_NAME:-System}
       SEED_ADMIN_LAST_NAME: ${SEED_ADMIN_LAST_NAME:-Administrator}
     networks:
