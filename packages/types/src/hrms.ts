@@ -77,13 +77,7 @@ export interface AttendancePolicy {
 }
 
 /** How a day was classified. `PRESENT` is the roll-up the tables display. */
-export type AttendanceStatus =
-  | 'ON_TIME'
-  | 'BUFFER'
-  | 'LATE'
-  | 'ABSENT'
-  | 'ON_LEAVE'
-  | 'HOLIDAY';
+export type AttendanceStatus = 'ON_TIME' | 'BUFFER' | 'LATE' | 'ABSENT' | 'ON_LEAVE' | 'HOLIDAY';
 
 /** Whether someone is working right now. Derived from an open session, never stored. */
 export type PresenceState = 'CLOCKED_IN' | 'CLOCKED_OUT' | 'ON_LEAVE' | 'NOT_STARTED';
@@ -383,11 +377,7 @@ export interface CompanyEvent {
  * ------------------------------------------------------------------ */
 
 export type NotificationCategory =
-  | 'LEAVE'
-  | 'ANNOUNCEMENT'
-  | 'CALENDAR'
-  | 'ATTENDANCE'
-  | 'WORKFORCE';
+  'LEAVE' | 'ANNOUNCEMENT' | 'CALENDAR' | 'ATTENDANCE' | 'WORKFORCE';
 
 export type NotificationType =
   | 'LEAVE_REQUESTED'

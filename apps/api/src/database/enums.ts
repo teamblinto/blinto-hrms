@@ -109,8 +109,7 @@ export const LeaveTransactionType = {
   REVERSAL: 'REVERSAL',
 } as const;
 
-export type LeaveTransactionType =
-  (typeof LeaveTransactionType)[keyof typeof LeaveTransactionType];
+export type LeaveTransactionType = (typeof LeaveTransactionType)[keyof typeof LeaveTransactionType];
 
 export const LEAVE_TRANSACTION_TYPE_VALUES = Object.values(LeaveTransactionType);
 
@@ -155,8 +154,7 @@ export const AnnouncementCategory = {
   URGENT: 'URGENT',
 } as const;
 
-export type AnnouncementCategory =
-  (typeof AnnouncementCategory)[keyof typeof AnnouncementCategory];
+export type AnnouncementCategory = (typeof AnnouncementCategory)[keyof typeof AnnouncementCategory];
 
 export const ANNOUNCEMENT_CATEGORY_VALUES = Object.values(AnnouncementCategory);
 
@@ -174,8 +172,7 @@ export const NotificationCategory = {
   WORKFORCE: 'WORKFORCE',
 } as const;
 
-export type NotificationCategory =
-  (typeof NotificationCategory)[keyof typeof NotificationCategory];
+export type NotificationCategory = (typeof NotificationCategory)[keyof typeof NotificationCategory];
 
 export const NOTIFICATION_CATEGORY_VALUES = Object.values(NotificationCategory);
 

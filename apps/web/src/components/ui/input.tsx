@@ -129,7 +129,9 @@ export interface RadioProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 
 export function Radio({ className, label, ...rest }: RadioProps): React.JSX.Element {
   return (
-    <label className={cn('group inline-flex cursor-pointer items-center gap-2 text-base', className)}>
+    <label
+      className={cn('group inline-flex cursor-pointer items-center gap-2 text-base', className)}
+    >
       <input
         type="radio"
         className="size-4 accent-brand-500 transition-transform duration-150 active:scale-90"

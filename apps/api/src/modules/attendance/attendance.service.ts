@@ -94,7 +94,9 @@ export class AttendanceService {
       const record = await this.ensureRecord(manager, userId, today);
 
       if (!record.firstClockInAt) {
-        const user = await manager.getRepository(UserEntity).findOneOrFail({ where: { id: userId } });
+        const user = await manager
+          .getRepository(UserEntity)
+          .findOneOrFail({ where: { id: userId } });
         const policyVersion = await this.users.resolvePolicyVersion(user, today, manager);
 
         await manager.getRepository(AttendanceRecordEntity).update(
@@ -103,7 +105,11 @@ export class AttendanceService {
             firstClockInAt: now,
             policyVersionId: policyVersion?.id ?? null,
             attendanceStatus: policyVersion
-              ? classifyArrival(businessTime(timezone, now), policyVersion.onTimeUntil, policyVersion.bufferUntil)
+              ? classifyArrival(
+                  businessTime(timezone, now),
+                  policyVersion.onTimeUntil,
+                  policyVersion.bufferUntil,
+                )
               : null,
           },
         );
@@ -278,7 +284,11 @@ export class AttendanceService {
     const workingDays = policyVersion?.workingDays ?? [1, 2, 3, 4, 5];
 
     const candidates: string[] = [];
-    for (let offset = 0; offset < RECENT_LOOKBACK_DAYS && candidates.length < RECENT_DAY_COUNT; offset += 1) {
+    for (
+      let offset = 0;
+      offset < RECENT_LOOKBACK_DAYS && candidates.length < RECENT_DAY_COUNT;
+      offset += 1
+    ) {
       const date = addDays(today, -offset);
 
       if (workingDays.includes(isoWeekday(date))) {
@@ -353,7 +363,6 @@ export class AttendanceService {
       members,
     };
   }
-
 
   /**
    * Who arrived late today, and how many times each of them has this month.
@@ -457,7 +466,6 @@ export class AttendanceService {
     return seconds > 0 ? Math.round(seconds / 60) : null;
   }
 
-
   /**
    * Lateness across one month, for any month there are records for.
    *
@@ -486,7 +494,9 @@ export class AttendanceService {
     // Policy versions are fetched once for the whole month rather than per record: a month of
     // late arrivals references only a handful of versions, and one query beats fifty.
     const versionIds = [
-      ...new Set(records.flatMap((record) => (record.policyVersionId ? [record.policyVersionId] : []))),
+      ...new Set(
+        records.flatMap((record) => (record.policyVersionId ? [record.policyVersionId] : [])),
+      ),
     ];
     const versions = versionIds.length
       ? await this.policyVersions.find({ where: { id: In(versionIds) } })

@@ -37,12 +37,6 @@ describe('ordinals', () => {
   });
 
   it('resumes the pattern past twenty', () => {
-    expect([21, 22, 23, 101, 111].map(ordinal)).toEqual([
-      '21st',
-      '22nd',
-      '23rd',
-      '101st',
-      '111th',
-    ]);
+    expect([21, 22, 23, 101, 111].map(ordinal)).toEqual(['21st', '22nd', '23rd', '101st', '111th']);
   });
 });

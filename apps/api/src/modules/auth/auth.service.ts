@@ -246,7 +246,11 @@ export class AuthService {
     const byEmail = await this.users.findByEmail(identity.email);
 
     if (byEmail) {
-      return this.users.linkGoogle(byEmail.id, identity.sub, byEmail.avatarUrl ?? identity.avatarUrl);
+      return this.users.linkGoogle(
+        byEmail.id,
+        identity.sub,
+        byEmail.avatarUrl ?? identity.avatarUrl,
+      );
     }
 
     const created = await this.users.createPendingFromGoogle({

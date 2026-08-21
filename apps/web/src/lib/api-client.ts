@@ -46,10 +46,7 @@ const API_PREFIX = '/api/v1';
  * `fetch`, and it must resolve the same origin this module does -- otherwise the stream
  * would authenticate against a different host than every other request.
  */
-export const API_BASE_URL = joinUrl(
-  env.VITE_API_URL || globalThis.location.origin,
-  API_PREFIX,
-);
+export const API_BASE_URL = joinUrl(env.VITE_API_URL || globalThis.location.origin, API_PREFIX);
 
 /**
  * Whether a refresh is already running.
@@ -103,7 +100,7 @@ export async function downloadFile(path: string, query: QueryParams = {}): Promi
     const text = await response.text();
     throw new ApiError(
       response.status,
-      (text ? (JSON.parse(text) as Partial<ApiErrorResponse>) : null),
+      text ? (JSON.parse(text) as Partial<ApiErrorResponse>) : null,
     );
   }
 

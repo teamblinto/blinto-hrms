@@ -35,16 +35,9 @@ export interface LoadingStateProps {
  */
 export function LoadingState({ cards = 2, className }: LoadingStateProps): React.JSX.Element {
   return (
-    <div
-      role="status"
-      aria-label="Loading"
-      className={cn('grid gap-8 xl:grid-cols-2', className)}
-    >
+    <div role="status" aria-label="Loading" className={cn('grid gap-8 xl:grid-cols-2', className)}>
       {Array.from({ length: cards }, (_, index) => (
-        <div
-          key={index}
-          className="rounded-2xl border border-line-300 bg-white p-6 shadow-card"
-        >
+        <div key={index} className="rounded-2xl border border-line-300 bg-white p-6 shadow-card">
           <Skeleton className="h-4 w-2/5" />
           <Skeleton className="mt-4 h-10 w-3/5" />
           <div className="mt-6 space-y-3">

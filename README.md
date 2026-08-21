@@ -63,10 +63,10 @@ Public registration always creates an `EMPLOYEE`, so the seed script is the only
 first `ADMIN` comes into existence. Leave `SEED_ADMIN_PASSWORD` unset and the script
 generates one and prints it once.
 
-| Command    | Purpose                                          |
-| ---------- | ------------------------------------------------ |
-| `db:sync`  | Apply the entity definitions to the database     |
-| `db:seed`  | Provision the initial administrator (idempotent) |
+| Command   | Purpose                                          |
+| --------- | ------------------------------------------------ |
+| `db:sync` | Apply the entity definitions to the database     |
+| `db:seed` | Provision the initial administrator (idempotent) |
 
 ## Authentication and authorization
 

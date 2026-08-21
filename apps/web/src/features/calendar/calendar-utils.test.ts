@@ -2,10 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import type { CalendarEvent } from '@/data/types';
 
-import { addMonths, buildMonthGrid, datesInRange, gridRange, readableTextOn } from './calendar-utils';
+import {
+  addMonths,
+  buildMonthGrid,
+  datesInRange,
+  gridRange,
+  readableTextOn,
+} from './calendar-utils';
 
 /** Builds an entry in the shape the server sends, so the fields cannot drift silently. */
-function entry(overrides: Partial<CalendarEvent> & Pick<CalendarEvent, 'id' | 'date'>): CalendarEvent {
+function entry(
+  overrides: Partial<CalendarEvent> & Pick<CalendarEvent, 'id' | 'date'>,
+): CalendarEvent {
   return {
     color: '#0048b5',
     editable: false,

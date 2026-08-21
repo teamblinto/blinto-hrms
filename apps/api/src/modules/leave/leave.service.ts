@@ -8,7 +8,14 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { LeaveBalance, LeaveRequest as LeaveRequestResponse } from '@repo/types';
-import { DataSource, In, Not, Repository, type EntityManager, type FindOptionsWhere } from 'typeorm';
+import {
+  DataSource,
+  In,
+  Not,
+  Repository,
+  type EntityManager,
+  type FindOptionsWhere,
+} from 'typeorm';
 
 import {
   businessDate,
@@ -795,7 +802,9 @@ export class LeaveService {
     userId: string,
     startDate: string,
     endDate: string,
-  ): Promise<{ leaveDate: string; dayFraction: number; nonWorkingReason: NonWorkingReason | null }[]> {
+  ): Promise<
+    { leaveDate: string; dayFraction: number; nonWorkingReason: NonWorkingReason | null }[]
+  > {
     const user = await this.users.getById(userId);
     const policyVersion = await this.users.resolvePolicyVersion(user, startDate);
     const workingDays = policyVersion?.workingDays ?? [1, 2, 3, 4, 5];
@@ -905,9 +914,7 @@ export class LeaveService {
     manager?: EntityManager,
     excludeRequestId?: string,
   ): Promise<void> {
-    const repository = manager
-      ? manager.getRepository(LeaveRequestEntity)
-      : this.requests;
+    const repository = manager ? manager.getRepository(LeaveRequestEntity) : this.requests;
 
     const clashes = await repository.find({
       where: {

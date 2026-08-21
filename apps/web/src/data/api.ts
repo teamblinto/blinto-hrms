@@ -265,9 +265,12 @@ export const configurationApi = {
     apiRequest('/configuration/leave-types', { method: 'POST', body }),
 
   /** No delete: retiring a type is `isActive: false`, so filed requests keep their label. */
-  updateLeaveType: (id: string, body: Partial<Omit<LeaveTypeBody, 'code'>> & {
-    isActive?: boolean;
-  }): Promise<LeaveType> =>
+  updateLeaveType: (
+    id: string,
+    body: Partial<Omit<LeaveTypeBody, 'code'>> & {
+      isActive?: boolean;
+    },
+  ): Promise<LeaveType> =>
     apiRequest(`/configuration/leave-types/${id}`, { method: 'PATCH', body }),
 
   holidays: (year?: number, includeInactive = false): Promise<Holiday[]> =>
@@ -276,13 +279,15 @@ export const configurationApi = {
   updateHoliday: (
     id: string,
     body: { name?: string; holidayDate?: string; isActive?: boolean },
-  ): Promise<Holiday> =>
-    apiRequest(`/configuration/holidays/${id}`, { method: 'PATCH', body }),
+  ): Promise<Holiday> => apiRequest(`/configuration/holidays/${id}`, { method: 'PATCH', body }),
 
   createDepartment: (name: string): Promise<NamedOption> =>
     apiRequest('/configuration/departments', { method: 'POST', body: { name } }),
 
-  updateDepartment: (id: string, body: { name?: string; isActive?: boolean }): Promise<NamedOption> =>
+  updateDepartment: (
+    id: string,
+    body: { name?: string; isActive?: boolean },
+  ): Promise<NamedOption> =>
     apiRequest(`/configuration/departments/${id}`, { method: 'PATCH', body }),
 
   createDesignation: (name: string): Promise<NamedOption> =>
@@ -368,8 +373,7 @@ export const announcementsApi = {
     apiRequest(`/announcements/${id}`, { method: 'PATCH', body }),
 
   /** Withdraws it. The row is archived, not deleted. */
-  archive: (id: string): Promise<void> =>
-    apiRequest(`/announcements/${id}`, { method: 'DELETE' }),
+  archive: (id: string): Promise<void> => apiRequest(`/announcements/${id}`, { method: 'DELETE' }),
 };
 
 /** Declaring a public holiday, which is what the calendar's "Public Holiday" type does. */
