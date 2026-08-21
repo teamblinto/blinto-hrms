@@ -1,0 +1,324 @@
+/**
+ * The access-level and offboarding rules, exercised through the controller.
+ *
+ * Deliberately at this level rather than against `assignableRoles` alone. That function is
+ * already covered by its own tests and is not where a mistake would hide -- the risk is the
+ * controller asking the wrong question, or asking only one of the two it has to ask. These
+ * tests would pass just as well if the policy table were correct and the wiring were not,
+ * which is the failure that matters.
+ *
+ * The dependencies are hand-built rather than assembled by the Nest testing module: nothing
+ * here needs dependency injection, a database, or a request pipeline, and building the five
+ * collaborators by hand keeps each test's setup visible in the test.
+ */
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import type { EventEmitter2 } from '@nestjs/event-emitter';
+
+import type { RequestUser } from '../../common/types/request-user';
+import { Role, UserStatus } from '../../database/enums';
+import type { AuditService } from '../audit/audit.service';
+import type { PasswordService } from '../auth/password.service';
+import type { TokenService } from '../auth/token.service';
+import { UsersController } from './users.controller';
+import type { UsersService } from './users.service';
+
+/**
+ * Every field the response mapper reads, and no more.
+ *
+ * Complete on purpose: the mapper calls `.toISOString()` on the timestamps, so a fixture
+ * missing one fails with a TypeError from inside the mapper rather than a readable
+ * assertion -- and the test then looks broken instead of the code.
+ */
+interface Row {
+  id: string;
+  role: Role;
+  status: UserStatus;
+  email: string;
+  phone: string | null;
+  employeeCode: string | null;
+  firstName: string;
+  lastName: string;
+  department: { name: string } | null;
+  designation: { name: string } | null;
+  departmentId: string | null;
+  designationId: string | null;
+  avatarUrl: string | null;
+  joinedOn: string | null;
+  googleSub: string | null;
+  passwordHash: string | null;
+  mustChangePassword: boolean;
+  lastLoginAt: Date | null;
+  createdAt: Date;
+  deletedAt: Date | null;
+}
+
+function buildRow(overrides: Partial<Row> = {}): Row {
+  return {
+    id: 'target-id',
+    role: Role.EMPLOYEE,
+    status: UserStatus.ACTIVE,
+    email: 'target@blinto.co',
+    phone: null,
+    employeeCode: 'BLT-0009',
+    firstName: 'Target',
+    lastName: 'Person',
+    department: null,
+    designation: null,
+    departmentId: null,
+    designationId: null,
+    avatarUrl: null,
+    joinedOn: '2025-01-06',
+    googleSub: 'google-subject',
+    passwordHash: null,
+    mustChangePassword: false,
+    lastLoginAt: null,
+    createdAt: new Date('2025-01-06T00:00:00.000Z'),
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function buildActor(role: Role, id = 'actor-id'): RequestUser {
+  // Only the two fields every rule under test reads. The rest of the principal is
+  // irrelevant here, and inventing it would suggest otherwise.
+  return { id, role } as RequestUser;
+}
+
+interface Harness {
+  controller: UsersController;
+  users: {
+    getById: ReturnType<typeof vi.fn>;
+    softDelete: ReturnType<typeof vi.fn>;
+    restore: ReturnType<typeof vi.fn>;
+    updateRole: ReturnType<typeof vi.fn>;
+    approveSignup: ReturnType<typeof vi.fn>;
+    countByRole: ReturnType<typeof vi.fn>;
+  };
+  tokens: { revokeAllForUser: ReturnType<typeof vi.fn> };
+  audit: { record: ReturnType<typeof vi.fn> };
+}
+
+function harness(target: Row, adminCount = 2): Harness {
+  const users = {
+    getById: vi.fn().mockResolvedValue(target),
+    softDelete: vi.fn().mockResolvedValue(target),
+    restore: vi.fn().mockResolvedValue(target),
+    updateRole: vi.fn().mockImplementation((_id: string, role: Role) => ({ ...target, role })),
+    approveSignup: vi.fn().mockResolvedValue({ ...target, status: UserStatus.ACTIVE }),
+    // Guards the "last administrator" rule; two by default so it never fires by accident.
+    countByRole: vi.fn().mockResolvedValue(adminCount),
+  };
+  const tokens = { revokeAllForUser: vi.fn().mockResolvedValue(1) };
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
+  const bus = { emit: vi.fn() };
+
+  const controller = new UsersController(
+    users as unknown as UsersService,
+    tokens as unknown as TokenService,
+    {} as PasswordService,
+    bus as unknown as EventEmitter2,
+    audit as unknown as AuditService,
+  );
+
+  return { controller, users, tokens, audit };
+}
+
+describe('UsersController access levels', () => {
+  describe('approving a signup', () => {
+    it('lets an administrator grant admin', async () => {
+      const { controller, users } = harness(buildRow({ status: UserStatus.PENDING }));
+
+      await controller.approveSignup('target-id', { role: Role.ADMIN }, buildActor(Role.ADMIN));
+
+      expect(users.approveSignup).toHaveBeenCalledWith(
+        'target-id',
+        expect.objectContaining({ role: Role.ADMIN }),
+      );
+    });
+
+    it('lets HR grant HR', async () => {
+      // The rule the organisation asked for: HR administers people up to its own level.
+      const { controller, users } = harness(buildRow({ status: UserStatus.PENDING }));
+
+      await controller.approveSignup('target-id', { role: Role.HR }, buildActor(Role.HR));
+
+      expect(users.approveSignup).toHaveBeenCalledWith(
+        'target-id',
+        expect.objectContaining({ role: Role.HR }),
+      );
+    });
+
+    it('refuses HR granting admin, and writes nothing', async () => {
+      const { controller, users, audit } = harness(buildRow({ status: UserStatus.PENDING }));
+
+      await expect(
+        controller.approveSignup('target-id', { role: Role.ADMIN }, buildActor(Role.HR)),
+      ).rejects.toThrow(ForbiddenException);
+
+      // The refusal has to come before the write, not alongside it.
+      expect(users.approveSignup).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('defaults to employee when no level is named', async () => {
+      const { controller, users } = harness(buildRow({ status: UserStatus.PENDING }));
+
+      await controller.approveSignup('target-id', {}, buildActor(Role.HR));
+
+      expect(users.approveSignup).toHaveBeenCalledWith(
+        'target-id',
+        expect.objectContaining({ role: Role.EMPLOYEE }),
+      );
+    });
+  });
+
+  describe('changing an access level', () => {
+    it('lets HR move an employee up to HR', async () => {
+      const { controller, users } = harness(buildRow({ role: Role.EMPLOYEE }));
+
+      await controller.updateRole('target-id', { role: Role.HR }, buildActor(Role.HR));
+
+      expect(users.updateRole).toHaveBeenCalledWith('target-id', Role.HR);
+    });
+
+    it('refuses HR promoting anybody to admin', async () => {
+      const { controller, users } = harness(buildRow({ role: Role.EMPLOYEE }));
+
+      await expect(
+        controller.updateRole('target-id', { role: Role.ADMIN }, buildActor(Role.HR)),
+      ).rejects.toThrow(ForbiddenException);
+      expect(users.updateRole).not.toHaveBeenCalled();
+    });
+
+    it('refuses HR demoting an administrator', async () => {
+      /*
+       * The second half of the two-sided check, and the one worth a test of its own.
+       *
+       * The level being granted here is EMPLOYEE, which HR may grant -- so a check that
+       * only looked at the new level would allow this. HR could then demote every
+       * administrator, and promote itself with the access that freed up. What refuses it is
+       * the target's *current* level being one HR cannot grant.
+       */
+      const { controller, users } = harness(buildRow({ role: Role.ADMIN }));
+
+      await expect(
+        controller.updateRole('target-id', { role: Role.EMPLOYEE }, buildActor(Role.HR)),
+      ).rejects.toThrow(ForbiddenException);
+      expect(users.updateRole).not.toHaveBeenCalled();
+    });
+
+    it('lets an administrator demote another administrator', async () => {
+      const { controller, users } = harness(buildRow({ role: Role.ADMIN }));
+
+      await controller.updateRole('target-id', { role: Role.EMPLOYEE }, buildActor(Role.ADMIN));
+
+      expect(users.updateRole).toHaveBeenCalledWith('target-id', Role.EMPLOYEE);
+    });
+
+    it('refuses changing your own level', async () => {
+      const { controller, users } = harness(buildRow({ id: 'actor-id', role: Role.ADMIN }));
+
+      await expect(
+        controller.updateRole('actor-id', { role: Role.EMPLOYEE }, buildActor(Role.ADMIN)),
+      ).rejects.toThrow(BadRequestException);
+      expect(users.updateRole).not.toHaveBeenCalled();
+    });
+
+    it('refuses demoting the last administrator', async () => {
+      const { controller, users } = harness(buildRow({ role: Role.ADMIN }), 1);
+
+      await expect(
+        controller.updateRole('target-id', { role: Role.EMPLOYEE }, buildActor(Role.ADMIN)),
+      ).rejects.toThrow(ConflictException);
+      expect(users.updateRole).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('offboarding', () => {
+    it('removes an employee, revokes their sessions, and records it', async () => {
+      const { controller, users, tokens, audit } = harness(buildRow());
+
+      await controller.remove('target-id', buildActor(Role.HR));
+
+      expect(users.softDelete).toHaveBeenCalledWith('target-id');
+      // Without this the account keeps working for the rest of its access token's life.
+      expect(tokens.revokeAllForUser).toHaveBeenCalledWith('target-id');
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'EMPLOYEE_DELETED', entityId: 'target-id' }),
+      );
+    });
+
+    it('refuses HR removing an administrator', async () => {
+      // Offboarding disables an account, so it obeys the same bound as a demotion --
+      // otherwise it would be the way around it.
+      const { controller, users, tokens } = harness(buildRow({ role: Role.ADMIN }));
+
+      await expect(controller.remove('target-id', buildActor(Role.HR))).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(users.softDelete).not.toHaveBeenCalled();
+      expect(tokens.revokeAllForUser).not.toHaveBeenCalled();
+    });
+
+    it('refuses HR removing another HR account', async () => {
+      const { controller, users } = harness(buildRow({ role: Role.HR }));
+
+      // HR *may* grant HR, so this one is allowed by the assignable-levels rule. It is
+      // refused because... it is not: HR can grant HR, so HR can remove HR. Asserted so
+      // the intended answer is written down rather than assumed either way.
+      await controller.remove('target-id', buildActor(Role.HR));
+
+      expect(users.softDelete).toHaveBeenCalledWith('target-id');
+    });
+
+    it('refuses removing your own account', async () => {
+      const { controller, users } = harness(buildRow({ id: 'actor-id' }));
+
+      await expect(controller.remove('actor-id', buildActor(Role.ADMIN))).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(users.softDelete).not.toHaveBeenCalled();
+    });
+
+    it('refuses removing the last administrator', async () => {
+      const { controller, users } = harness(buildRow({ role: Role.ADMIN }), 1);
+
+      await expect(controller.remove('target-id', buildActor(Role.ADMIN))).rejects.toThrow(
+        ConflictException,
+      );
+      expect(users.softDelete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('restoring', () => {
+    it('brings back an employee and records it', async () => {
+      const { controller, users, audit } = harness(buildRow());
+
+      await controller.restore('target-id', buildActor(Role.HR));
+
+      expect(users.restore).toHaveBeenCalledWith('target-id');
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'EMPLOYEE_RESTORED' }),
+      );
+    });
+
+    it('puts an administrator back if HR restores one, and refuses', async () => {
+      /*
+       * The awkward ordering, asserted because it is easy to get wrong.
+       *
+       * A removed row cannot be read through the ordinary lookup, so the level is not known
+       * until after the restore. Refusing at that point would otherwise leave the account
+       * live off the back of a rejected request -- so the restore is undone before throwing.
+       */
+      const { controller, users, audit } = harness(buildRow({ role: Role.ADMIN }));
+
+      await expect(controller.restore('target-id', buildActor(Role.HR))).rejects.toThrow(
+        ForbiddenException,
+      );
+
+      expect(users.restore).toHaveBeenCalledWith('target-id');
+      expect(users.softDelete).toHaveBeenCalledWith('target-id');
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+  });
+});

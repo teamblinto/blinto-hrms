@@ -1,14 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsEmail,
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
-  IsUrl,
   IsUUID,
+  IsUrl,
   Max,
   MaxLength,
   Min,
@@ -182,4 +183,15 @@ export class ListEmployeesDto {
   @MaxLength(100)
   @Transform(trimmed)
   search?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'List offboarded employees instead of current ones. Never mixed together: a removed person shown among current staff would read as though they still worked here.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  // A query string carries text, so the literal 'true' is what arrives. Anything else,
+  // the absent case included, means the ordinary directory.
+  @Transform(({ value }: { value: unknown }) => value === 'true' || value === true)
+  deleted?: boolean;
 }

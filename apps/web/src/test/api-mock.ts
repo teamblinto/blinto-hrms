@@ -39,6 +39,8 @@ export function buildUser(
     mustChangePassword: false,
     hasPassword: true,
     hasGoogle: false,
+    // Current staff by default. A test covering the removed-employee views overrides it.
+    deletedAt: null,
     lastLoginAt: '2026-08-18T02:30:00.000Z',
     createdAt: '2024-03-30T00:00:00.000Z',
     ...overrides,

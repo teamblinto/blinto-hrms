@@ -21,17 +21,36 @@ export const Permission = {
   /**
    * See the signup queue, and approve or reject what is in it.
    *
-   * Held by HR as well as administrators, but granting anything above `EMPLOYEE` is
-   * separately gated on {@link Permission.USER_MANAGE_ROLES} -- so HR can let somebody in
-   * without being able to make them HR.
+   * Held by HR as well as administrators. Which access level the approval may grant is a
+   * separate question, answered by `assignableRoles` -- so HR can admit somebody as an
+   * employee or as HR, but not as an administrator.
    */
   SIGNUP_APPROVE: 'signup:approve',
   /** Change another user's profile fields. */
   USER_UPDATE_ANY: 'user:update:any',
-  /** Promote or demote a user. */
+  /**
+   * Promote or demote a user, and choose the access level when approving a signup.
+   *
+   * Held by HR as well as administrators, but it does not say *which* levels: that is
+   * `assignableRoles`, which lets HR grant up to HR and reserves ADMIN for administrators.
+   * The capability alone would be the whole store, so never check it without the bound.
+   */
   USER_MANAGE_ROLES: 'user:manage:roles',
   /** Suspend or reactivate an account. */
   USER_MANAGE_STATUS: 'user:manage:status',
+  /**
+   * Offboard an employee, and restore one who was offboarded by mistake.
+   *
+   * A soft delete: the row survives so that attendance records and leave history keep
+   * meaning something, and the person simply stops appearing in the directory and stops
+   * being able to sign in.
+   *
+   * Held by HR as well as administrators, because offboarding is HR's job. What HR may
+   * not do is remove an account that outranks an employee -- that check lives in the
+   * controller, where the target's role is known -- since otherwise this capability would
+   * be a way for HR to disable an administrator.
+   */
+  USER_DELETE: 'user:delete',
   /** Issue a new temporary password for another user. */
   USER_RESET_PASSWORD: 'user:reset:password',
   /** Force-logout another user's sessions. */

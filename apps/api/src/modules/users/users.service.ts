@@ -5,6 +5,7 @@ import {
   ILike,
   IsNull,
   LessThanOrEqual,
+  Not,
   Or,
   Repository,
   type EntityManager,
@@ -71,6 +72,14 @@ export interface ListUsersOptions {
   departmentId?: string | undefined;
   designationId?: string | undefined;
   search?: string | undefined;
+  /**
+   * List offboarded employees instead of current ones.
+   *
+   * Deliberately either/or rather than an "include" flag. Mixing removed people into the
+   * directory would mean every screen that renders a row has to remember to say so, and
+   * the one screen that forgets shows a former employee as though they still worked here.
+   */
+  deleted?: boolean | undefined;
 }
 
 /** Relations every profile response needs; loaded once rather than lazily per row. */
@@ -143,6 +152,27 @@ export class UsersService {
 
   findByGoogleSub(googleSub: string): Promise<User | null> {
     return this.users.findOne({ where: { googleSub }, relations: PROFILE_RELATIONS });
+  }
+
+  /**
+   * Finds an account by identity even if it has been offboarded.
+   *
+   * Needed because the two lookups above deliberately cannot see a removed row, and the
+   * email and Google subject columns are still unique across every row including those.
+   * So a former employee signing in again matches nothing, registration is attempted, and
+   * the insert fails on a unique constraint -- a database error where the truthful answer
+   * is "that account was removed; ask an administrator to restore it".
+   *
+   * It exists to produce that answer, not to sign anybody in.
+   */
+  findRemovedByIdentity(email: string, googleSub: string): Promise<User | null> {
+    return this.users.findOne({
+      where: [
+        { email, deletedAt: Not(IsNull()) },
+        { googleSub, deletedAt: Not(IsNull()) },
+      ],
+      withDeleted: true,
+    });
   }
 
   /**
@@ -309,12 +339,43 @@ export class UsersService {
     return user;
   }
 
+  /**
+   * Loads a profile even if the employee has been offboarded.
+   *
+   * For the screens that must be able to look at a former employee: the record a removed
+   * person's page renders, and the restore that page offers. Without it the profile route
+   * answers 404 the moment somebody is removed, which would make restoring them
+   * unreachable from anywhere in the application.
+   *
+   * Deliberately a separate method rather than a flag on {@link getById}. Every other
+   * caller of that -- sign-in, approval, role changes, attendance -- must keep answering
+   * "no such user" for somebody who no longer works here, and a default parameter is one
+   * careless call away from resurrecting them somewhere else.
+   */
+  async getByIdIncludingRemoved(id: string): Promise<User> {
+    const user = await this.users.findOne({
+      where: { id },
+      relations: PROFILE_RELATIONS,
+      withDeleted: true,
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found.');
+    }
+
+    return user;
+  }
+
   async list(options: ListUsersOptions): Promise<{ items: User[]; total: number }> {
     const base: FindOptionsWhere<UserEntity> = {
       ...(options.role ? { role: options.role } : {}),
       ...(options.status ? { status: options.status } : {}),
       ...(options.departmentId ? { departmentId: options.departmentId } : {}),
       ...(options.designationId ? { designationId: options.designationId } : {}),
+      // `withDeleted` alone would return current and removed employees together. Pairing
+      // it with an explicit "has been removed" clause is what makes this a separate view
+      // rather than a contaminated one.
+      ...(options.deleted ? { deletedAt: Not(IsNull()) } : {}),
     };
 
     // A search spans several columns, so it becomes one OR-ed clause per column rather
@@ -328,6 +389,7 @@ export class UsersService {
 
     const [items, total] = await this.users.findAndCount({
       where,
+      withDeleted: options.deleted ?? false,
       relations: PROFILE_RELATIONS,
       // Name order matches the directory's default "Name (A-Z)" sort.
       order: { firstName: 'ASC', lastName: 'ASC' },
@@ -361,6 +423,60 @@ export class UsersService {
 
   async updateStatus(id: string, status: UserStatus): Promise<User> {
     await this.users.update({ id }, { status });
+
+    return this.getById(id);
+  }
+
+  /**
+   * Offboards an employee: the row stays, stamped with the moment it stopped counting.
+   *
+   * A soft delete because the row is referenced by attendance records, leave requests,
+   * approvals, announcements, and audit entries. Removing it would either fail on those
+   * foreign keys or, worse, cascade -- deleting the attendance history of a month that
+   * has already been reported on. What the organisation wants is for somebody to stop
+   * appearing, not for last quarter to change shape.
+   *
+   * Returns the row as it was, because the caller needs the old values for the audit
+   * entry and the response, and reading it back afterwards would find nothing.
+   */
+  async softDelete(id: string): Promise<User> {
+    const user = await this.getById(id);
+
+    if (user.status === UserStatus.PENDING) {
+      // Pending signups have their own path, which deletes outright: the row owns no
+      // history, and leaving it behind would keep the address reserved forever.
+      throw new ConflictException({
+        code: 'SIGNUP_NOT_APPROVED',
+        message:
+          'This signup has not been approved yet. Reject it from the approvals queue instead.',
+      });
+    }
+
+    await this.users.softDelete({ id });
+
+    return user;
+  }
+
+  /** Brings back an offboarded employee, with their history and employee code intact. */
+  async restore(id: string): Promise<User> {
+    const existing = await this.users.findOne({
+      where: { id },
+      relations: PROFILE_RELATIONS,
+      withDeleted: true,
+    });
+
+    if (!existing) {
+      throw new NotFoundException('User not found.');
+    }
+
+    if (existing.deletedAt === null) {
+      throw new ConflictException({
+        code: 'USER_NOT_DELETED',
+        message: 'This employee has not been removed.',
+      });
+    }
+
+    await this.users.restore({ id });
 
     return this.getById(id);
   }

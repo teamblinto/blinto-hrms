@@ -39,6 +39,11 @@ export const AuthErrorCode = {
   /** The account exists but nobody has approved it yet. */
   ACCOUNT_PENDING_APPROVAL: 'ACCOUNT_PENDING_APPROVAL',
   /**
+   * The account was offboarded. Distinct from suspended and from unknown, because the
+   * three need different things done about them: wait, ask for reinstatement, or sign up.
+   */
+  ACCOUNT_REMOVED: 'ACCOUNT_REMOVED',
+  /**
    * The session is valid but the account still owes a password change, so every route
    * except changing it is refused. Distinct from the role and permission codes because the
    * client's response is different: send the user to the change-password screen rather than

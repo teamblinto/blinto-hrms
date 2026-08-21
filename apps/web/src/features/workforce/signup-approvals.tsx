@@ -15,21 +15,10 @@ import {
   useRejectSignup,
 } from '@/data/queries';
 import { useCurrentUser } from '@/features/auth/session-context';
+
+import { assignableAccessLevels } from './access-levels';
 import { useToast } from '@/components/ui/toast-context';
 import { ApiError } from '@/lib/api-client';
-
-/**
- * Access levels that can be granted at approval.
- *
- * HR is offered only `EMPLOYEE`: admitting somebody and deciding what they may do are
- * separate powers, and the API refuses the elevated case regardless of what is sent, so
- * narrowing the select only avoids offering a choice that would be rejected.
- */
-const ACCESS_LEVELS = [
-  { label: 'Employee — own records only', value: 'EMPLOYEE' },
-  { label: 'HR — approve leave, correct attendance', value: 'HR' },
-  { label: 'Admin — full access, manage accounts', value: 'ADMIN' },
-];
 
 /** "2h ago" is enough; the exact minute somebody signed up is never useful. */
 function waitingFor(iso: string): string {
@@ -138,7 +127,14 @@ interface DialogProps {
 }
 
 function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
-  const isAdmin = useCurrentUser().role === 'admin';
+  /*
+   * The levels this approver may grant, which is not the same for everyone.
+   *
+   * An administrator sees all three; HR sees HR and Employee, because HR administers
+   * people up to its own level and no further. The server checks the same rule, so this
+   * only avoids offering a choice that would come back refused.
+   */
+  const accessLevels = assignableAccessLevels(useCurrentUser().role);
   const departments = useDepartments();
   const designations = useDesignations();
   const approve = useApproveSignup();
@@ -198,18 +194,18 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
         ) : null}
 
         <Field
-          label="Access Level"
+          label="Access level"
           hint={
-            isAdmin
-              ? 'What the account may do. Not the job title.'
-              : 'Only an administrator can approve someone as HR or Admin.'
+            accessLevels.length > 1
+              ? 'What the account may do. Not the job title — that is the field below.'
+              : 'What the account may do.'
           }
         >
           {(props) => (
             <Select
               {...props}
               name="role"
-              options={isAdmin ? ACCESS_LEVELS : ACCESS_LEVELS.slice(0, 1)}
+              options={accessLevels.map(({ value, label }) => ({ value, label }))}
               defaultValue="EMPLOYEE"
             />
           )}

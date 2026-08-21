@@ -1,0 +1,223 @@
+import type { AuthenticatedUser, Role as ApiRole } from '@repo/types';
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Field } from '@/components/ui/field';
+import { Select } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
+import { SectionHeading } from '@/components/ui/page-header';
+import { useToast } from '@/components/ui/toast-context';
+import { useRemoveEmployee, useRestoreEmployee, useUpdateEmployeeRole } from '@/data/queries';
+import { useCurrentUser } from '@/features/auth/session-context';
+import { ApiError } from '@/lib/api-client';
+import { formatMediumDate } from '@/lib/format';
+
+import { assignableAccessLevels, canManageAccessLevelOf } from './access-levels';
+
+/**
+ * What one person may do here, and whether they still work here.
+ *
+ * The two belong on one card because they are the same decision at different ends of an
+ * employment: granting access on the way in, withdrawing it on the way out. Separating them
+ * would put "remove this person" somewhere a reader has to go looking for it, and this is
+ * the screen where somebody already has the whole record in front of them.
+ *
+ * Rendered only for a caller who can act. Somebody who may not change a level should not be
+ * shown a disabled select of levels -- that reads as a broken control rather than as an
+ * absence of permission.
+ */
+export function AccountAccessCard({
+  person,
+}: {
+  person: AuthenticatedUser;
+}): React.JSX.Element | null {
+  const actor = useCurrentUser();
+  const toast = useToast();
+  const updateRole = useUpdateEmployeeRole();
+  const remove = useRemoveEmployee();
+  const restore = useRestoreEmployee();
+
+  const [level, setLevel] = useState<ApiRole>(person.role);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const levels = assignableAccessLevels(actor.role);
+  const isSelf = actor.id === person.id;
+  const removed = person.deletedAt !== null;
+
+  /*
+   * Two questions, not one.
+   *
+   * Whether this caller grants levels at all, and whether they may touch *this* person's --
+   * because HR may grant HR yet must not be able to edit an administrator. Getting the
+   * second wrong would let HR demote an admin and then promote itself, so the server asks
+   * it too and this only decides what to draw.
+   */
+  const mayManage = levels.length > 0 && canManageAccessLevelOf(actor.role, person.role) && !isSelf;
+
+  if (!mayManage) {
+    return null;
+  }
+
+  const busy = updateRole.isPending || remove.isPending || restore.isPending;
+
+  async function run(action: () => Promise<unknown>, failure: string): Promise<void> {
+    setError(null);
+
+    try {
+      await action();
+    } catch (cause) {
+      const message = cause instanceof ApiError ? cause.message : failure;
+
+      setError(message);
+      toast.error(failure, { description: message });
+    }
+  }
+
+  return (
+    <Card className="p-5 sm:p-6">
+      <SectionHeading
+        title="Account access"
+        description={
+          removed
+            ? 'This person has been removed. Their records are kept.'
+            : 'What this account may do, and whether it is still active.'
+        }
+      />
+
+      {error ? (
+        <p
+          role="alert"
+          className="mt-4 rounded-xl bg-danger-50 px-4 py-3 text-sm font-medium text-danger-700 ring-1 ring-danger-500/20"
+        >
+          {error}
+        </p>
+      ) : null}
+
+      {removed ? (
+        /*
+         * A removed employee gets no access-level control. Changing what a former employee
+         * may do is a meaningless action, and offering it invites somebody to try it and
+         * wonder why nothing happened. There is one thing to do here, and it is the one
+         * thing offered.
+         */
+        <div className="mt-5 flex flex-col gap-3">
+          <p className="text-sm leading-relaxed text-ink-600">
+            Removed on {formatMediumDate(person.deletedAt ?? '')}. Their attendance and leave
+            history are intact, and restoring brings the account back with the same employee number.
+          </p>
+          <div>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await restore.mutateAsync(person.id);
+                  toast.success(`${person.fullName} restored`, {
+                    description: 'They can sign in again.',
+                  });
+                }, 'Could not restore this employee')
+              }
+            >
+              {restore.isPending ? 'Restoring…' : 'Restore employee'}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-5 flex flex-col gap-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1">
+              <Field
+                label="Access level"
+                hint={levels.find((option) => option.value === level)?.summary}
+              >
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={level}
+                    onChange={(event) => setLevel(event.target.value as ApiRole)}
+                    options={levels.map(({ value, label }) => ({ value, label }))}
+                  />
+                )}
+              </Field>
+            </div>
+            <Button
+              size="sm"
+              // Nothing to save until it differs from what is stored, which also stops a
+              // stray click writing an audit entry for a change that was not one.
+              disabled={busy || level === person.role}
+              onClick={() =>
+                void run(async () => {
+                  await updateRole.mutateAsync({ id: person.id, role: level });
+                  toast.success('Access level updated', {
+                    description: `${person.fullName} is now ${level.toLowerCase()}.`,
+                  });
+                }, 'Could not change the access level')
+              }
+            >
+              {updateRole.isPending ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
+
+          <div className="flex flex-col gap-2 border-t border-line-200 pt-5">
+            <p className="text-[13px] font-medium text-ink-700">Remove from the organisation</p>
+            <p className="text-xs leading-relaxed text-ink-500">
+              They stop appearing in the directory and can no longer sign in. Attendance and leave
+              history are kept, and this can be undone.
+            </p>
+            <div className="mt-1">
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={busy}
+                onClick={() => setConfirming(true)}
+              >
+                Remove employee
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirming ? (
+        <Modal
+          open
+          onClose={() => setConfirming(false)}
+          title={`Remove ${person.fullName}?`}
+          description="They will lose access immediately, including any session open right now."
+          size="sm"
+        >
+          <div className="flex flex-col gap-5 p-4 sm:p-6">
+            <p className="text-sm leading-relaxed text-ink-600">
+              Their attendance records, leave history, and past approvals are kept, so reports
+              covering earlier months do not change. You can restore the account afterwards.
+            </p>
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <Button variant="secondary" size="sm" onClick={() => setConfirming(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await remove.mutateAsync(person.id);
+                    setConfirming(false);
+                    toast.success(`${person.fullName} removed`, {
+                      description: 'Their history is kept and this can be undone.',
+                    });
+                  }, 'Could not remove this employee')
+                }
+              >
+                {remove.isPending ? 'Removing…' : 'Remove employee'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+    </Card>
+  );
+}

@@ -108,11 +108,20 @@ export class AuthService {
    * A pending account is issued no tokens at all. Refusing the session at the door means
    * every guard, query, and page behind it can assume its caller was approved, rather than
    * each having to remember to check.
+   *
+   * A fourth case sits before all of them: the identity belongs to somebody who has been
+   * offboarded. It is checked explicitly because it would otherwise fall through to case 3
+   * and fail on a unique constraint -- the removed row still owns the address.
    */
   async googleSignIn(idToken: string, context: SessionContext): Promise<GoogleSignInResult> {
     const identity = await this.google.verify(idToken);
 
     const linked = await this.users.findByGoogleSub(identity.sub);
+
+    if (!linked) {
+      await this.assertNotRemoved(identity);
+    }
+
     const matched = linked ?? (await this.linkOrRegister(identity));
 
     // Every sign-in, not only the first: the photo captured at signup goes stale, and Google's
@@ -239,6 +248,32 @@ export class AuthService {
 
   logoutAll(userId: string): Promise<number> {
     return this.tokens.revokeAllForUser(userId);
+  }
+
+  /**
+   * Refuses an offboarded identity, rather than trying to register it again.
+   *
+   * Told plainly, and only here: the caller has just proved ownership of this Google
+   * account, so naming its state reveals nothing they do not already know. Password
+   * sign-in stays deliberately vague for the same address, because there the caller has
+   * proved nothing and a specific answer would confirm the account exists.
+   *
+   * Restoring is an approver's decision, not a side effect of signing in. Resurrecting the
+   * account here would hand back every historical record attached to it on the strength of
+   * a Google login.
+   */
+  private async assertNotRemoved(identity: GoogleIdentity): Promise<void> {
+    const removed = await this.users.findRemovedByIdentity(identity.email, identity.sub);
+
+    if (!removed) {
+      return;
+    }
+
+    throw new ForbiddenException({
+      code: AuthErrorCode.ACCOUNT_REMOVED,
+      message:
+        'This account has been removed. Ask an administrator or HR to restore it if that is a mistake.',
+    });
   }
 
   /** Cases 2 and 3 of {@link googleSignIn}: an unlinked match, or somebody new. */

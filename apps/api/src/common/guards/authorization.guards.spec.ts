@@ -110,9 +110,11 @@ describe('PermissionsGuard', () => {
   });
 
   it('requires every listed permission', () => {
+    // USER_MANAGE_STATUS rather than USER_MANAGE_ROLES: HR holds the latter now, bounded
+    // by which levels it may grant, so it no longer serves as "something HR cannot do".
     vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue([
       Permission.USER_LIST,
-      Permission.USER_MANAGE_ROLES,
+      Permission.USER_MANAGE_STATUS,
     ]);
 
     expect(() => guard.canActivate(buildContext(buildUser(Role.HR)))).toThrow(ForbiddenException);

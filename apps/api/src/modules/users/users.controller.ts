@@ -41,7 +41,7 @@ import { PasswordService } from '../auth/password.service';
 import { TokenService } from '../auth/token.service';
 import { NotificationEvent } from '../notifications/notification-events';
 import { Permission } from '../rbac/permission';
-import { roleHasPermission } from '../rbac/role-permissions';
+import { canAssignRole, roleHasPermission } from '../rbac/role-permissions';
 import { ApproveSignupDto } from './dto/approve-signup.dto';
 import { ListEmployeesDto, UpdateEmployeeDto } from './dto/employee.dto';
 import { UpdateUserRoleDto, UpdateUserStatusDto } from './dto/update-user-role.dto';
@@ -78,6 +78,7 @@ export class UsersController {
       departmentId: query.departmentId,
       designationId: query.designationId,
       search: query.search,
+      deleted: query.deleted,
     });
 
     return {
@@ -116,10 +117,10 @@ export class UsersController {
   @ApiOperation({
     summary: 'Admit a signup and configure the account (Admin and HR)',
     description:
-      'This is where the role, department, designation, and employee code are decided -- the account has none of them until now. Granting anything above EMPLOYEE additionally requires the role-management capability, so HR can admit an employee without being able to create an administrator.',
+      'This is where the access level, department, designation, and employee code are decided -- the account has none of them until now. The levels on offer depend on the approver: an administrator may grant any, HR may grant HR or Employee, and nobody may grant a level they do not hold themselves.',
   })
   @ApiOkResponse({ type: AuthenticatedUserDto })
-  @ApiForbiddenResponse({ description: 'HR attempted to grant a role above EMPLOYEE.' })
+  @ApiForbiddenResponse({ description: 'The approver may not grant that access level.' })
   async approveSignup(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ApproveSignupDto,
@@ -127,15 +128,10 @@ export class UsersController {
   ): Promise<AuthenticatedUser> {
     const role = dto.role ?? Role.EMPLOYEE;
 
-    // The capability decorator lets HR through, because HR may admit people. What HR may
-    // not do is decide the access level, so the elevated case is checked here where the
-    // requested role is actually known.
-    if (role !== Role.EMPLOYEE && !roleHasPermission(actor.role, Permission.USER_MANAGE_ROLES)) {
-      throw new ForbiddenException({
-        code: 'INSUFFICIENT_PERMISSIONS',
-        message: 'Only an administrator can approve someone as HR or Admin.',
-      });
-    }
+    // The capability decorator lets HR through, because HR may admit people. Which level
+    // the approval may grant is a separate bound, checked here where the requested role
+    // is actually known: HR up to HR, administrators to anything.
+    this.assertCanAssign(actor, role);
 
     const user = await this.users.approveSignup(id, {
       role,
@@ -229,11 +225,18 @@ export class UsersController {
   ): Promise<AuthenticatedUser> {
     // Expressed here rather than as a decorator because the rule depends on the
     // requested id, which guards cannot see without duplicating routing knowledge.
-    if (id !== actor.id && !roleHasPermission(actor.role, Permission.USER_READ_ANY)) {
+    const readsAnyone = roleHasPermission(actor.role, Permission.USER_READ_ANY);
+
+    if (id !== actor.id && !readsAnyone) {
       throw new ForbiddenException('You may only view your own profile.');
     }
 
-    const user = await this.users.getById(id);
+    // HR and administrators can open a former employee's record; everybody else gets the
+    // ordinary lookup, which cannot see one. Reading your own is unaffected either way --
+    // a removed account holds no session, so it is never the caller.
+    const user = readsAnyone
+      ? await this.users.getByIdIncludingRemoved(id)
+      : await this.users.getById(id);
     const policyVersion = await this.users.resolvePolicyVersion(
       user,
       new Date().toISOString().slice(0, 10),
@@ -297,8 +300,13 @@ export class UsersController {
 
   @Patch(':id/role')
   @Permissions(Permission.USER_MANAGE_ROLES)
-  @ApiOperation({ summary: 'Change a user role (Admin only)' })
+  @ApiOperation({
+    summary: 'Change an access level (Admin, and HR up to HR)',
+    description:
+      'An administrator may set any level. HR may move somebody between Employee and HR, but may not grant Admin and may not change the level of an account that already holds it.',
+  })
   @ApiOkResponse({ type: AuthenticatedUserDto })
+  @ApiForbiddenResponse({ description: 'The caller may not grant or revoke that access level.' })
   async updateRole(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateUserRoleDto,
@@ -307,7 +315,7 @@ export class UsersController {
     if (id === actor.id) {
       // Prevents an administrator from accidentally removing their own access, and
       // removes the simplest path to an organisation with no administrator at all.
-      throw new BadRequestException('You cannot change your own role.');
+      throw new BadRequestException('You cannot change your own access level.');
     }
 
     const target = await this.users.getById(id);
@@ -315,6 +323,12 @@ export class UsersController {
     if (target.role === dto.role) {
       return toAuthenticatedUser(target);
     }
+
+    // Asked twice, and both halves matter. The new level is the obvious one; the level
+    // the account already holds is what stops HR demoting an administrator -- a level HR
+    // cannot grant is one it cannot take away either.
+    this.assertCanAssign(actor, dto.role);
+    this.assertCanAssign(actor, target.role);
 
     await this.assertNotLastAdministrator(target.role, dto.role !== Role.ADMIN);
 
@@ -371,6 +385,110 @@ export class UsersController {
     });
 
     return toAuthenticatedUser(updated);
+  }
+
+  @Delete(':id')
+  @Permissions(Permission.USER_DELETE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Offboard an employee (Admin and HR)',
+    description:
+      'A soft delete. The row survives, so attendance records, leave history, and past approvals keep meaning what they meant; the person stops appearing in the directory and can no longer sign in. Restorable. HR may offboard employees only.',
+  })
+  @ApiOkResponse({ type: AuthenticatedUserDto })
+  @ApiForbiddenResponse({ description: 'HR attempted to offboard an HR or admin account.' })
+  async remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<AuthenticatedUser> {
+    if (id === actor.id) {
+      throw new BadRequestException('You cannot remove your own account.');
+    }
+
+    const target = await this.users.getById(id);
+
+    // The same bound as an access-level change, for the same reason: offboarding is a way
+    // to disable an account, so whoever may not grant a level may not remove somebody who
+    // holds it. Without this, HR could switch off every administrator.
+    this.assertCanAssign(actor, target.role);
+    await this.assertNotLastAdministrator(target.role, true);
+
+    const removed = await this.users.softDelete(id);
+
+    // Immediately, not when the access token expires. The soft delete alone would leave a
+    // live session able to keep working for the rest of its fifteen minutes.
+    await this.tokens.revokeAllForUser(id);
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      action: AuditAction.EMPLOYEE_DELETED,
+      entityType: 'user',
+      entityId: id,
+      oldValues: {
+        email: removed.email,
+        role: removed.role,
+        status: removed.status,
+        employeeCode: removed.employeeCode,
+      },
+    });
+
+    return toAuthenticatedUser(removed);
+  }
+
+  @Post(':id/restore')
+  @Permissions(Permission.USER_DELETE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Bring back an offboarded employee (Admin and HR)',
+    description:
+      'Undoes a removal, with the employee code and all history intact. Their sessions are not restored, so they sign in again.',
+  })
+  @ApiOkResponse({ type: AuthenticatedUserDto })
+  async restore(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<AuthenticatedUser> {
+    const restored = await this.users.restore(id);
+
+    // Checked after the restore rather than before, because the row cannot be read
+    // through an ordinary lookup while it is still removed -- and the bound is the same
+    // one: HR may not bring back an account whose level it could not have granted.
+    try {
+      this.assertCanAssign(actor, restored.role);
+    } catch (error) {
+      // Put it back the way it was. Restoring and then refusing would otherwise leave the
+      // account live off the back of a request that was rejected.
+      await this.users.softDelete(id);
+      throw error;
+    }
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      action: AuditAction.EMPLOYEE_RESTORED,
+      entityType: 'user',
+      entityId: id,
+      newValues: { email: restored.email, role: restored.role, status: restored.status },
+    });
+
+    return toAuthenticatedUser(restored);
+  }
+
+  /**
+   * Refuses an access level the caller may not hand out.
+   *
+   * Deliberately not a guard: a guard sees the route and the caller, but the level being
+   * granted lives in the body and the level being replaced lives in the database, so
+   * neither is known until the handler has both.
+   */
+  private assertCanAssign(actor: RequestUser, role: Role): void {
+    if (canAssignRole(actor.role, role)) {
+      return;
+    }
+
+    throw new ForbiddenException({
+      code: 'INSUFFICIENT_PERMISSIONS',
+      message: `Your access level cannot grant or change ${role} access.`,
+    });
   }
 
   /** Refuses any change that would leave the system with no active administrator. */

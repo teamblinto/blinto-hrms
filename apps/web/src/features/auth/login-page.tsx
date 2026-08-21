@@ -134,18 +134,36 @@ export function LoginPage(): React.JSX.Element {
           aria-hidden="true"
           className="pointer-events-none absolute -right-28 -bottom-40 size-95 rounded-full bg-brand-500/15 blur-3xl"
         />
+        {/*
+          Sized as a fraction of the panel, not in pixels.
+
+          A fixed height cannot hold its place here, because the panel's width is a
+          proportion of the viewport (the 38fr column) while `h-20` is a constant. The
+          logo therefore occupied a different share of the panel at every window size:
+          114% at the 1024px breakpoint -- overflowing, and only saved by `max-w-full` --
+          69% on a 1536px screen, 53% on the same screen zoomed to 80%, and 38% on an
+          ultrawide. It looked right at exactly one width and wrong either side of it.
+
+          68% is the share it had at the size it was designed against, so that ratio is
+          what is held constant instead. Browser zoom changes the CSS viewport width, so
+          a proportion survives it for the same reason it survives a resize -- there is
+          nothing left that is measured in pixels.
+
+          `min()` adds one guard: on a short, wide window the proportional width would
+          make the logo tall enough to push the tagline and the three tiles out of a
+          panel that clips its overflow. Below roughly 720px of viewport height the vh
+          term takes over, and above it the percentage always wins.
+
+          The height is deliberately unset -- the `width`/`height` attributes give the
+          intrinsic ratio, and the global `img { height: auto }` rule derives the rest,
+          so the aspect can never be wrong.
+        */}
         <img
           src={logoWhite}
           alt="Blinto"
           width={239}
           height={57}
-          /*
-           * `max-w-full` alongside the height, because `w-auto` on its own lets the intrinsic
-           * ratio push the image wider than its column once the height is fixed -- which is
-           * what made the logo overflow the panel at high zoom, where the column narrows but
-           * `h-24` does not.
-           */
-          className="relative h-16 w-auto max-w-full shrink-0 lg:h-20"
+          className="relative w-[min(68%,58vh)] min-w-36 shrink-0 mx-auto"
         />
 
         {/* `my-auto` on both columns is what actually balances them: each half centres its
