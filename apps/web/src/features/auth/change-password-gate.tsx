@@ -3,7 +3,7 @@ import { type FormEvent, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
+import { PasswordInput } from '@/components/ui/password-input';
 import { ApiError } from '@/lib/api-client';
 
 import { useSession } from './session-context';
@@ -69,10 +69,9 @@ export function ChangePasswordGate(): React.JSX.Element {
         <form onSubmit={(event) => void onSubmit(event)} className="mt-8 flex flex-col gap-6">
           <Field label="Current password">
             {(props) => (
-              <Input
+              <PasswordInput
                 {...props}
                 name="currentPassword"
-                type="password"
                 required
                 autoComplete="current-password"
               />
@@ -81,10 +80,9 @@ export function ChangePasswordGate(): React.JSX.Element {
 
           <Field label="New password" hint={`At least ${String(MIN_LENGTH)} characters.`}>
             {(props) => (
-              <Input
+              <PasswordInput
                 {...props}
                 name="newPassword"
-                type="password"
                 required
                 minLength={MIN_LENGTH}
                 autoComplete="new-password"
@@ -94,10 +92,9 @@ export function ChangePasswordGate(): React.JSX.Element {
 
           <Field label="Confirm new password">
             {(props) => (
-              <Input
+              <PasswordInput
                 {...props}
                 name="confirmPassword"
-                type="password"
                 required
                 minLength={MIN_LENGTH}
                 autoComplete="new-password"

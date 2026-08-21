@@ -2,7 +2,6 @@ import { type FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import closeIcon from '@/assets/icons/close.svg';
-import eyeIcon from '@/assets/icons/eye.svg';
 import infoMuted from '@/assets/icons/info-muted.svg';
 import lockIcon from '@/assets/icons/lock.svg';
 import { Avatar } from '@/components/ui/avatar';
@@ -11,12 +10,14 @@ import { Card } from '@/components/ui/card';
 import { EnumBadge } from '@/components/ui/enum-badge';
 import { Field } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icon';
-import { Input } from '@/components/ui/input';
+import { CONTROL_BASE, Input } from '@/components/ui/input';
+import { PasswordInput } from '@/components/ui/password-input';
 import { PageHeader } from '@/components/ui/page-header';
 import { useToast } from '@/components/ui/toast-context';
 import { authApi, employeesApi } from '@/data/api';
 import { useCurrentUser, useSession } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
+import { cn } from '@/lib/cn';
 
 export function ProfilePage(): React.JSX.Element {
   const user = useCurrentUser();
@@ -368,6 +369,13 @@ function PasswordSection(): React.JSX.Element {
   );
 }
 
+/**
+ * A labelled password field with the padlock this form has always shown.
+ *
+ * The eye itself now lives in `PasswordInput`, shared with the login screen and the forced
+ * change: this had the only working toggle in the app, built with a single icon that looked
+ * identical whether the password was showing or not.
+ */
 function PasswordField({
   autoComplete,
   hint,
@@ -379,28 +387,24 @@ function PasswordField({
   label: string;
   name: string;
 }): React.JSX.Element {
-  const [visible, setVisible] = useState(false);
-
   return (
     <Field label={label} required hint={hint}>
       {(props) => (
-        <div className="relative">
-          <Icon src={lockIcon} size={16} className="absolute top-1/2 left-4 -translate-y-1/2" />
-          <Input
+        <>
+          <Icon
+            src={lockIcon}
+            size={16}
+            className="pointer-events-none absolute top-1/2 left-4 z-10 -translate-y-1/2"
+          />
+          <PasswordInput
             {...props}
             name={name}
-            type={visible ? 'text' : 'password'}
             autoComplete={autoComplete}
-            className="px-11"
+            // Room for the padlock on the left; the eye reserves its own on the right.
+            className={cn(CONTROL_BASE, 'pl-11')}
+            containerClassName="relative"
           />
-          <IconButton
-            label={visible ? `Hide ${label}` : `Show ${label}`}
-            onClick={() => setVisible((current) => !current)}
-            className="absolute top-1/2 right-2 -translate-y-1/2 p-1.5"
-          >
-            <Icon src={eyeIcon} size={16} />
-          </IconButton>
-        </div>
+        </>
       )}
     </Field>
   );

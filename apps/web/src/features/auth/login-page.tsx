@@ -4,6 +4,7 @@ import { Navigate } from 'react-router-dom';
 import logo from '@/assets/icons/logo-blinto.svg';
 import logoWhite from '@/assets/icons/logo-blinto-white.svg';
 import { ROUTES } from '@/app/navigation';
+import { PasswordInput } from '@/components/ui/password-input';
 import { ApiError } from '@/lib/api-client';
 
 import { GoogleSignInButton } from './google-sign-in-button';
@@ -243,9 +244,8 @@ export function LoginPage(): React.JSX.Element {
                 <label htmlFor={passwordId} className={LABEL_CLASS}>
                   Password
                 </label>
-                <input
+                <PasswordInput
                   id={passwordId}
-                  type="password"
                   name="password"
                   autoComplete="current-password"
                   placeholder="Enter your password"

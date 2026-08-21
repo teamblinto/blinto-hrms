@@ -19,7 +19,14 @@ import { Icon } from './icon';
  * field obvious at a glance without the harshness of a full outline, which is what the
  * default focus ring would give.
  */
-const CONTROL_BASE =
+/**
+ * Exported so `PasswordInput` can wear the same clothes.
+ *
+ * It has to be shared rather than duplicated because `cn` here is a plain joiner with no
+ * `tailwind-merge`: two sets of padding utilities would both survive into the class list and
+ * the winner would be whichever Tailwind happened to emit last.
+ */
+export const CONTROL_BASE =
   'w-full rounded-xl border border-line-400 bg-white px-4 py-3 text-base text-ink-800 ' +
   'placeholder:text-ink-400 transition-all duration-200 ease-out ' +
   'hover:border-brand-200 hover:bg-brand-50/20 ' +
