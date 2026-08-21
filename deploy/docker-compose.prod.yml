@@ -164,11 +164,21 @@ services:
 
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-Blinto HRMS <onboarding@resend.dev>}
-      # Required, not optional-with-a-default. Empty, the API refuses every Google
-      # token it is handed with "Google sign-in is not configured on this server"
-      # -- and since Google is the only way anybody but the seeded administrator
-      # gets an account, that is a broken deployment that used to start happily.
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required (same value as the web image VITE_GOOGLE_CLIENT_ID)}
+      # Defaulted here rather than required from .env, and deliberately so.
+      #
+      # An OAuth *client id* is public: Vite compiles this exact string into the
+      # JavaScript bundle every visitor downloads, so committing it reveals
+      # nothing that is not already served to the internet. The client secret is
+      # the sensitive half, and this flow does not use one at all -- the browser
+      # gets a signed identity token and the API verifies it against Google's
+      # public keys, so there is no code to exchange.
+      #
+      # The reason to default it is correctness, not convenience. The same value
+      # has to match in two places -- baked into the web image at build time, and
+      # read by the API at run time -- and two independently maintained copies of
+      # one value drift. This makes the repository the single definition, with
+      # .env still able to override it for a different Google project.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-133864967467-5i7i6400kku0caigaqc8k488ba7cfqqu.apps.googleusercontent.com}
     networks:
       - backend_net
       - proxy-network

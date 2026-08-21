@@ -118,10 +118,9 @@ verify_public_endpoint() {
 # anything is pulled, and the text arrives in the pipeline log -- which is where
 # whoever broke it is looking.
 #
-# GOOGLE_CLIENT_ID earns its place: the API cannot verify a Google token without
-# it, and Google sign-in is the only route to an account for anybody but the
-# seeded administrator. A stack missing it starts, passes its healthcheck, and
-# is still unusable.
+# GOOGLE_CLIENT_ID is deliberately absent: the compose file carries the public
+# client id as its default, so a host that never sets it still gets a working
+# Google sign-in. Setting it in .env overrides that, for a different project.
 readonly REQUIRED_KEYS=(
   POSTGRES_USER
   POSTGRES_PASSWORD
@@ -129,7 +128,6 @@ readonly REQUIRED_KEYS=(
   JWT_ACCESS_SECRET
   PUBLIC_HOST
   PUBLIC_ORIGIN
-  GOOGLE_CLIENT_ID
 )
 
 require_configuration() {
