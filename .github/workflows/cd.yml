@@ -141,6 +141,22 @@ jobs:
             org.opencontainers.image.title=Blinto HRMS web
             org.opencontainers.image.description=React SPA for Blinto HRMS
 
+      # Checked before the build, not after: Vite inlines this value, so an empty one
+      # produces an image whose Google button can never appear however the server is
+      # configured later. Google sign-in is the only way anybody but the seeded
+      # administrator gets an account, so shipping without it is a broken deployment --
+      # and it used to ship green, because an empty build argument is not an error.
+      - name: Require the Google client id
+        run: |
+          if [ -z "${{ vars.VITE_GOOGLE_CLIENT_ID }}" ]; then
+            echo "::error::VITE_GOOGLE_CLIENT_ID is empty."
+            echo "Set it under Settings > Secrets and variables > Actions > Variables."
+            echo "It is a public OAuth client identifier, not a secret, and it is baked"
+            echo "into the web image at build time -- redeploying an existing image cannot"
+            echo "add it, so the image has to be rebuilt once the variable is set."
+            exit 1
+          fi
+
       - name: Build and push web image
         id: web-build
         uses: docker/build-push-action@v6

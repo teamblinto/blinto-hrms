@@ -202,15 +202,51 @@ async function seedAdministrator(
 ): Promise<void> {
   const users = manager.getRepository(UserEntity);
   const email = (fromEnvironment('SEED_ADMIN_EMAIL') ?? BOOTSTRAP_ADMIN_EMAIL).toLowerCase();
+  const configuredPassword = fromEnvironment('SEED_ADMIN_PASSWORD');
+  const password = configuredPassword ?? BOOTSTRAP_ADMIN_PASSWORD;
   const existing = await users.findOne({ where: { email } });
 
   if (existing) {
+    /*
+     * The break-glass path: locked out of a deployment nobody can sign in to.
+     *
+     * Ordinarily the seed never touches an existing password -- resetting the administrator's
+     * credentials on every deploy would be its own security hole. But a first deployment can
+     * land an account nobody holds the password for, and with no way in there is no way to
+     * fix it from inside the application either. `SEED_ADMIN_RESET_PASSWORD=true` is the
+     * deliberate, operator-only escape from that, and it re-arms the forced change so the
+     * reset credential cannot survive first use.
+     *
+     * Remove the flag once you are in. Left set, it resets the password on every deploy.
+     */
+    if (fromEnvironment('SEED_ADMIN_RESET_PASSWORD') === 'true') {
+      await users.update(
+        { email },
+        {
+          role: Role.ADMIN,
+          status: UserStatus.ACTIVE,
+          passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
+          mustChangePassword: true,
+          // Cleared too: repeated failed attempts lock the account, and a reset that leaves
+          // the lock in place looks exactly like a reset that did not work.
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+      );
+
+      console.log(`RESET the password for ${email} because SEED_ADMIN_RESET_PASSWORD=true.`);
+      console.log('It must be changed at first sign-in. Now unset that variable.');
+
+      return;
+    }
+
     if (existing.role === Role.ADMIN && existing.status === UserStatus.ACTIVE) {
       console.log(`Administrator ${email} already exists. Nothing to do.`);
       // Said out loud because it is the commonest deployment surprise: the seed never resets
       // a password, so an account created with different credentials keeps them, and a
       // changed SEED_ADMIN_PASSWORD has no effect at all.
       console.log('Its password was NOT reset. The seed never overwrites an existing one.');
+      console.log('Set SEED_ADMIN_RESET_PASSWORD=true and redeploy if you cannot sign in.');
       return;
     }
 
@@ -220,9 +256,6 @@ async function seedAdministrator(
   }
 
   const employeeCode = await nextEmployeeCode(manager);
-
-  const configuredPassword = fromEnvironment('SEED_ADMIN_PASSWORD');
-  const password = configuredPassword ?? BOOTSTRAP_ADMIN_PASSWORD;
 
   const leadership = await manager
     .getRepository(DepartmentEntity)
