@@ -109,6 +109,53 @@ verify_public_endpoint() {
   log "GET ${origin}/ -> 200"
 }
 
+# --------------------------------------------------------- configuration ------
+# Every key the stack cannot run without.
+#
+# Compose already refuses to start when most of these are missing, but it fails
+# on the first one it meets and its message names the variable without saying
+# where to put it. Checking here instead reports the whole list at once, before
+# anything is pulled, and the text arrives in the pipeline log -- which is where
+# whoever broke it is looking.
+#
+# GOOGLE_CLIENT_ID earns its place: the API cannot verify a Google token without
+# it, and Google sign-in is the only route to an account for anybody but the
+# seeded administrator. A stack missing it starts, passes its healthcheck, and
+# is still unusable.
+readonly REQUIRED_KEYS=(
+  POSTGRES_USER
+  POSTGRES_PASSWORD
+  POSTGRES_DB
+  JWT_ACCESS_SECRET
+  PUBLIC_HOST
+  PUBLIC_ORIGIN
+  GOOGLE_CLIENT_ID
+)
+
+require_configuration() {
+  local key value missing=()
+
+  for key in "${REQUIRED_KEYS[@]}"; do
+    # Read the file rather than sourcing it: sourcing production secrets into
+    # this shell would put every one of them in the environment of every command
+    # below, including `docker`.
+    value=$(sed -n "s/^${key}=//p" "$SECRET_ENV" | tail -1)
+    [[ -n "$value" ]] || missing+=("$key")
+  done
+
+  (( ${#missing[@]} == 0 )) && return 0
+
+  log "ERROR: ${SECRET_ENV} is missing ${#missing[@]} required value(s):"
+  for key in "${missing[@]}"; do
+    log "  - ${key}"
+  done
+  log ""
+  log "Set them in ${SECRET_ENV} on this host, then deploy again."
+  log "GOOGLE_CLIENT_ID must match the VITE_GOOGLE_CLIENT_ID the web image was"
+  log "built with; it is a public OAuth client id, not a secret."
+  exit 1
+}
+
 # ---------------------------------------------------------------- deploy ------
 do_deploy() {
   local api_image="${1:-}" web_image="${2:-}" git_sha="${3:-unknown}"
@@ -126,6 +173,10 @@ do_deploy() {
   [[ -f "$COMPOSE_FILE" ]] || die "missing ${COMPOSE_FILE}"
   [[ -r "$SECRET_ENV" ]]   || die "cannot read ${SECRET_ENV}"
   [[ -w "$STATE_DIR" ]]    || die "cannot write ${STATE_DIR}"
+
+  # Before the registry login and the pull: a deploy that cannot possibly work
+  # should cost nothing and say why.
+  require_configuration
 
   log "deploy requested for ${git_sha}"
   log "  api: ${api_image}"

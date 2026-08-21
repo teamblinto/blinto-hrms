@@ -164,7 +164,11 @@ services:
 
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-Blinto HRMS <onboarding@resend.dev>}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # Required, not optional-with-a-default. Empty, the API refuses every Google
+      # token it is handed with "Google sign-in is not configured on this server"
+      # -- and since Google is the only way anybody but the seeded administrator
+      # gets an account, that is a broken deployment that used to start happily.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required (same value as the web image VITE_GOOGLE_CLIENT_ID)}
     networks:
       - backend_net
       - proxy-network
