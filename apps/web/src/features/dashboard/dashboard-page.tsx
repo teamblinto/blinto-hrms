@@ -4,12 +4,9 @@ import { ROUTES } from '@/app/navigation';
 import { ProfileBanner } from '@/components/layout/profile-banner';
 import { Button } from '@/components/ui/button';
 import { ErrorState, LoadingState } from '@/components/ui/states';
-import {
-  toLeaveBalance,
-  toTodayStatus,
-  toWorkforceMembers,
-  toWorkingDay,
-} from '@/data/adapters';
+import { toLeaveBalance, toTodayStatus, toWorkforceMembers, toWorkingDay } from '@/data/adapters';
+import { useToast } from '@/components/ui/toast-context';
+import { ApiError } from '@/lib/api-client';
 import { useClockMutation, useEmployeeDashboard } from '@/data/queries';
 import { useCurrentUser } from '@/features/auth/session-context';
 
@@ -24,6 +21,7 @@ export function DashboardPage(): React.JSX.Element {
   const navigate = useNavigate();
   const { data, error, isPending } = useEmployeeDashboard();
   const clock = useClockMutation();
+  const toast = useToast();
 
   if (isPending) {
     return <LoadingState cards={2} />;
@@ -45,9 +43,35 @@ export function DashboardPage(): React.JSX.Element {
 
   // Presence comes from the server, so the button reflects the actual session rather
   // than anything this tab happens to remember.
+  /**
+   * Clocking in or out, with the result stated.
+   *
+   * The card redraws on success, but the change is a time appearing in a field somebody is
+   * not necessarily looking at -- and on a phone the button and the field are not on screen
+   * together. Saying it outright is the difference between "did that register?" and knowing.
+   */
+  function clockFor(direction: 'in' | 'out'): void {
+    clock.mutate(direction, {
+      onSuccess: () => {
+        toast.success(direction === 'in' ? 'Clocked in' : 'Clocked out', {
+          description:
+            direction === 'in'
+              ? 'Your arrival has been recorded against today.'
+              : 'Your hours for today have been totalled.',
+        });
+      },
+      onError: (error) => {
+        toast.error(direction === 'in' ? 'Could not clock in' : 'Could not clock out', {
+          description:
+            error instanceof ApiError ? error.message : 'Please check your connection and retry.',
+        });
+      },
+    });
+  }
+
   const clockedIn = data.today.presence === 'CLOCKED_IN';
   const toggleClock = (): void => {
-    clock.mutate(clockedIn ? 'out' : 'in');
+    clockFor(clockedIn ? 'out' : 'in');
   };
 
   return (
@@ -86,10 +110,10 @@ export function DashboardPage(): React.JSX.Element {
         <TodayStatusCard
           status={status}
           onCheckIn={() => {
-            clock.mutate('in');
+            clockFor('in');
           }}
           onCheckOut={() => {
-            clock.mutate('out');
+            clockFor('out');
           }}
         />
       </div>
@@ -112,7 +136,6 @@ export function DashboardPage(): React.JSX.Element {
         />
         <WorkingDaysCard days={workingDays} />
       </div>
-
     </>
   );
 }

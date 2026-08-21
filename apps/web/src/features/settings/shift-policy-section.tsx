@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { useAttendancePolicy, useUpdateAttendancePolicy } from '@/data/queries';
+import { useToast } from '@/components/ui/toast-context';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 
@@ -84,6 +85,7 @@ export interface ShiftPolicySectionProps {
 export function ShiftPolicySection({ canEdit }: ShiftPolicySectionProps): React.JSX.Element {
   const policy = useAttendancePolicy();
   const update = useUpdateAttendancePolicy();
+  const toast = useToast();
   const [form, setForm] = useState<PolicyForm | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,9 +101,19 @@ export function ShiftPolicySection({ canEdit }: ShiftPolicySectionProps): React.
     setError(null);
     update.mutate(form, {
       onError: (cause) => {
-        setError(cause instanceof ApiError ? cause.message : 'Could not save the new policy.');
+        const message =
+          cause instanceof ApiError ? cause.message : 'Could not save the new policy.';
+        setError(message);
+        toast.error('Shift not saved', { description: message });
       },
-      onSuccess: () => setForm(null),
+      onSuccess: (saved) => {
+        setForm(null);
+        // Names the date, because that is the part of this form people get wrong: the change
+        // applies from then, not now, and days before it keep the rules they were judged by.
+        toast.success(`Shift saved as version ${String(saved.version)}`, {
+          description: `In force from ${saved.effectiveFrom}. Nothing already recorded changes.`,
+        });
+      },
     });
   }
 

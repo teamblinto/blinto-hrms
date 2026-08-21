@@ -163,10 +163,7 @@ export function GoogleSignInButton({
   return (
     <div
       ref={container}
-      className={cn(
-        'flex justify-start',
-        disabled && 'pointer-events-none opacity-60',
-      )}
+      className={cn('flex justify-start', disabled && 'pointer-events-none opacity-60')}
     />
   );
 }

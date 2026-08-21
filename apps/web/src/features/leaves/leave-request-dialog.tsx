@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast-context';
 import { useCancelLeaveRequest, useLeaveTypes, useUpdateLeaveRequest } from '@/data/queries';
 import type { LeaveRequest } from '@/data/types';
 import { useCurrentUser } from '@/features/auth/session-context';
@@ -54,6 +55,7 @@ export function LeaveRequestDialog({
   const [urgency, setUrgency] = useState(request.urgency);
   const [error, setError] = useState<string | null>(null);
 
+  const toast = useToast();
   const busy = updateRequest.isPending || cancelRequest.isPending;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -72,8 +74,13 @@ export function LeaveRequestDialog({
         },
       });
       onClose();
+      toast.success('Leave request updated', {
+        description: 'The dates and reason HR will see are the ones you just saved.',
+      });
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Could not save the request.');
+      const message = cause instanceof ApiError ? cause.message : 'Could not save the request.';
+      setError(message);
+      toast.error('Changes not saved', { description: message });
     }
   }
 
@@ -83,8 +90,13 @@ export function LeaveRequestDialog({
     try {
       await cancelRequest.mutateAsync(request.id);
       onClose();
+      toast.success('Leave request withdrawn', {
+        description: 'The days are back on your balance and HR no longer sees it.',
+      });
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Could not withdraw the request.');
+      const message = cause instanceof ApiError ? cause.message : 'Could not withdraw the request.';
+      setError(message);
+      toast.error('Not withdrawn', { description: message });
     }
   }
 
@@ -117,7 +129,10 @@ export function LeaveRequestDialog({
       }
     >
       {error ? (
-        <p role="alert" className="mb-5 rounded-lg bg-danger-50 px-4 py-3 text-base text-danger-700">
+        <p
+          role="alert"
+          className="mb-5 rounded-lg bg-danger-50 px-4 py-3 text-base text-danger-700"
+        >
           {error}
         </p>
       ) : null}
@@ -179,9 +194,7 @@ export function LeaveRequestDialog({
                   { label: 'Emergency', value: 'emergency' },
                 ]}
                 value={urgency}
-                onChange={(event) =>
-                  setUrgency(event.target.value as LeaveRequest['urgency'])
-                }
+                onChange={(event) => setUrgency(event.target.value as LeaveRequest['urgency'])}
               />
             )}
           </Field>
@@ -199,8 +212,8 @@ export function LeaveRequestDialog({
           </Field>
 
           <p className="text-sm text-ink-400">
-            The days held against your balance are recalculated when you save; weekends and
-            holidays inside the range are not charged.
+            The days held against your balance are recalculated when you save; weekends and holidays
+            inside the range are not charged.
           </p>
         </form>
       ) : (
@@ -225,13 +238,7 @@ export function LeaveRequestDialog({
   );
 }
 
-function Row({
-  children,
-  term,
-}: {
-  children: React.ReactNode;
-  term: string;
-}): React.JSX.Element {
+function Row({ children, term }: { children: React.ReactNode; term: string }): React.JSX.Element {
   return (
     <div className="grid gap-1 sm:grid-cols-[140px_1fr] sm:gap-4">
       <dt className="text-base text-ink-400">{term}</dt>

@@ -5,6 +5,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useDeclareHoliday, useHolidays, useUpdateHoliday } from '@/data/queries';
+import { useToast } from '@/components/ui/toast-context';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { formatMediumDate } from '@/lib/format';
@@ -27,6 +28,7 @@ export function HolidaysSection({ canEdit }: HolidaysSectionProps): React.JSX.El
   const [year, setYear] = useState(() => new Date().getFullYear());
   const holidays = useHolidays(year, true);
   const update = useUpdateHoliday();
+  const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,8 +40,15 @@ export function HolidaysSection({ canEdit }: HolidaysSectionProps): React.JSX.El
     update.mutate(
       { id, isActive },
       {
+        onSuccess: () => {
+          toast.success(isActive ? 'Holiday reinstated' : 'Holiday cancelled', {
+            description: 'Leave day counting has been updated to match.',
+          });
+        },
         onError: (cause) => {
-          setError(cause instanceof ApiError ? cause.message : 'Could not save that change.');
+          const message = cause instanceof ApiError ? cause.message : 'Could not save that change.';
+          setError(message);
+          toast.error('Not saved', { description: message });
         },
       },
     );
@@ -136,6 +145,7 @@ function AddHolidayDialog({
   onClose: () => void;
 }): React.JSX.Element {
   const declare = useDeclareHoliday();
+  const toast = useToast();
   const [name, setName] = useState('');
   const [date, setDate] = useState(`${String(year)}-01-01`);
   const [error, setError] = useState<string | null>(null);
@@ -156,9 +166,17 @@ function AddHolidayDialog({
       { date, name: name.trim() },
       {
         onError: (cause) => {
-          setError(cause instanceof ApiError ? cause.message : 'Could not declare that holiday.');
+          const message =
+            cause instanceof ApiError ? cause.message : 'Could not declare that holiday.';
+          setError(message);
+          toast.error('Holiday not declared', { description: message });
         },
-        onSuccess: onClose,
+        onSuccess: () => {
+          onClose();
+          toast.success(`${name.trim()} declared`, {
+            description: 'Everybody has been notified, and leave ranges now skip that day.',
+          });
+        },
       },
     );
   }

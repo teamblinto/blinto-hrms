@@ -19,8 +19,16 @@ export const ROUTES = {
   profile: '/profile',
   settings: '/settings',
   teamOperations: '/team-operations',
-  teamOperationsDetails: '/team-operations/:employeeId',
   workforce: '/workforce',
+  /**
+   * One employee's record, opened from the workforce table or the approval queue.
+   *
+   * Under `/workforce` rather than `/team-operations` because it is a person, not a decision:
+   * the previous route sat under Team Operations and was passed a *leave request* id while its
+   * parameter was named `employeeId`, which is the kind of mismatch that only survives while
+   * the page is running on fixtures.
+   */
+  workforceMember: '/workforce/:userId',
 } as const;
 
 /**

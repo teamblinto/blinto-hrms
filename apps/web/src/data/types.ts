@@ -36,6 +36,13 @@ export interface Person {
 export interface CurrentUser extends Person {
   role: Role;
   employeeId: string;
+  /**
+   * Carried separately from the combined `name` because the API takes them separately, and
+   * splitting a full name back apart on the client guesses wrong the moment somebody has two
+   * given names or none.
+   */
+  firstName: string;
+  lastName: string;
   email: string;
   phone: string;
   department: string;

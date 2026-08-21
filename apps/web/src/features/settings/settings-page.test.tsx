@@ -182,7 +182,9 @@ describe('settings screen', () => {
     expect(screen.queryByRole('button', { name: /add leave type/i })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /shift & working days/i }));
-    expect(await screen.findByText(/only hr and administrators can change the shift/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/only hr and administrators can change the shift/i),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /change shift/i })).not.toBeInTheDocument();
   });
 

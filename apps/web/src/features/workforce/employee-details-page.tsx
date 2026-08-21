@@ -1,0 +1,274 @@
+import { useMemo } from 'react';
+import { useParams } from 'react-router-dom';
+
+import { ROUTES } from '@/app/navigation';
+import { Avatar } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import { Breadcrumbs } from '@/components/ui/breadcrumbs';
+import { Card } from '@/components/ui/card';
+import { EnumBadge } from '@/components/ui/enum-badge';
+import { PageHeader, SectionHeading } from '@/components/ui/page-header';
+import { ProgressBar } from '@/components/ui/progress-bar';
+import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
+import { EmptyState } from '@/components/ui/states';
+import { toLeaveBalance, toLeaveRequest, toWorkingDay } from '@/data/adapters';
+import {
+  useEmployee,
+  useEmployeeAttendance,
+  useEmployeeBalances,
+  useMyLeaveRequests,
+} from '@/data/queries';
+import { formatMediumDate } from '@/lib/format';
+import { humanizeEnum } from '@/lib/labels';
+
+/** The last 30 days, which is the window the attendance panel opens on. */
+function recentRange(): { from: string; to: string } {
+  const iso = (date: Date): string => date.toISOString().slice(0, 10);
+  const today = new Date();
+  const start = new Date(today);
+  start.setDate(start.getDate() - 29);
+
+  return { from: iso(start), to: iso(today) };
+}
+
+/**
+ * One employee's record, for HR and administrators.
+ *
+ * Replaces a page that ran entirely on fixtures: it read a hard-coded leave case, ignored the
+ * id in the URL, and its Approve and Reject buttons only set local state, so a decision made
+ * here was never sent anywhere. Everything below comes from the API for the employee named in
+ * the route.
+ *
+ * Four independent queries rather than one aggregate, and that matters for what the page does
+ * when something is refused: attendance history needs a capability the others do not, so a
+ * caller lacking it still gets the profile, the balances and the leave history instead of an
+ * empty screen.
+ */
+export function EmployeeDetailsPage(): React.JSX.Element {
+  const { userId = '' } = useParams();
+  // Computed once per mount: a range that shifted mid-render would refetch on every
+  // keystroke elsewhere on the page, and "the last 30 days" only has to be right on arrival.
+  const range = useMemo(() => recentRange(), []);
+
+  const employee = useEmployee(userId);
+  const balances = useEmployeeBalances(userId);
+  const attendance = useEmployeeAttendance(userId, range.from, range.to);
+  const leave = useMyLeaveRequests(userId, 1, 10);
+
+  if (employee.isPending) {
+    return (
+      <p role="status" className="py-16 text-center text-sm text-ink-400">
+        Loading…
+      </p>
+    );
+  }
+
+  if (!employee.data) {
+    return (
+      <>
+        <Breadcrumbs items={[{ label: 'Workforce', to: ROUTES.workforce }, { label: 'Details' }]} />
+        <EmptyState
+          title="Employee not found"
+          description="This person may have been removed, or the link may be wrong."
+        />
+      </>
+    );
+  }
+
+  const person = employee.data;
+  const days = (attendance.data ?? []).map(toWorkingDay);
+  const requests = (leave.data?.items ?? []).map(toLeaveRequest);
+  const allocations = (balances.data ?? []).map(toLeaveBalance);
+
+  return (
+    <>
+      <Breadcrumbs
+        items={[{ label: 'Workforce', to: ROUTES.workforce }, { label: person.fullName }]}
+      />
+
+      <PageHeader title={person.fullName} description={person.designation ?? 'No job title set'} />
+
+      <Card className="p-5 sm:p-6">
+        <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
+          <div className="flex items-center gap-4">
+            <Avatar name={person.fullName} src={person.avatarUrl ?? undefined} size={64} />
+            <div className="min-w-0">
+              <p className="font-display text-lg font-bold tracking-tight text-ink-900">
+                {person.fullName}
+              </p>
+              <p className="text-sm text-ink-500">{person.email}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <EnumBadge value={person.role} />
+                <Badge tone={person.status === 'ACTIVE' ? 'success' : 'neutral'}>
+                  {humanizeEnum(person.status)}
+                </Badge>
+              </div>
+            </div>
+          </div>
+
+          <dl className="grid flex-1 gap-x-8 gap-y-4 border-t border-line-200 pt-5 sm:grid-cols-2 sm:border-t-0 sm:border-l sm:border-line-300 sm:pt-0 sm:pl-6">
+            <Fact label="Employee ID" value={person.employeeCode ?? '—'} />
+            <Fact label="Department" value={person.department ?? '—'} />
+            <Fact label="Phone" value={person.phone ?? '—'} />
+            <Fact
+              label="Joined"
+              value={person.joinedOn ? formatMediumDate(person.joinedOn) : '—'}
+            />
+            <Fact
+              label="Sign-in methods"
+              value={
+                [person.hasGoogle ? 'Google' : null, person.hasPassword ? 'Password' : null]
+                  .filter(Boolean)
+                  .join(', ') || '—'
+              }
+            />
+            <Fact
+              label="Last signed in"
+              value={person.lastLoginAt ? formatMediumDate(person.lastLoginAt) : 'Never'}
+            />
+          </dl>
+        </div>
+      </Card>
+
+      <div className="grid gap-5 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,340px)] xl:gap-8">
+        <Card className="overflow-hidden">
+          <SectionHeading
+            className="px-5 pt-5 sm:px-6 sm:pt-6"
+            title="Attendance"
+            description={`Last 30 days, ${formatMediumDate(range.from)} to ${formatMediumDate(range.to)}.`}
+          />
+
+          {attendance.isError ? (
+            // The one query on this page that can be refused on its own. Said plainly rather
+            // than shown as an empty table, which would read as "this person never came in".
+            <p className="px-5 py-8 text-center text-sm text-ink-400 sm:px-6">
+              You do not have access to this person&rsquo;s attendance history.
+            </p>
+          ) : attendance.isPending ? (
+            <p role="status" className="px-6 py-8 text-center text-sm text-ink-400">
+              Loading…
+            </p>
+          ) : days.length === 0 ? (
+            <EmptyState
+              title="No attendance recorded"
+              description="Nothing has been logged for this person in the last 30 days."
+            />
+          ) : (
+            <DataTable
+              label={`Attendance for ${person.fullName}`}
+              minWidth={640}
+              className="mt-4"
+              head={
+                <TableHeadRow>
+                  <Th className="pl-5 sm:pl-6">Date</Th>
+                  <Th>Clock in</Th>
+                  <Th>Clock out</Th>
+                  <Th className="pr-5 sm:pr-6">Status</Th>
+                </TableHeadRow>
+              }
+            >
+              {days.map((day) => (
+                <TableRow key={day.date}>
+                  <Td label="Date" className="pl-5 sm:pl-6">
+                    <span className="block text-sm font-semibold text-ink-800">{day.weekday}</span>
+                    <span className="block text-xs text-ink-400">{day.date}</span>
+                  </Td>
+                  <Td label="Clock in" className="tabular-nums text-ink-700">
+                    {day.clockIn}
+                  </Td>
+                  <Td label="Clock out" className="tabular-nums text-ink-700">
+                    {day.clockOut}
+                  </Td>
+                  <Td label="Status" className="pr-5 sm:pr-6">
+                    <EnumBadge value={day.status} />
+                  </Td>
+                </TableRow>
+              ))}
+            </DataTable>
+          )}
+        </Card>
+
+        <div className="flex flex-col gap-5 sm:gap-6 xl:gap-8">
+          <Card className="p-5 sm:p-6">
+            <SectionHeading
+              title="Leave Balances"
+              description="Allocations for the current leave year."
+            />
+
+            {balances.isPending ? (
+              <p role="status" className="py-6 text-center text-sm text-ink-400">
+                Loading…
+              </p>
+            ) : allocations.length === 0 ? (
+              <p className="py-6 text-center text-sm text-ink-400">
+                No allocations yet. HR sets leave types up in Settings.
+              </p>
+            ) : (
+              <ul className="mt-4 flex flex-col gap-4">
+                {allocations.map((balance) => (
+                  <li key={balance.kind} className="flex flex-col gap-1.5">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-sm text-ink-700">{balance.label}</span>
+                      <span className="text-sm whitespace-nowrap tabular-nums">
+                        <span className="font-semibold text-ink-800">{balance.remaining}</span>
+                        <span className="text-ink-400">{` / ${balance.total} days`}</span>
+                      </span>
+                    </div>
+                    <ProgressBar
+                      value={balance.remaining}
+                      max={balance.total}
+                      accent={balance.accent}
+                      label={`${balance.label}: ${balance.remaining} of ${balance.total} days remaining`}
+                    />
+                    {balance.pending ? (
+                      <span className="text-xs font-semibold text-warning-600">
+                        {`${String(balance.pending)} day(s) awaiting a decision`}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card className="p-5 sm:p-6">
+            <SectionHeading title="Leave History" description="Ten most recent requests." />
+
+            {leave.isPending ? (
+              <p role="status" className="py-6 text-center text-sm text-ink-400">
+                Loading…
+              </p>
+            ) : requests.length === 0 ? (
+              <p className="py-6 text-center text-sm text-ink-400">
+                This person has not applied for leave.
+              </p>
+            ) : (
+              <ul className="mt-4 flex flex-col divide-y divide-line-200">
+                {requests.map((request) => (
+                  <li key={request.id} className="flex flex-wrap items-center gap-3 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-ink-800">{request.label}</p>
+                      <p className="text-xs text-ink-400">
+                        {`${formatMediumDate(request.startDate)} – ${formatMediumDate(request.endDate)} · ${String(request.durationDays)} day(s)`}
+                      </p>
+                    </div>
+                    <EnumBadge value={request.status} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: string }): React.JSX.Element {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-xs font-semibold tracking-wide text-ink-400 uppercase">{label}</dt>
+      <dd className="text-sm font-medium break-words text-ink-800">{value}</dd>
+    </div>
+  );
+}

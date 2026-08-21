@@ -67,6 +67,8 @@ export function toCurrentUser(user: AuthenticatedUser): CurrentUser {
   return {
     id: user.id,
     name: user.fullName,
+    firstName: user.firstName,
+    lastName: user.lastName,
     title: user.designation ?? '',
     ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
     role: toRole(user.role),

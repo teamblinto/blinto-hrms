@@ -80,6 +80,16 @@ export const attendanceApi = {
    */
   lateReport: (month: string): Promise<LateReport> =>
     apiRequest('/attendance/late-report', { query: { month } }),
+
+  /**
+   * One employee's attendance over a range. HR and administrators only.
+   *
+   * Deliberately separate from `/attendance/me/history`: reading a colleague's daily arrival
+   * times needs `attendance:read:any`, which an employee does not hold. The workforce board
+   * shows who is in right now and is open to everyone; this is a different question.
+   */
+  historyFor: (userId: string, from: string, to: string): Promise<AttendanceDay[]> =>
+    apiRequest(`/attendance/users/${userId}`, { query: { from, to } }),
 };
 
 export interface CreateLeaveRequestBody {

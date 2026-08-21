@@ -52,6 +52,38 @@ describe('App', () => {
     expect(screen.queryByLabelText(/current password/i)).not.toBeInTheDocument();
   });
 
+  it('shows the sign-in form without the brand panel, which is desktop-only', async () => {
+    mockApi({ user: null });
+    renderApp('/login');
+
+    expect(await screen.findByRole('heading', { name: /^sign in$/i })).toBeInTheDocument();
+
+    /*
+     * The brand panel is present in the markup but carries `hidden lg:flex`, so a phone gets
+     * the form alone. Asserted through the class rather than by measuring, because jsdom does
+     * not evaluate media queries -- what can be checked is that the element opts out below
+     * `lg` and back in at it, which is the whole of the rule.
+     */
+    const heading = screen.getByRole('heading', { name: /everything hr, in one place/i });
+    const panel = heading.closest('section');
+    expect(panel).not.toBeNull();
+    expect(panel?.className).toContain('hidden');
+    expect(panel?.className).toContain('lg:flex');
+  });
+
+  it('keeps the Blinto logo on the sign-in screen for a phone', async () => {
+    // Hiding the panel would otherwise leave mobile completely unbranded, so the form carries
+    // its own logo -- and only below `lg`, since two logos on one screen is one too many.
+    mockApi({ user: null });
+    renderApp('/login');
+
+    await screen.findByRole('heading', { name: /^sign in$/i });
+
+    const logos = screen.getAllByAltText('Blinto');
+    expect(logos.length).toBeGreaterThanOrEqual(2);
+    expect(logos.some((logo) => logo.className.includes('lg:hidden'))).toBe(true);
+  });
+
   it('sends anonymous visitors to the login screen', async () => {
     mockApi({ user: null });
     renderApp('/dashboard');

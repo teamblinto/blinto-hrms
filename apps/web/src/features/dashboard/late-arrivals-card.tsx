@@ -117,9 +117,7 @@ export function LateArrivalsCard({
                         their own hours are.
                       */}
                       {clockTime(late.clockInAt)}
-                      {late.minutesLate === null
-                        ? ''
-                        : ` · ${String(late.minutesLate)}m late`}
+                      {late.minutesLate === null ? '' : ` · ${String(late.minutesLate)}m late`}
                     </p>
                   </div>
                   <span

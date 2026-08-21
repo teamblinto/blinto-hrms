@@ -88,6 +88,12 @@ export function SessionProvider({ children }: PropsWithChildren): React.JSX.Elem
     [queryClient],
   );
 
+  const reload = useCallback(async () => {
+    // Refetched rather than patched from a response body: the caller may have changed one
+    // field, but `/auth/me` is the single definition of what the session looks like.
+    await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+  }, [queryClient]);
+
   // The client signals here when a refresh has failed, so a session that expires while
   // the tab is idle returns the user to the login screen instead of leaving dead views.
   useEffect(() => {
@@ -108,8 +114,9 @@ export function SessionProvider({ children }: PropsWithChildren): React.JSX.Elem
       signInWithGoogle,
       signOut,
       changePassword,
+      reload,
     }),
-    [changePassword, data, isLoading, signIn, signInWithGoogle, signOut],
+    [changePassword, data, isLoading, reload, signIn, signInWithGoogle, signOut],
   );
 
   return <SessionContext value={value}>{children}</SessionContext>;

@@ -16,6 +16,15 @@ export interface SessionValue {
   signInWithGoogle: (idToken: string) => Promise<CurrentUser | null>;
   signOut: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  /**
+   * Re-reads the signed-in user from the server.
+   *
+   * For a change made through an endpoint other than the session ones -- editing your own
+   * name on the profile page, for instance. The name and avatar are rendered by the header,
+   * the sidebar and every workforce list from this one cached copy, so refetching it is what
+   * stops those disagreeing with the form that just saved.
+   */
+  reload: () => Promise<void>;
 }
 
 export const SessionContext = createContext<SessionValue | null>(null);
