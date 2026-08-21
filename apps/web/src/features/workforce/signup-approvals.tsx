@@ -1,0 +1,296 @@
+import type { PendingSignup } from '@repo/types';
+import { type FormEvent, useState } from 'react';
+
+import { Avatar } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Field } from '@/components/ui/field';
+import { Input, Select } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
+import {
+  useApproveSignup,
+  useDepartments,
+  useDesignations,
+  usePendingSignups,
+  useRejectSignup,
+} from '@/data/queries';
+import { useCurrentUser } from '@/features/auth/session-context';
+import { ApiError } from '@/lib/api-client';
+
+/**
+ * Access levels that can be granted at approval.
+ *
+ * HR is offered only `EMPLOYEE`: admitting somebody and deciding what they may do are
+ * separate powers, and the API refuses the elevated case regardless of what is sent, so
+ * narrowing the select only avoids offering a choice that would be rejected.
+ */
+const ACCESS_LEVELS = [
+  { label: 'Employee — own records only', value: 'EMPLOYEE' },
+  { label: 'HR — approve leave, correct attendance', value: 'HR' },
+  { label: 'Admin — full access, manage accounts', value: 'ADMIN' },
+];
+
+/** "2h ago" is enough; the exact minute somebody signed up is never useful. */
+function waitingFor(iso: string): string {
+  const hours = Math.floor((Date.now() - new Date(iso).getTime()) / 3_600_000);
+
+  if (hours < 1) return 'just now';
+  if (hours < 24) return `${String(hours)}h ago`;
+
+  return `${String(Math.floor(hours / 24))}d ago`;
+}
+
+/**
+ * The signup queue and the dialogs that decide on one.
+ *
+ * Rendered only when there is something in it: an empty panel above the directory would
+ * imply a step is outstanding when none is.
+ */
+export function SignupApprovals(): React.JSX.Element | null {
+  const signups = usePendingSignups();
+  const [approving, setApproving] = useState<PendingSignup | null>(null);
+  const [rejecting, setRejecting] = useState<PendingSignup | null>(null);
+
+  const items = signups.data ?? [];
+
+  if (items.length === 0) {
+    return null;
+  }
+
+  return (
+    <>
+      <Card className="overflow-hidden">
+        {/*
+          Tinted, unlike an ordinary card header: this panel only exists when somebody is
+          waiting, so it should look like something to act on rather than a section label.
+        */}
+        <h2 className="flex items-center gap-2 border-b border-brand-100 bg-brand-50/60 px-6 py-4 font-display text-lg font-bold tracking-tight text-brand-800">
+          <span aria-hidden="true" className="size-2 rounded-full bg-brand-500" />
+          {`Waiting for approval (${String(items.length)})`}
+        </h2>
+        <ul className="divide-y divide-line-300">
+          {items.map((signup) => (
+            <li
+              key={signup.id}
+              className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 transition-colors duration-150 hover:bg-surface-muted"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <Avatar name={signup.fullName} src={signup.avatarUrl ?? undefined} />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-ink-800">{signup.fullName}</p>
+                  <p className="text-xs text-ink-400">
+                    {`${signup.email} · signed up ${waitingFor(signup.createdAt)}`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setRejecting(signup);
+                  }}
+                >
+                  Reject
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setApproving(signup);
+                  }}
+                >
+                  Approve
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      {/* Mounted only while open, and keyed, so each dialog starts from a clean form. */}
+      {approving ? (
+        <ApproveDialog
+          key={approving.id}
+          signup={approving}
+          onClose={() => {
+            setApproving(null);
+          }}
+        />
+      ) : null}
+
+      {rejecting ? (
+        <RejectDialog
+          key={rejecting.id}
+          signup={rejecting}
+          onClose={() => {
+            setRejecting(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+interface DialogProps {
+  signup: PendingSignup;
+  onClose: () => void;
+}
+
+function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
+  const isAdmin = useCurrentUser().role === 'admin';
+  const departments = useDepartments();
+  const designations = useDesignations();
+  const approve = useApproveSignup();
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const read = (name: string): string => {
+      const value = form.get(name);
+
+      return typeof value === 'string' ? value.trim() : '';
+    };
+
+    setError(null);
+
+    try {
+      await approve.mutateAsync({
+        id: signup.id,
+        // An empty select means "not decided yet" rather than "cleared". The account works
+        // without any of these; they can be filled in from the directory afterwards.
+        role: (read('role') || 'EMPLOYEE') as 'ADMIN' | 'HR' | 'EMPLOYEE',
+        departmentId: read('departmentId') || null,
+        designationId: read('designationId') || null,
+        joinedOn: read('joinedOn') || null,
+      });
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not approve this signup.');
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Approve ${signup.fullName}`}
+      description={`${signup.email} — they can sign in as soon as this is saved.`}
+      size="md"
+    >
+      <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-6 p-4 sm:p-6">
+        {error ? (
+          <p role="alert" className="rounded-lg bg-danger-50 px-4 py-3 text-base text-danger-700">
+            {error}
+          </p>
+        ) : null}
+
+        <Field
+          label="Access Level"
+          hint={
+            isAdmin
+              ? 'What the account may do. Not the job title.'
+              : 'Only an administrator can approve someone as HR or Admin.'
+          }
+        >
+          {(props) => (
+            <Select
+              {...props}
+              name="role"
+              options={isAdmin ? ACCESS_LEVELS : ACCESS_LEVELS.slice(0, 1)}
+              defaultValue="EMPLOYEE"
+            />
+          )}
+        </Field>
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <Field label="Department">
+            {(props) => (
+              <Select
+                {...props}
+                name="departmentId"
+                options={(departments.data ?? []).map((option) => ({
+                  label: option.name,
+                  value: option.id,
+                }))}
+                placeholder="Select department"
+              />
+            )}
+          </Field>
+          <Field label="Job Title">
+            {(props) => (
+              <Select
+                {...props}
+                name="designationId"
+                options={(designations.data ?? []).map((option) => ({
+                  label: option.name,
+                  value: option.id,
+                }))}
+                placeholder="Select job title"
+              />
+            )}
+          </Field>
+        </div>
+
+        <Field label="Joining Date" hint="Leave blank to set it later.">
+          {(props) => <Input {...props} name="joinedOn" type="date" />}
+        </Field>
+
+        <div className="flex flex-wrap justify-end gap-4">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={approve.isPending}>
+            {approve.isPending ? 'Approving…' : 'Approve & create account'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function RejectDialog({ signup, onClose }: DialogProps): React.JSX.Element {
+  const reject = useRejectSignup();
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleReject(): Promise<void> {
+    setError(null);
+
+    try {
+      await reject.mutateAsync(signup.id);
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not reject this signup.');
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={`Reject ${signup.fullName}?`} description={signup.email}>
+      <div className="flex flex-col gap-6 p-4 sm:p-6">
+        {error ? (
+          <p role="alert" className="rounded-lg bg-danger-50 px-4 py-3 text-base text-danger-700">
+            {error}
+          </p>
+        ) : null}
+
+        <p className="text-base text-ink-500">
+          The signup is deleted outright. Signing in with Google again would simply put them
+          back in this queue, so this is not a way to block somebody permanently.
+        </p>
+
+        <div className="flex flex-wrap justify-end gap-4">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            disabled={reject.isPending}
+            onClick={() => void handleReject()}
+          >
+            {reject.isPending ? 'Rejecting…' : 'Reject and delete'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

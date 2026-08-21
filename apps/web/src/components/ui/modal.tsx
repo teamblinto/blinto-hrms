@@ -95,7 +95,9 @@ export function Modal({
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink-900/40 p-4">
+    // `items-end` on a phone so the panel rises from the bottom edge, which is where a
+    // thumb is: a dialog centred on a tall screen puts its buttons out of reach.
+    <div className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-ink-900/50 p-0 backdrop-blur-sm sm:items-center sm:p-4">
       <button
         type="button"
         aria-label="Close dialog"
@@ -110,19 +112,27 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          'relative z-10 my-auto w-full overflow-hidden rounded-xl bg-white shadow-2xl',
+          // Scales up from 97% as it fades, which reads as the dialog coming forward from
+          // the page rather than being pasted over it. The backdrop blurs at the same time,
+          // so the page behind visibly recedes.
+          // Square-bottomed and full-width on a phone, since it meets the screen edge there;
+          // a floating rounded card from `sm` up.
+          'animate-scale-in relative z-10 mt-auto w-full overflow-hidden rounded-t-2xl bg-white shadow-float sm:my-auto sm:rounded-2xl',
           SIZES[size],
           className,
         )}
       >
-        <header className="flex items-start gap-3 border-b border-line-200 bg-surface-subtle px-6 py-5">
+        <header className="flex items-start gap-3 border-b border-line-200 bg-surface-muted px-4 py-4 sm:px-6 sm:py-5">
           {icon}
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-[22px] leading-[1.4] font-bold text-ink-800">
+            <h2
+              id={titleId}
+              className="font-display text-[22px] leading-[1.4] font-bold tracking-tight text-ink-900"
+            >
               {title}
             </h2>
             {description ? (
-              <p id={descriptionId} className="mt-1 text-sm text-ink-400">
+              <p id={descriptionId} className="mt-1 text-sm leading-relaxed text-ink-400">
                 {description}
               </p>
             ) : null}
@@ -132,10 +142,13 @@ export function Modal({
           </IconButton>
         </header>
 
-        <div className="max-h-[70vh] overflow-y-auto px-6 py-6">{children}</div>
+        {/* Taller on a phone: 70vh of a 667px screen is 467px, which cannot hold a form. */}
+        <div className="max-h-[78vh] overflow-y-auto px-4 py-5 sm:max-h-[70vh] sm:px-6 sm:py-6">
+          {children}
+        </div>
 
         {footer ? (
-          <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-line-200 bg-surface-subtle px-6 py-4">
+          <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-line-200 bg-surface-muted px-4 py-3.5 sm:px-6 sm:py-4">
             {footer}
           </footer>
         ) : null}

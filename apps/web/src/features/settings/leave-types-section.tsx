@@ -1,0 +1,307 @@
+import { useState } from 'react';
+
+import type { LeaveType } from '@repo/types';
+
+import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
+import { Input, Toggle } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
+import { useCreateLeaveType, useLeaveTypes, useUpdateLeaveType } from '@/data/queries';
+import { ApiError } from '@/lib/api-client';
+import { cn } from '@/lib/cn';
+
+import { SaveError, SettingsPanel } from './settings-shared';
+
+/**
+ * `Study Leave` → `STUDY_LEAVE`.
+ *
+ * The code is the stable machine identifier and can never change afterwards, so it is
+ * derived from the name rather than asked for: one fewer field to explain, and nobody has to
+ * be told what an upper-snake-case identifier is. The word "Leave" is dropped because every
+ * one of these is leave — `ANNUAL` reads better than `ANNUAL_LEAVE` in an audit log.
+ */
+function codeFrom(name: string): string {
+  return name
+    .toUpperCase()
+    .replace(/\bLEAVE\b/g, '')
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+}
+
+export interface LeaveTypesSectionProps {
+  /** False for an employee, who may read the allocations but not set them. */
+  canEdit: boolean;
+}
+
+/**
+ * Leave types and the days each one grants.
+ *
+ * The allocation applies to everybody: a balance is opened per employee per leave year from
+ * this number, which is why the panel says so rather than leaving the reader to wonder
+ * whether it is a per-person default.
+ */
+export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JSX.Element {
+  // Retired types included: reinstating one is impossible if it cannot be seen, and a
+  // retired type is still the label on every request ever filed under it.
+  const leaveTypes = useLeaveTypes(true);
+  const update = useUpdateLeaveType();
+  const [editing, setEditing] = useState<LeaveType | 'new' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const items = leaveTypes.data ?? [];
+
+  function retire(type: LeaveType, isActive: boolean): void {
+    setError(null);
+    update.mutate(
+      { id: type.id, isActive },
+      {
+        onError: (cause) => {
+          setError(cause instanceof ApiError ? cause.message : 'Could not save that change.');
+        },
+      },
+    );
+  }
+
+  return (
+    <SettingsPanel
+      title="Leave Types"
+      description="Each type grants the same number of days to every employee, once per leave year. Days already taken are charged against it."
+      readOnlyNote={
+        canEdit ? undefined : 'Only HR and administrators can add a leave type or change an allocation.'
+      }
+      action={
+        canEdit ? (
+          <Button className="rounded-lg" onClick={() => setEditing('new')}>
+            Add leave type
+          </Button>
+        ) : undefined
+      }
+    >
+      <SaveError message={error} />
+
+      {leaveTypes.isPending ? (
+        <p role="status" className="py-8 text-center text-sm text-ink-400">
+          Loading…
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {items.map((type) => (
+            <li
+              key={type.id}
+              className={cn(
+                'flex flex-wrap items-center gap-4 rounded-xl border border-line-300 bg-white px-4 py-3.5',
+                'transition-all duration-200 ease-out hover:border-brand-200 hover:shadow-card',
+                // Retired types stay legible but recede, so the active list reads first.
+                !type.isActive && 'opacity-60',
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className="size-3 shrink-0 rounded-full ring-2 ring-white"
+                style={{ backgroundColor: type.color }}
+              />
+
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-ink-800">
+                  {type.name}
+                  {type.isPaid ? null : (
+                    <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ink-500 ring-1 ring-line-300">
+                      Unpaid
+                    </span>
+                  )}
+                  {type.isActive ? null : (
+                    <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ink-500 ring-1 ring-line-300">
+                      Retired
+                    </span>
+                  )}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-ink-400">{type.code}</p>
+              </div>
+
+              <span className="shrink-0 rounded-full bg-brand-50 px-3 py-1 text-sm font-bold text-brand-700 tabular-nums">
+                {`${String(type.defaultDays)} day${type.defaultDays === 1 ? '' : 's'}`}
+              </span>
+
+              {canEdit ? (
+                <span className="flex shrink-0 items-center gap-3">
+                  <Button variant="secondary" size="sm" onClick={() => setEditing(type)}>
+                    Edit
+                  </Button>
+                  {/*
+                    A switch rather than a delete button, and that is the whole point:
+                    removing a type would strand every request filed under it, so retiring
+                    is the only thing on offer and it is reversible.
+                  */}
+                  <Toggle
+                    checked={type.isActive}
+                    onChange={(next) => retire(type, next)}
+                    label={`${type.isActive ? 'Retire' : 'Reinstate'} ${type.name}`}
+                  />
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!leaveTypes.isPending && items.length === 0 ? (
+        <p className="py-8 text-center text-sm text-ink-400">
+          No leave types yet. Add one to let employees apply.
+        </p>
+      ) : null}
+
+      {editing ? (
+        <LeaveTypeDialog
+          existing={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
+    </SettingsPanel>
+  );
+}
+
+/**
+ * Add or edit one leave type.
+ *
+ * The code is shown on an edit but never editable: balances, requests, and audit entries all
+ * reference it, so renaming it would break the link between a filed request and its type.
+ * The display name is free to change, which is what people actually want when they say they
+ * want to rename a leave type.
+ */
+function LeaveTypeDialog({
+  existing,
+  onClose,
+}: {
+  existing: LeaveType | null;
+  onClose: () => void;
+}): React.JSX.Element {
+  const create = useCreateLeaveType();
+  const update = useUpdateLeaveType();
+  const [name, setName] = useState(existing?.name ?? '');
+  const [days, setDays] = useState(String(existing?.defaultDays ?? 0));
+  const [color, setColor] = useState(existing?.color ?? '#0048b5');
+  const [isPaid, setIsPaid] = useState(existing?.isPaid ?? true);
+  const [error, setError] = useState<string | null>(null);
+
+  const saving = create.isPending || update.isPending;
+  const defaultDays = Number(days);
+  const valid = name.trim().length > 0 && Number.isFinite(defaultDays) && defaultDays >= 0;
+
+  function submit(event: React.FormEvent): void {
+    event.preventDefault();
+    setError(null);
+
+    if (!valid) {
+      setError('A name and a whole or half number of days are required.');
+
+      return;
+    }
+
+    const onError = (cause: unknown): void => {
+      setError(cause instanceof ApiError ? cause.message : 'Could not save that leave type.');
+    };
+
+    if (existing) {
+      update.mutate(
+        { id: existing.id, name: name.trim(), defaultDays, color, isPaid },
+        { onError, onSuccess: onClose },
+      );
+    } else {
+      create.mutate(
+        { code: codeFrom(name), name: name.trim(), defaultDays, color, isPaid },
+        { onError, onSuccess: onClose },
+      );
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      title={existing ? `Edit ${existing.name}` : 'Add leave type'}
+      description={
+        existing
+          ? 'Changing the allocation applies to balances from the next leave year; days already granted stay as they are.'
+          : 'Every employee is granted this allocation each leave year.'
+      }
+      footer={
+        <span className="flex flex-wrap justify-end gap-3">
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" form="leave-type-form" disabled={saving || !valid}>
+            {saving ? 'Saving…' : 'Save'}
+          </Button>
+        </span>
+      }
+    >
+      <form id="leave-type-form" onSubmit={submit} className="flex flex-col gap-5">
+        <Field
+          label="Name"
+          required
+          hint={
+            existing
+              ? `Identifier: ${existing.code} — fixed, because filed requests reference it.`
+              : name.trim()
+                ? `Identifier: ${codeFrom(name) || '—'} — set once and never changes.`
+                : 'Shown to employees on the application form.'
+          }
+        >
+          {(props) => (
+            <Input
+              {...props}
+              value={name}
+              maxLength={100}
+              placeholder="Annual Leave"
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
+        </Field>
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="Days per year" required hint="Half days are allowed, e.g. 12.5.">
+            {(props) => (
+              <Input
+                {...props}
+                type="number"
+                min={0}
+                max={365}
+                step={0.5}
+                value={days}
+                onChange={(event) => setDays(event.target.value)}
+              />
+            )}
+          </Field>
+
+          <Field label="Colour" hint="Used by the balance bars and calendar chips.">
+            {(props) => (
+              <Input
+                {...props}
+                type="color"
+                value={color}
+                // A colour input ignores padding and renders a tiny swatch; the height
+                // matches the other controls so the row does not look broken.
+                className="h-[50px] cursor-pointer px-2 py-1"
+                onChange={(event) => setColor(event.target.value)}
+              />
+            )}
+          </Field>
+        </div>
+
+        <label className="flex items-center justify-between gap-4 rounded-xl border border-line-300 px-4 py-3">
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-ink-700">Paid leave</span>
+            <span className="block text-xs text-ink-400">
+              Recorded on the type. Payroll is not wired up yet, so nothing is deducted today.
+            </span>
+          </span>
+          <Toggle checked={isPaid} onChange={setIsPaid} label="Paid leave" />
+        </label>
+
+        <SaveError message={error} />
+      </form>
+    </Modal>
+  );
+}

@@ -1,0 +1,209 @@
+/**
+ * Persisted enumerations, defined as const objects rather than TypeScript `enum`s.
+ *
+ * A string `enum` is nominal, so `Role.ADMIN` would not be assignable to the `'ADMIN'`
+ * literal published in `@repo/types`. The const-object form keeps the runtime values
+ * usable as decorator arguments while staying structurally compatible with the wire
+ * contract, which is what lets `role-permissions.ts` assert the two never drift apart.
+ *
+ * Only *stable application states* live here. Anything HR or an administrator can add,
+ * rename, or retire -- leave types, departments, designations, holidays, attendance
+ * thresholds -- is a table, so that changing it never requires a migration.
+ */
+
+export const Role = {
+  ADMIN: 'ADMIN',
+  HR: 'HR',
+  EMPLOYEE: 'EMPLOYEE',
+} as const;
+
+export type Role = (typeof Role)[keyof typeof Role];
+
+export const ROLE_VALUES = Object.values(Role);
+
+/**
+ * `PENDING` is the state a Google signup lands in: the person exists and has proved their
+ * address, but nobody has decided whether they work here. It is deliberately part of the
+ * same field as `SUSPENDED` rather than a separate flag, because all three answer one
+ * question -- may this account be used -- and splitting them would let a row be pending and
+ * suspended at once.
+ */
+export const UserStatus = {
+  PENDING: 'PENDING',
+  ACTIVE: 'ACTIVE',
+  SUSPENDED: 'SUSPENDED',
+} as const;
+
+export type UserStatus = (typeof UserStatus)[keyof typeof UserStatus];
+
+export const USER_STATUS_VALUES = Object.values(UserStatus);
+
+/**
+ * How a day's attendance is classified, decided once from the *first* clock-in and
+ * frozen against the policy version in force on that date.
+ *
+ * Deliberately distinct from presence: presence answers "is this person clocked in right
+ * now" and is derived from an open session, never stored.
+ */
+export const AttendanceStatus = {
+  ON_TIME: 'ON_TIME',
+  BUFFER: 'BUFFER',
+  LATE: 'LATE',
+  ABSENT: 'ABSENT',
+  ON_LEAVE: 'ON_LEAVE',
+  HOLIDAY: 'HOLIDAY',
+} as const;
+
+export type AttendanceStatus = (typeof AttendanceStatus)[keyof typeof AttendanceStatus];
+
+export const ATTENDANCE_STATUS_VALUES = Object.values(AttendanceStatus);
+
+/** Where a clock-in or clock-out came from, so corrections are distinguishable. */
+export const AttendanceSource = {
+  WEB: 'WEB',
+  ADMIN: 'ADMIN',
+  SYSTEM: 'SYSTEM',
+} as const;
+
+export type AttendanceSource = (typeof AttendanceSource)[keyof typeof AttendanceSource];
+
+export const ATTENDANCE_SOURCE_VALUES = Object.values(AttendanceSource);
+
+export const LeaveRequestStatus = {
+  DRAFT: 'DRAFT',
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+  CANCELLED: 'CANCELLED',
+} as const;
+
+export type LeaveRequestStatus = (typeof LeaveRequestStatus)[keyof typeof LeaveRequestStatus];
+
+export const LEAVE_REQUEST_STATUS_VALUES = Object.values(LeaveRequestStatus);
+
+/**
+ * Flags how quickly a request needs attention. Both values follow the same approval
+ * path; urgency only affects how the request is surfaced to HR.
+ */
+export const LeaveUrgency = {
+  REGULAR: 'REGULAR',
+  EMERGENCY: 'EMERGENCY',
+} as const;
+
+export type LeaveUrgency = (typeof LeaveUrgency)[keyof typeof LeaveUrgency];
+
+export const LEAVE_URGENCY_VALUES = Object.values(LeaveUrgency);
+
+/**
+ * Ledger entry kinds. A balance is the sum of its transactions, which is what makes an
+ * incorrect balance traceable to the operation that caused it.
+ *
+ * `RESERVED` is written when a request is submitted and reversed when it is approved
+ * (becoming `USED`), rejected, or cancelled.
+ */
+export const LeaveTransactionType = {
+  ALLOCATION: 'ALLOCATION',
+  ADJUSTMENT: 'ADJUSTMENT',
+  RESERVED: 'RESERVED',
+  USED: 'USED',
+  REVERSAL: 'REVERSAL',
+} as const;
+
+export type LeaveTransactionType =
+  (typeof LeaveTransactionType)[keyof typeof LeaveTransactionType];
+
+export const LEAVE_TRANSACTION_TYPE_VALUES = Object.values(LeaveTransactionType);
+
+/** Why a calendar day inside a leave range was not counted against the balance. */
+export const NonWorkingReason = {
+  WEEKEND: 'WEEKEND',
+  HOLIDAY: 'HOLIDAY',
+} as const;
+
+export type NonWorkingReason = (typeof NonWorkingReason)[keyof typeof NonWorkingReason];
+
+export const NON_WORKING_REASON_VALUES = Object.values(NonWorkingReason);
+
+/**
+ * Who a company event or an announcement is addressed to.
+ *
+ * Deliberately an enum plus a nullable `department_id` rather than an absent department
+ * meaning "everyone": a row that targets one department and a row that targets the whole
+ * organisation are different intents, and inferring the difference from a null would make
+ * an accidentally-cleared department silently broadcast to all staff.
+ */
+export const AudienceScope = {
+  ALL: 'ALL',
+  DEPARTMENT: 'DEPARTMENT',
+} as const;
+
+export type AudienceScope = (typeof AudienceScope)[keyof typeof AudienceScope];
+
+export const AUDIENCE_SCOPE_VALUES = Object.values(AudienceScope);
+
+/**
+ * Announcement categories, from the "Category" select in the broadcast dialog.
+ *
+ * These are an enum rather than a table because they change the way a message is
+ * presented -- an urgent notice is styled and ordered differently -- so adding one is a
+ * front-end change anyway, not something HR can do unaided.
+ */
+export const AnnouncementCategory = {
+  GENERAL: 'GENERAL',
+  POLICY: 'POLICY',
+  EVENT: 'EVENT',
+  URGENT: 'URGENT',
+} as const;
+
+export type AnnouncementCategory =
+  (typeof AnnouncementCategory)[keyof typeof AnnouncementCategory];
+
+export const ANNOUNCEMENT_CATEGORY_VALUES = Object.values(AnnouncementCategory);
+
+/**
+ * Which part of the application a notification belongs to.
+ *
+ * Drives both the sidebar counts and the bell's filter, so one column serves both and
+ * they cannot disagree about how many unread items a section has.
+ */
+export const NotificationCategory = {
+  LEAVE: 'LEAVE',
+  ANNOUNCEMENT: 'ANNOUNCEMENT',
+  CALENDAR: 'CALENDAR',
+  ATTENDANCE: 'ATTENDANCE',
+  WORKFORCE: 'WORKFORCE',
+} as const;
+
+export type NotificationCategory =
+  (typeof NotificationCategory)[keyof typeof NotificationCategory];
+
+export const NOTIFICATION_CATEGORY_VALUES = Object.values(NotificationCategory);
+
+/**
+ * The specific thing that happened.
+ *
+ * Kept separate from the category because the category is what a screen groups by, while
+ * the type is what decides the wording and the icon. Stored rather than derived so an
+ * old notification keeps reading the way it did when it was written.
+ */
+export const NotificationType = {
+  LEAVE_REQUESTED: 'LEAVE_REQUESTED',
+  LEAVE_APPROVED: 'LEAVE_APPROVED',
+  LEAVE_REJECTED: 'LEAVE_REJECTED',
+  LEAVE_CANCELLED: 'LEAVE_CANCELLED',
+  ANNOUNCEMENT_PUBLISHED: 'ANNOUNCEMENT_PUBLISHED',
+  ANNOUNCEMENT_SCHEDULED: 'ANNOUNCEMENT_SCHEDULED',
+  EVENT_CREATED: 'EVENT_CREATED',
+  EVENT_CANCELLED: 'EVENT_CANCELLED',
+  HOLIDAY_DECLARED: 'HOLIDAY_DECLARED',
+  CLOCKED_IN: 'CLOCKED_IN',
+  CLOCKED_OUT: 'CLOCKED_OUT',
+  ARRIVED_LATE: 'ARRIVED_LATE',
+  EMPLOYEE_JOINED: 'EMPLOYEE_JOINED',
+  /** Somebody signed up with Google and is waiting on a decision. Managers only. */
+  SIGNUP_REQUESTED: 'SIGNUP_REQUESTED',
+} as const;
+
+export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
+
+export const NOTIFICATION_TYPE_VALUES = Object.values(NotificationType);

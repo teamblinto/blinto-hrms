@@ -13,13 +13,19 @@ import { Field } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icon';
 import { Input, Select, Textarea, Toggle } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { ANNOUNCEMENT_CATEGORY_OPTIONS, DEPARTMENT_OPTIONS } from '@/data/fixtures';
+import { ANNOUNCEMENT_CATEGORY_OPTIONS } from '@/data/fixtures';
+import { useCreateAnnouncement, useDepartments, useUpdateAnnouncement } from '@/data/queries';
 import type { Announcement } from '@/data/types';
+import { ApiError } from '@/lib/api-client';
 
 export interface BroadcastDialogProps {
   open: boolean;
   onClose: () => void;
-  onBroadcast: (announcement: Announcement) => void;
+  /**
+   * Supplied when editing rather than composing. The caller mounts this dialog fresh each
+   * time, so the fields below can initialise straight from it.
+   */
+  announcement?: Announcement | null;
 }
 
 /**
@@ -35,44 +41,86 @@ const TOOLBAR = [
   { icon: imageIcon, label: 'Insert image' },
 ];
 
+/** `YYYY-MM-DDTHH:MM` in local time, which is what a `datetime-local` input expects. */
+function toLocalInput(iso: string): string {
+  const value = new Date(iso);
+  const pad = (part: number): string => String(part).padStart(2, '0');
+
+  return `${String(value.getFullYear())}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}T${pad(value.getHours())}:${pad(value.getMinutes())}`;
+}
+
 export function BroadcastDialog({
-  onBroadcast,
+  announcement = null,
   onClose,
   open,
 }: BroadcastDialogProps): React.JSX.Element {
-  const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('general');
+  const departments = useDepartments();
+  const createAnnouncement = useCreateAnnouncement();
+  const updateAnnouncement = useUpdateAnnouncement();
+
+  const editing = announcement !== null;
+  // Only a release still in the future can be rescheduled; one already out is simply live.
+  const wasScheduled = announcement?.status === 'scheduled';
+
+  const [title, setTitle] = useState(announcement?.subject ?? '');
+  const [category, setCategory] = useState(announcement?.category ?? 'GENERAL');
   const [audience, setAudience] = useState('all');
-  const [content, setContent] = useState('');
-  const [scheduled, setScheduled] = useState(false);
-  const [scheduledAt, setScheduledAt] = useState('');
+  const [content, setContent] = useState(announcement?.body ?? '');
+  const [scheduled, setScheduled] = useState(wasScheduled);
+  const [scheduledAt, setScheduledAt] = useState(
+    wasScheduled && announcement?.publishedAt ? toLocalInput(announcement.publishedAt) : '',
+  );
+  const [error, setError] = useState<string | null>(null);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
+  // Real departments, so the audience cannot name one that does not exist.
+  const audienceOptions = [
+    { label: 'All Employees', value: 'all' },
+    ...(departments.data ?? []).map((option) => ({ label: option.name, value: option.id })),
+  ];
+
+  const saving = createAnnouncement.isPending || updateAnnouncement.isPending;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    setError(null);
 
-    const audienceLabel =
-      DEPARTMENT_OPTIONS.find((option) => option.value === audience)?.label ?? 'All Employees';
+    const body = {
+      title,
+      body: content,
+      category: category as 'GENERAL' | 'POLICY' | 'EVENT' | 'URGENT',
+      ...(audience === 'all'
+        ? { audienceScope: 'ALL' as const }
+        : { audienceScope: 'DEPARTMENT' as const, departmentId: audience }),
+      // A scheduled release sends the chosen instant; otherwise it goes out now. The
+      // server derives Draft/Scheduled/Live from this one field.
+      ...(scheduled && scheduledAt
+        ? { publishAt: new Date(scheduledAt).toISOString() }
+        : { publishNow: true }),
+    };
 
-    onBroadcast({
-      audience: audience === 'all' ? 'All Employees' : audienceLabel,
-      id: `an-${Date.now()}`,
-      publishedAt: scheduled && scheduledAt ? scheduledAt : new Date().toISOString(),
-      status: scheduled ? 'scheduled' : 'live',
-      subject: title,
-      summary: content,
-    });
+    try {
+      if (editing && announcement) {
+        await updateAnnouncement.mutateAsync({ id: announcement.id, body });
+      } else {
+        await createAnnouncement.mutateAsync(body);
+      }
 
-    setTitle('');
-    setContent('');
-    onClose();
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not send the announcement.');
+    }
   }
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Broadcast Announcement"
-      description="Reach your workforce instantly with priority updates."
+      title={editing ? 'Edit Announcement' : 'Broadcast Announcement'}
+      description={
+        editing
+          ? 'Changes replace what employees see.'
+          : 'Reach your workforce instantly with priority updates.'
+      }
       size="lg"
       icon={
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-50">
@@ -82,19 +130,30 @@ export function BroadcastDialog({
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
-            Discard Draft
+            {editing ? 'Cancel' : 'Discard Draft'}
           </Button>
           <Button
             type="submit"
             form="broadcast-form"
+            disabled={saving}
             leadingIcon={<Icon src={sendIcon} size={16} className="brightness-0 invert" />}
           >
-            Broadcast Now
+            {saving ? 'Saving…' : editing ? 'Save Changes' : scheduled ? 'Schedule' : 'Broadcast Now'}
           </Button>
         </>
       }
     >
-      <form id="broadcast-form" onSubmit={handleSubmit} className="flex flex-col gap-5">
+      <form
+        id="broadcast-form"
+        onSubmit={(event) => void handleSubmit(event)}
+        className="flex flex-col gap-5"
+      >
+        {error ? (
+          <p role="alert" className="rounded-lg bg-danger-50 px-4 py-3 text-base text-danger-700">
+            {error}
+          </p>
+        ) : null}
+
         <Field label="Announcement Title">
           {(props) => (
             <Input
@@ -122,7 +181,7 @@ export function BroadcastDialog({
             {(props) => (
               <Select
                 {...props}
-                options={DEPARTMENT_OPTIONS}
+                options={audienceOptions}
                 value={audience}
                 onChange={(event) => setAudience(event.target.value)}
               />
@@ -177,6 +236,8 @@ export function BroadcastDialog({
                 {...props}
                 type="datetime-local"
                 required
+                // A release in the past would be indistinguishable from broadcasting now.
+                min={new Date().toISOString().slice(0, 16)}
                 value={scheduledAt}
                 onChange={(event) => setScheduledAt(event.target.value)}
               />

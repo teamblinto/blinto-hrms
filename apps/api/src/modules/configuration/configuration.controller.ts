@@ -1,0 +1,227 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type {
+  AttendancePolicy,
+  Holiday,
+  LeaveType,
+  NamedOption,
+  OrganizationSettings,
+} from '@repo/types';
+
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
+import { Permission } from '../rbac/permission';
+import { AuditAction, AuditService } from '../audit/audit.service';
+import { OrganizationSettingsService } from '../settings/organization-settings.service';
+import { ConfigurationService, toAttendancePolicy } from './configuration.service';
+import {
+  CreateHolidayDto,
+  CreateLeaveTypeDto,
+  CreateNamedDto,
+  HolidayQueryDto,
+  IncludeInactiveDto,
+  UpdateAttendancePolicyDto,
+  UpdateHolidayDto,
+  UpdateLeaveTypeDto,
+  UpdateNamedDto,
+  UpdateOrganizationSettingsDto,
+} from './dto/configuration.dto';
+
+/**
+ * The configurable business data behind the dropdowns and rules.
+ *
+ * Reads are open to any signed-in user because the forms need them; writes require the
+ * matching `config:*` capability. Nothing here supports deletion -- retiring a row means
+ * setting `isActive` false, so historical records keep their meaning.
+ */
+@ApiTags('configuration')
+@Controller({ path: 'configuration', version: '1' })
+export class ConfigurationController {
+  constructor(
+    private readonly configuration: ConfigurationService,
+    private readonly settings: OrganizationSettingsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  @Get('departments')
+  @ApiOperation({ summary: 'Departments for the directory filter and employee forms' })
+  departments(@Query() query: IncludeInactiveDto): Promise<NamedOption[]> {
+    return this.configuration.listDepartments(query.includeInactive);
+  }
+
+  @Post('departments')
+  @Permissions(Permission.CONFIG_ORGANIZATION)
+  @ApiOperation({ summary: 'Add a department (Admin)' })
+  createDepartment(@Body() dto: CreateNamedDto): Promise<NamedOption> {
+    return this.configuration.createDepartment(dto.name, dto.description ?? null);
+  }
+
+  @Patch('departments/:id')
+  @Permissions(Permission.CONFIG_ORGANIZATION)
+  @ApiOperation({ summary: 'Rename or retire a department (Admin)' })
+  updateDepartment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateNamedDto,
+  ): Promise<NamedOption> {
+    return this.configuration.updateDepartment(id, dto);
+  }
+
+  @Get('designations')
+  @ApiOperation({ summary: 'Job titles for the employee forms' })
+  designations(@Query() query: IncludeInactiveDto): Promise<NamedOption[]> {
+    return this.configuration.listDesignations(query.includeInactive);
+  }
+
+  @Post('designations')
+  @Permissions(Permission.CONFIG_ORGANIZATION)
+  @ApiOperation({ summary: 'Add a job title (Admin)' })
+  createDesignation(@Body() dto: CreateNamedDto): Promise<NamedOption> {
+    return this.configuration.createDesignation(dto.name);
+  }
+
+  @Patch('designations/:id')
+  @Permissions(Permission.CONFIG_ORGANIZATION)
+  @ApiOperation({ summary: 'Rename or retire a job title (Admin)' })
+  updateDesignation(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateNamedDto,
+  ): Promise<NamedOption> {
+    return this.configuration.updateDesignation(id, dto);
+  }
+
+  @Get('leave-types')
+  @ApiOperation({ summary: 'Leave types, with the colours the interface renders' })
+  leaveTypes(@Query() query: IncludeInactiveDto): Promise<LeaveType[]> {
+    return this.configuration.listLeaveTypes(query.includeInactive);
+  }
+
+  @Post('leave-types')
+  @Permissions(Permission.CONFIG_LEAVE_TYPES)
+  @ApiOperation({ summary: 'Add a leave type (HR and Admin)' })
+  createLeaveType(
+    @Body() dto: CreateLeaveTypeDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<LeaveType> {
+    return this.configuration.createLeaveType(
+      {
+        code: dto.code,
+        name: dto.name,
+        ...(dto.defaultDays === undefined ? {} : { defaultDays: dto.defaultDays.toFixed(2) }),
+        ...(dto.color ? { color: dto.color } : {}),
+        ...(dto.isPaid === undefined ? {} : { isPaid: dto.isPaid }),
+        ...(dto.requiresAttachment === undefined
+          ? {}
+          : { requiresAttachment: dto.requiresAttachment }),
+        ...(dto.displayOrder === undefined ? {} : { displayOrder: dto.displayOrder }),
+      },
+      actorUserId,
+    );
+  }
+
+  @Patch('leave-types/:id')
+  @Permissions(Permission.CONFIG_LEAVE_TYPES)
+  @ApiOperation({ summary: 'Edit or retire a leave type (HR and Admin)' })
+  updateLeaveType(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateLeaveTypeDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<LeaveType> {
+    const { defaultDays, ...rest } = dto;
+
+    return this.configuration.updateLeaveType(
+      id,
+      {
+        ...rest,
+        // The column is `numeric`, which TypeORM reads and writes as a string.
+        ...(defaultDays === undefined ? {} : { defaultDays: defaultDays.toFixed(2) }),
+      },
+      actorUserId,
+    );
+  }
+
+  @Get('holidays')
+  @ApiOperation({ summary: 'Holidays, optionally for one year' })
+  holidays(@Query() query: HolidayQueryDto): Promise<Holiday[]> {
+    return this.configuration.listHolidays(query.year, query.includeInactive);
+  }
+
+  @Post('holidays')
+  @Permissions(Permission.CONFIG_HOLIDAYS)
+  @ApiOperation({ summary: 'Declare a holiday (HR and Admin)' })
+  createHoliday(
+    @Body() dto: CreateHolidayDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<Holiday> {
+    return this.configuration.createHoliday(
+      { name: dto.name, holidayDate: dto.holidayDate, description: dto.description ?? null },
+      actorUserId,
+    );
+  }
+
+  @Patch('holidays/:id')
+  @Permissions(Permission.CONFIG_HOLIDAYS)
+  @ApiOperation({ summary: 'Move or cancel a holiday (HR and Admin)' })
+  updateHoliday(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateHolidayDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<Holiday> {
+    return this.configuration.updateHoliday(id, dto, actorUserId);
+  }
+
+  @Get('attendance-policy')
+  @ApiOperation({
+    summary: 'The attendance rules currently in force: shift, grace, breaks, working days',
+  })
+  @ApiOkResponse({ description: 'Null when no policy has been configured.' })
+  async attendancePolicy(): Promise<AttendancePolicy | null> {
+    const version = await this.configuration.currentPolicy();
+
+    return version ? toAttendancePolicy(version) : null;
+  }
+
+  @Post('attendance-policy')
+  @Permissions(Permission.CONFIG_ATTENDANCE_POLICY)
+  @ApiOperation({
+    summary: 'Change the attendance rules, writing a new version (HR and Admin)',
+    description:
+      'Past days keep the version they were judged against, so this never reclassifies history.',
+  })
+  async updateAttendancePolicy(
+    @Body() dto: UpdateAttendancePolicyDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<AttendancePolicy> {
+    return toAttendancePolicy(
+      await this.configuration.updatePolicy(
+        // Absent means a day with no scheduled slots.
+        { ...dto, breaks: dto.breaks ?? [] },
+        actorUserId,
+      ),
+    );
+  }
+
+  @Get('organization')
+  @ApiOperation({ summary: 'Organisation-wide settings, including the timezone' })
+  async organization(): Promise<OrganizationSettings> {
+    return this.settings.toResponse(await this.settings.get());
+  }
+
+  @Patch('organization')
+  @Permissions(Permission.CONFIG_SETTINGS)
+  @ApiOperation({ summary: 'Change organisation-wide settings (Admin)' })
+  async updateOrganization(
+    @Body() dto: UpdateOrganizationSettingsDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<OrganizationSettings> {
+    const updated = await this.settings.update(dto);
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      newValues: dto as Record<string, unknown>,
+    });
+
+    return this.settings.toResponse(updated);
+  }
+}

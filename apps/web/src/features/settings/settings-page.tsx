@@ -1,47 +1,152 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { ROUTES } from '@/app/navigation';
 import { Button } from '@/components/ui/button';
-import { Card, CardHeader } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
+import { EnumBadge } from '@/components/ui/enum-badge';
+import { PageHeader } from '@/components/ui/page-header';
 import { useSession } from '@/features/auth/session-context';
 
+import { HolidaysSection } from './holidays-section';
+import { LeaveTypesSection } from './leave-types-section';
+import { OrganizationSection } from './organization-section';
+import { type SettingsTab, TabStrip } from './settings-shared';
+import { ShiftPolicySection } from './shift-policy-section';
+
 /**
- * The Figma file links "Settings" from every sidebar but ships no frame for it.
- * This placeholder keeps the navigation honest and hosts the sign-out action.
+ * Everything configurable, plus this account.
+ *
+ * Sections are shown to every role and gated by what each may *change*, rather than hidden
+ * from anyone who cannot edit them. An employee has a legitimate reason to read the shift
+ * times and their leave allocation -- those rules govern them -- and a settings page that
+ * appeared empty would read as a broken page rather than a restricted one. Each section
+ * states who can change it instead.
+ *
+ * The write gates mirror the server's `config:*` capabilities exactly, and the server is
+ * still the thing enforcing them: HR runs leave types, holidays, and the attendance policy;
+ * the organisation itself and its timezone stay with an administrator.
  */
 export function SettingsPage(): React.JSX.Element {
   const { signOut, user } = useSession();
   const navigate = useNavigate();
+  const [active, setActive] = useState('leave-types');
+
+  const role = user?.role;
+  const canConfigureHr = role === 'hr' || role === 'admin';
+  const isAdmin = role === 'admin';
+
+  const tabs: SettingsTab[] = [
+    { id: 'leave-types', label: 'Leave Types' },
+    { id: 'shift', label: 'Shift & Working Days' },
+    { id: 'holidays', label: 'Holidays' },
+    { id: 'organization', label: 'Organisation' },
+    { id: 'account', label: 'Account' },
+  ];
 
   return (
-    <Card className="p-6">
-      <CardHeader
+    <>
+      <PageHeader
         title="Settings"
-        description="Account preferences for this workspace."
-        size="lg"
+        description="Leave allocations, the working day, holidays, and your account."
       />
 
-      <dl className="mt-6 grid gap-4 sm:grid-cols-2">
-        <div>
-          <dt className="text-sm text-ink-400">Signed in as</dt>
-          <dd className="text-base text-ink-800">{user?.name}</dd>
-        </div>
-        <div>
-          <dt className="text-sm text-ink-400">Access level</dt>
-          <dd className="text-base text-ink-800 capitalize">{user?.role}</dd>
-        </div>
+      <TabStrip tabs={tabs} active={active} onChange={setActive} />
+
+      <Card className="p-5 sm:p-6 lg:p-8">
+        {active === 'leave-types' ? <LeaveTypesSection canEdit={canConfigureHr} /> : null}
+        {active === 'shift' ? <ShiftPolicySection canEdit={canConfigureHr} /> : null}
+        {active === 'holidays' ? <HolidaysSection canEdit={canConfigureHr} /> : null}
+        {active === 'organization' ? <OrganizationSection canEdit={isAdmin} /> : null}
+        {active === 'account' ? (
+          <AccountSection
+            email={user?.email ?? '—'}
+            name={user?.name ?? '—'}
+            role={role}
+            hasGoogle={user?.hasGoogle ?? false}
+            hasPassword={user?.hasPassword ?? false}
+            onSignOut={() => {
+              void signOut().then(() => navigate(ROUTES.login, { replace: true }));
+            }}
+          />
+        ) : null}
+      </Card>
+    </>
+  );
+}
+
+function AccountSection({
+  email,
+  hasGoogle,
+  hasPassword,
+  name,
+  onSignOut,
+  role,
+}: {
+  name: string;
+  email: string;
+  role: string | undefined;
+  hasGoogle: boolean;
+  hasPassword: boolean;
+  onSignOut: () => void;
+}): React.JSX.Element {
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h2 className="font-display text-lg leading-tight font-bold tracking-tight text-ink-900 sm:text-xl">
+          Account
+        </h2>
+        <p className="mt-1 text-sm text-ink-400">Your details, and this session.</p>
+      </div>
+
+      <dl className="divide-y divide-line-200 border-y border-line-200">
+        <Row label="Signed in as" value={name} />
+        <Row label="Email" value={email} />
+        <Row
+          label="Access level"
+          value={role ? <EnumBadge value={role} /> : '—'}
+          hint="Only an administrator can change this."
+        />
+        <Row
+          label="Sign-in methods"
+          value={
+            <span className="flex flex-wrap items-center gap-2">
+              {hasGoogle ? <EnumBadge value="Google" emphasis="quiet" /> : null}
+              {hasPassword ? <EnumBadge value="Password" emphasis="quiet" /> : null}
+              {hasGoogle || hasPassword ? null : '—'}
+            </span>
+          }
+          hint="Add or change a password from your profile."
+        />
       </dl>
 
-      <Button
-        variant="secondary"
-        className="mt-8"
-        onClick={() => {
-          signOut();
-          void navigate(ROUTES.login, { replace: true });
-        }}
-      >
-        Sign out
-      </Button>
-    </Card>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p className="text-sm text-ink-500">Signing out ends this session on this device only.</p>
+        <Button variant="secondary" onClick={onSignOut}>
+          Sign out
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** One label/value line in the account list. */
+function Row({
+  hint,
+  label,
+  value,
+}: {
+  label: string;
+  value: React.ReactNode;
+  hint?: string;
+}): React.JSX.Element {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+      <dt className="min-w-0">
+        <span className="block text-sm font-semibold text-ink-700">{label}</span>
+        {hint ? <span className="mt-0.5 block text-xs text-ink-400">{hint}</span> : null}
+      </dt>
+      <dd className="text-sm font-medium text-ink-800">{value}</dd>
+    </div>
   );
 }

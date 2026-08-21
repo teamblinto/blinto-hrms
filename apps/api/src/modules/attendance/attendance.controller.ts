@@ -1,0 +1,240 @@
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiProduces,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { AttendanceDay, LateReport, TodayAttendance, WorkforceStatus } from '@repo/types';
+import type { Response } from 'express';
+
+import { csvFilename, EXPORT_ROW_LIMIT, setCsvHeaders, toCsv } from '../../common/csv';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Permissions } from '../../common/decorators/permissions.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { AttendanceSource } from '../../database/enums';
+import { Permission } from '../rbac/permission';
+import { roleHasPermission } from '../rbac/role-permissions';
+import { UsersService } from '../users/users.service';
+import { AttendanceService } from './attendance.service';
+import {
+  AttendanceExportDto,
+  AttendanceRangeDto,
+  CorrectAttendanceDto,
+  LateReportDto,
+} from './dto/attendance.dto';
+
+/**
+ * Attendance for the signed-in user, plus the organisation-wide views.
+ *
+ * The `/me` routes need no identifier: taking the user from the token rather than the
+ * path removes any chance of one employee clocking in as another.
+ */
+@ApiTags('attendance')
+@Controller({ path: 'attendance', version: '1' })
+export class AttendanceController {
+  constructor(
+    private readonly attendance: AttendanceService,
+    private readonly users: UsersService,
+  ) {}
+
+  @Post('clock-in')
+  @Permissions(Permission.ATTENDANCE_SELF)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Start a work session for today' })
+  @ApiOkResponse({ description: "Today's status after clocking in." })
+  clockIn(@CurrentUser() user: RequestUser): Promise<TodayAttendance> {
+    return this.attendance.clockIn(user.id, {
+      actorUserId: user.id,
+      source: AttendanceSource.WEB,
+    });
+  }
+
+  @Post('clock-out')
+  @Permissions(Permission.ATTENDANCE_SELF)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'End the open work session' })
+  @ApiBadRequestResponse({ description: 'Not currently clocked in.' })
+  clockOut(@CurrentUser() user: RequestUser): Promise<TodayAttendance> {
+    return this.attendance.clockOut(user.id, {
+      actorUserId: user.id,
+      source: AttendanceSource.WEB,
+    });
+  }
+
+  @Get('me/today')
+  @Permissions(Permission.ATTENDANCE_SELF)
+  @ApiOperation({ summary: "Today's status card" })
+  today(@CurrentUser('id') userId: string): Promise<TodayAttendance> {
+    return this.attendance.today(userId);
+  }
+
+  @Get('me/recent')
+  @Permissions(Permission.ATTENDANCE_SELF)
+  @ApiOperation({ summary: 'The last five working days, absences included' })
+  recent(@CurrentUser('id') userId: string): Promise<AttendanceDay[]> {
+    return this.attendance.recentWorkingDays(userId);
+  }
+
+  @Get('me/history')
+  @Permissions(Permission.ATTENDANCE_SELF)
+  @ApiOperation({ summary: 'Own attendance over a date range' })
+  history(
+    @CurrentUser('id') userId: string,
+    @Query() range: AttendanceRangeDto,
+  ): Promise<AttendanceDay[]> {
+    return this.attendance.history(userId, range.from, range.to);
+  }
+
+  @Get('export')
+  @Permissions(Permission.ATTENDANCE_SELF)
+  @ApiProduces('text/csv')
+  @ApiOperation({
+    summary: 'Attendance over a date range as CSV',
+    description:
+      'An employee exports their own. HR and administrators export the whole organisation by default, or one person by passing `userId`. Without the capability that parameter is ignored rather than refused, so it cannot be used to read a colleague.',
+  })
+  async exportCsv(
+    @Query() range: AttendanceExportDto,
+    @CurrentUser() actor: RequestUser,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<string> {
+    const mayReadAny = roleHasPermission(actor.role, Permission.ATTENDANCE_READ_ANY);
+    const headers = [
+      'Employee Code',
+      'Employee',
+      'Date',
+      'Status',
+      'First Clock In',
+      'Last Clock Out',
+      'Hours Worked',
+      'Needs Review',
+      'Note',
+    ];
+
+    // Hours rather than seconds throughout: the column is read by a person, and a
+    // spreadsheet sums decimal hours without anybody writing a conversion.
+    const toRow = (
+      day: AttendanceDay,
+      employeeCode: string | null,
+      employeeName: string,
+    ): (string | number | null)[] => [
+      employeeCode,
+      employeeName,
+      day.attendanceDate,
+      day.attendanceStatus,
+      day.firstClockInAt,
+      day.lastClockOutAt,
+      (day.totalWorkSeconds / 3600).toFixed(2),
+      day.requiresReview ? 'Yes' : 'No',
+      day.note,
+    ];
+
+    // Everyone, one person, or yourself -- decided here rather than in the query, so the
+    // narrowing for an employee is impossible to skip.
+    const rows =
+      mayReadAny && !range.userId
+        ? (await this.attendance.historyForAll(range.from, range.to, EXPORT_ROW_LIMIT)).map(
+            (entry) => toRow(entry.day, entry.employeeCode, entry.employeeName),
+          )
+        : await this.ownRows(mayReadAny && range.userId ? range.userId : actor.id, range, toRow);
+
+    setCsvHeaders(response, csvFilename(`attendance-${range.from}-to-${range.to}`));
+
+    return toCsv(headers, rows);
+  }
+
+  /** One person's rows, with their name repeated on each so both files share a shape. */
+  private async ownRows(
+    userId: string,
+    range: AttendanceExportDto,
+    toRow: (
+      day: AttendanceDay,
+      employeeCode: string | null,
+      employeeName: string,
+    ) => (string | number | null)[],
+  ): Promise<(string | number | null)[][]> {
+    const [days, person] = await Promise.all([
+      this.attendance.history(userId, range.from, range.to),
+      this.users.getById(userId),
+    ]);
+
+    return days.map((day) =>
+      toRow(day, person.employeeCode, `${person.firstName} ${person.lastName}`.trim()),
+    );
+  }
+
+  @Get('late-report')
+  @Permissions(Permission.ATTENDANCE_READ_ANY)
+  @ApiOperation({
+    summary: 'Late arrivals for one month (Admin and HR)',
+    description:
+      'Any month there are records for, including months long past: attendance history is never deleted, so a report answers the same years later as it did at the time. Only employees with at least one late day are returned.',
+  })
+  lateReport(@Query() query: LateReportDto): Promise<LateReport> {
+    return this.attendance.lateReport(query.month);
+  }
+
+  @Get('workforce')
+  @Permissions(Permission.ATTENDANCE_BOARD)
+  @ApiOperation({ summary: 'Who is clocked in, on leave, or yet to start' })
+  workforce(): Promise<WorkforceStatus> {
+    return this.attendance.workforceStatus();
+  }
+
+  @Get('review-queue')
+  @Permissions(Permission.ATTENDANCE_CORRECT)
+  @ApiOperation({ summary: 'Days the system closed automatically and HR should confirm' })
+  reviewQueue(): Promise<AttendanceDay[]> {
+    return this.attendance.needingReview();
+  }
+
+  @Get('users/:userId')
+  @ApiOperation({ summary: "Another user's attendance; anyone may read their own" })
+  historyFor(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Query() range: AttendanceRangeDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<AttendanceDay[]> {
+    // Expressed here rather than as a decorator because the rule depends on the
+    // requested id, which a guard cannot see without duplicating routing knowledge.
+    if (userId !== actor.id && !roleHasPermission(actor.role, Permission.ATTENDANCE_READ_ANY)) {
+      throw new ForbiddenException('You may only view your own attendance.');
+    }
+
+    return this.attendance.history(userId, range.from, range.to);
+  }
+
+  @Patch(':recordId')
+  @Permissions(Permission.ATTENDANCE_CORRECT)
+  @ApiOperation({ summary: 'Correct a day and clear its review flag (HR and Admin)' })
+  correct(
+    @Param('recordId', ParseUUIDPipe) recordId: string,
+    @Body() dto: CorrectAttendanceDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<AttendanceDay> {
+    return this.attendance.correct(
+      recordId,
+      {
+        ...(dto.firstClockInAt ? { firstClockInAt: new Date(dto.firstClockInAt) } : {}),
+        ...(dto.lastClockOutAt ? { lastClockOutAt: new Date(dto.lastClockOutAt) } : {}),
+        ...(dto.note === undefined ? {} : { note: dto.note }),
+      },
+      actorUserId,
+    );
+  }
+}

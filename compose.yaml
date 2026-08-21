@@ -4,11 +4,11 @@ services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: hrms
-      POSTGRES_PASSWORD: hrms
-      POSTGRES_DB: hrms
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: blinto_hrms
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U hrms -d hrms']
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d blinto_hrms']
       interval: 10s
       timeout: 3s
       retries: 5
@@ -17,20 +17,40 @@ services:
       - '5432:5432'
     restart: unless-stopped
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      # Postgres 18 wants the mount at the parent directory and then keeps data
+      # in a major-version subdirectory; mounting .../data directly makes the
+      # image refuse to start.
+      - postgres-data:/var/lib/postgresql
 
-  # Migrations run as a one-shot job rather than on API start-up, so scaling the API to
-  # several replicas cannot have them racing each other.
+  # The schema is applied by a one-shot job rather than on API start-up, so scaling the
+  # API to several replicas cannot have them racing each other altering tables. The API
+  # service itself runs with DB_SYNCHRONIZE unset, which configuration refuses in
+  # production anyway.
+  #
+  # Migrations run from the compiled data source shipped in the image, then the
+  # idempotent seed fills in the configuration the app cannot start without.
   migrate:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-    command: ['./node_modules/.bin/prisma', 'migrate', 'deploy']
+    command:
+      - sh
+      - -c
+      - >-
+        node ./node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run
+        && node dist/database/seed.js
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://hrms:hrms@postgres:5432/hrms?schema=public
+      NODE_ENV: development
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_DATABASE: blinto_hrms
+      SEED_ADMIN_EMAIL: admin@example.com
+      SEED_ADMIN_PASSWORD: local-dev-password
     restart: 'no'
 
   api:
@@ -53,7 +73,12 @@ services:
       SWAGGER_ENABLED: 'true'
       THROTTLE_LIMIT: 100
       THROTTLE_TTL_MS: 60000
-      DATABASE_URL: postgresql://hrms:hrms@postgres:5432/hrms?schema=public
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_DATABASE: blinto_hrms
+      DB_SYNCHRONIZE: 'false'
       # Compose defaults are for local use only. Supply real secrets through the
       # platform's secret store when deploying, and terminate TLS at the ingress.
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET to a 32+ character random value}
@@ -83,6 +108,12 @@ services:
         condition: service_healthy
     ports:
       - '8080:8080'
+    healthcheck:
+      test: ['CMD', 'wget', '--quiet', '--tries=1', '--spider', 'http://127.0.0.1:8080/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
 
 volumes:

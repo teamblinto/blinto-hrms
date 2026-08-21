@@ -7,14 +7,26 @@ export type ButtonVariant =
 
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
+/*
+ * One idea repeated across every variant: hovering deepens the surface and lifts it a
+ * hair, pressing puts it back down. The press is what makes a button feel like a physical
+ * control rather than a rectangle that changes colour -- and it is only 1px, because a
+ * larger travel starts to look like a bug.
+ *
+ * Solid variants carry a shadow tinted with their own hue; outlined ones darken their
+ * border instead, since a white surface has nothing to deepen.
+ */
 const VARIANTS: Record<ButtonVariant, string> = {
-  danger: 'border border-line-400 bg-white text-ink-800 hover:bg-danger-50 hover:border-danger-500',
-  ghost: 'text-brand-500 hover:bg-brand-50',
-  onBrand: 'bg-white text-brand-500 hover:bg-brand-50',
-  primary: 'bg-brand-500 text-white hover:bg-brand-600 active:bg-brand-700',
-  secondary: 'border border-line-400 bg-white text-ink-800 hover:bg-surface-subtle',
-  subtle: 'bg-surface-subtle text-ink-700 hover:bg-line-200',
-  success: 'bg-success-500 text-white hover:bg-success-600',
+  danger:
+    'border border-line-400 bg-white text-ink-800 shadow-card hover:border-danger-500 hover:bg-danger-50 hover:text-danger-700 hover:shadow-card-hover',
+  ghost: 'text-brand-500 hover:bg-brand-50 hover:text-brand-600',
+  onBrand: 'bg-white text-brand-500 shadow-card hover:bg-brand-50 hover:shadow-card-hover',
+  primary:
+    'bg-brand-500 text-white shadow-brand hover:bg-brand-600 hover:shadow-panel active:bg-brand-700',
+  secondary:
+    'border border-line-400 bg-white text-ink-800 shadow-card hover:border-brand-200 hover:bg-brand-50/40 hover:text-brand-700 hover:shadow-card-hover',
+  subtle: 'bg-surface-subtle text-ink-700 hover:bg-line-200 hover:text-ink-900',
+  success: 'bg-success-500 text-white shadow-card hover:bg-success-600 hover:shadow-card-hover',
 };
 
 const SIZES: Record<ButtonSize, string> = {
@@ -47,7 +59,12 @@ export function Button({
       type={type}
       className={cn(
         'inline-flex items-center justify-center gap-2 rounded-2xl font-semibold whitespace-nowrap',
-        'transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        // `duration-200` on everything rather than colours alone, so the shadow and the
+        // lift travel together; without it the shadow snaps while the surface eases.
+        'transition-all duration-200 ease-out',
+        'hover:-translate-y-px active:translate-y-0 active:duration-75',
+        // A disabled button must not pretend to respond: no lift, no shadow change.
+        'disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none',
         VARIANTS[variant],
         SIZES[size],
         fullWidth && 'w-full',
@@ -80,8 +97,12 @@ export function IconButton({
       aria-label={label}
       title={label}
       className={cn(
-        'inline-flex items-center justify-center rounded-lg p-2 transition-colors',
-        'hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex items-center justify-center rounded-lg p-2',
+        'transition-all duration-200 ease-out',
+        // Scale rather than lift: an icon button is usually inside a dense row, where a
+        // vertical nudge would jostle its neighbours.
+        'hover:bg-brand-50 hover:text-brand-600 active:scale-95',
+        'disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...rest}

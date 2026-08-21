@@ -1,0 +1,452 @@
+/**
+ * HRMS domain contracts shared between the API and clients.
+ *
+ * Type-only by design: the API is CommonJS while this package is ESM, so runtime values
+ * (the entity enums, the permission registry) stay inside the API and are checked
+ * against these declarations at compile time.
+ *
+ * Day counts cross the wire as `number` and dates as ISO strings. Anything the server can
+ * compute -- remaining balance, worked seconds, head count -- is computed there, so two
+ * clients can never disagree about it.
+ */
+
+import type { PersonSummary } from './auth';
+
+export interface NamedOption {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+export interface LeaveType extends NamedOption {
+  code: string;
+  description: string | null;
+  isPaid: boolean;
+  defaultDays: number;
+  requiresAttachment: boolean;
+  /** Hex colour for progress bars and calendar chips. */
+  color: string;
+  displayOrder: number;
+}
+
+export interface Holiday {
+  id: string;
+  name: string;
+  holidayDate: string;
+  description: string | null;
+  isActive: boolean;
+}
+
+export interface OrganizationSettings {
+  organizationName: string;
+  timezone: string;
+  employeeCodePrefix: string;
+  leaveYearStartMonth: number;
+  currencyCode: string;
+}
+
+/** One named slot in the working day: a name and the time it runs. */
+export interface PolicyBreak {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+}
+
+/** A slot being created or replaced, before the server has given it an id. */
+export type PolicyBreakInput = Omit<PolicyBreak, 'id'>;
+
+export interface AttendancePolicy {
+  id: string;
+  name: string;
+  workStartTime: string;
+  workEndTime: string;
+  onTimeUntil: string;
+  bufferUntil: string;
+  /**
+   * ISO weekdays that are *working* days, 1 = Monday through 7 = Sunday.
+   *
+   * The weekend is the complement of this rather than a field of its own, so the two can
+   * never disagree: a Friday-Saturday weekend is `[7, 1, 2, 3, 4]`.
+   */
+  workingDays: number[];
+  /** Breakfast, lunch, and any others HR has defined, in start-time order. */
+  breaks: PolicyBreak[];
+  effectiveFrom: string;
+  version: number;
+}
+
+/** How a day was classified. `PRESENT` is the roll-up the tables display. */
+export type AttendanceStatus =
+  | 'ON_TIME'
+  | 'BUFFER'
+  | 'LATE'
+  | 'ABSENT'
+  | 'ON_LEAVE'
+  | 'HOLIDAY';
+
+/** Whether someone is working right now. Derived from an open session, never stored. */
+export type PresenceState = 'CLOCKED_IN' | 'CLOCKED_OUT' | 'ON_LEAVE' | 'NOT_STARTED';
+
+export interface AttendanceSessionSummary {
+  id: string;
+  startedAt: string;
+  endedAt: string | null;
+  /** True when the system closed a session left open past its business date. */
+  autoClosed: boolean;
+}
+
+export interface AttendanceDay {
+  id: string;
+  attendanceDate: string;
+  firstClockInAt: string | null;
+  lastClockOutAt: string | null;
+  attendanceStatus: AttendanceStatus | null;
+  totalWorkSeconds: number;
+  requiresReview: boolean;
+  note: string | null;
+}
+
+/** The dashboard's "Today's Status" card. */
+export interface TodayAttendance {
+  date: string;
+  presence: PresenceState;
+  attendanceStatus: AttendanceStatus | null;
+  firstClockInAt: string | null;
+  lastClockOutAt: string | null;
+  /** Includes time elapsed in an open session at the moment of the request. */
+  workedSeconds: number;
+  shiftStartTime: string | null;
+  sessions: AttendanceSessionSummary[];
+}
+
+/** One row of the Workforce Status panel. */
+export interface WorkforceMemberStatus {
+  employee: PersonSummary;
+  presence: PresenceState;
+  firstClockInAt: string | null;
+  /** Name of the leave type when `presence` is `ON_LEAVE`. */
+  leaveTypeName: string | null;
+}
+
+export interface WorkforceStatus {
+  presentCount: number;
+  onLeaveCount: number;
+  totalCount: number;
+  members: WorkforceMemberStatus[];
+}
+
+/**
+ * Somebody who arrived late today, and how often they have this month.
+ *
+ * Both figures are counted from `attendance_records` at request time rather than stored.
+ * That is what makes the monthly tally reset on the first of the month without anything
+ * having to run: the query simply asks about a different month. It also means an HR
+ * correction to a past day changes the count immediately, where a stored counter would keep
+ * the old number until somebody noticed.
+ */
+export interface LateArrival {
+  employee: PersonSummary;
+  /** When they clocked in today. */
+  clockInAt: string;
+  /** Minutes past the moment their own shift stopped counting as on time. */
+  minutesLate: number | null;
+  /** Days late so far this calendar month, today included. */
+  lateDaysThisMonth: number;
+}
+
+/** One employee's lateness across a chosen month. */
+export interface LateReportRow {
+  employee: PersonSummary;
+  /** Days classified LATE in the month. */
+  lateDays: number;
+  /** Those dates, so a reader can see the pattern rather than only the total. */
+  dates: string[];
+  /** Total minutes past their own on-time threshold across those days. */
+  totalMinutesLate: number;
+}
+
+/**
+ * A month's late-arrival report.
+ *
+ * Reads history rather than any running total, so a month can be asked about years later and
+ * answers the same. Attendance records are never deleted, which is what makes that true.
+ */
+export interface LateReport {
+  /** The month asked for, as `YYYY-MM`. */
+  month: string;
+  monthLabel: string;
+  /** Employees with at least one late day, worst first. */
+  items: LateReportRow[];
+  /** Late days across everybody, for the header figure. */
+  totalLateDays: number;
+}
+
+/** Today's late arrivals, with the month they belong to so a client can label the total. */
+export interface LateArrivalsToday {
+  /** `YYYY-MM-DD` in the organisation's timezone, so "today" is unambiguous. */
+  date: string;
+  /** The month the tallies cover, e.g. "August 2026". */
+  monthLabel: string;
+  items: LateArrival[];
+}
+
+export type LeaveRequestStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export type LeaveUrgency = 'REGULAR' | 'EMERGENCY';
+
+/**
+ * One leave type's position for a user in a leave year.
+ *
+ * `remaining` is the number the interface shows large and `allocated` is the
+ * denominator. Only approved leave reduces `remaining`: days awaiting a decision are
+ * reported separately in `reserved`, because a request that may still be refused has not
+ * been taken. Submitting is nevertheless refused when it would exceed
+ * `remaining - reserved`, so the two cannot drift apart in practice.
+ */
+export interface LeaveBalance {
+  leaveTypeId: string;
+  leaveTypeName: string;
+  leaveTypeCode: string;
+  color: string;
+  leaveYear: number;
+  allocated: number;
+  carriedForward: number;
+  /** Days consumed by approved leave. This is what reduces `remaining`. */
+  used: number;
+  /** Days in submitted requests awaiting a decision. Does not reduce `remaining`. */
+  reserved: number;
+  adjustments: number;
+  remaining: number;
+}
+
+export interface LeaveRequestDay {
+  leaveDate: string;
+  dayFraction: number;
+  nonWorkingReason: 'WEEKEND' | 'HOLIDAY' | null;
+}
+
+export interface LeaveRequest {
+  id: string;
+  employee: PersonSummary;
+  leaveTypeId: string;
+  leaveTypeName: string;
+  color: string;
+  leaveYear: number;
+  startDate: string;
+  endDate: string;
+  /** Working days charged, which is less than the span when it covers a weekend. */
+  requestedDays: number;
+  urgency: LeaveUrgency;
+  reason: string;
+  status: LeaveRequestStatus;
+  appliedAt: string | null;
+  reviewedBy: PersonSummary | null;
+  reviewedAt: string | null;
+  reviewComment: string | null;
+  days: LeaveRequestDay[];
+}
+
+/** The employee dashboard, assembled server-side so one request paints the screen. */
+export interface EmployeeDashboard {
+  today: TodayAttendance;
+  balances: LeaveBalance[];
+  lastWorkingDays: AttendanceDay[];
+  workforce: WorkforceStatus;
+  /**
+   * Shown to every role, deliberately.
+   *
+   * Lateness is already visible to everyone through the clock-in notifications, so keeping
+   * it from the dashboard would hide nothing while making the board less useful.
+   */
+  lateToday: LateArrivalsToday;
+}
+
+/** The Team Operations header tiles. */
+export interface TeamMetrics {
+  headCount: number;
+  presentToday: number;
+  pendingLeaves: number;
+}
+
+export interface TeamDashboard {
+  metrics: TeamMetrics;
+  pendingLeaveRequests: LeaveRequest[];
+  workforce: WorkforceStatus;
+  lateToday: LateArrivalsToday;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actor: PersonSummary | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  createdAt: string;
+}
+
+/* ------------------------------------------------------------------ *
+ * Announcements
+ * ------------------------------------------------------------------ */
+
+export type AnnouncementCategory = 'GENERAL' | 'POLICY' | 'EVENT' | 'URGENT';
+
+/** Who a broadcast or event is addressed to. */
+export type AudienceScope = 'ALL' | 'DEPARTMENT';
+
+/**
+ * Derived from `publishAt`, never stored: a draft has no release time, a scheduled
+ * announcement's lies in the future, and a live one's has passed. Computing it on read is
+ * what stops a scheduled item reporting the wrong state the moment its time arrives.
+ */
+export type AnnouncementStatus = 'DRAFT' | 'SCHEDULED' | 'LIVE' | 'ARCHIVED';
+
+export interface Announcement {
+  id: string;
+  title: string;
+  category: AnnouncementCategory;
+  body: string;
+  /** First line or so of `body`, for the list. Derived, so it cannot drift from it. */
+  summary: string;
+  audienceScope: AudienceScope;
+  departmentId: string | null;
+  /** Resolved department name, or "All Employees" for an organisation-wide broadcast. */
+  audienceLabel: string;
+  status: AnnouncementStatus;
+  /** Null while it is still a draft. */
+  publishAt: string | null;
+  archivedAt: string | null;
+  createdBy: PersonSummary | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ------------------------------------------------------------------ *
+ * Calendar
+ * ------------------------------------------------------------------ */
+
+/**
+ * The four things the calendar plots.
+ *
+ * Only `COMPANY_EVENT` has a table of its own. `LEAVE` is read from approved leave
+ * requests, `HOLIDAY` from the holiday table, and `ANNIVERSARY` is computed from each
+ * employee's joining date, so none of them can fall out of step with its source.
+ */
+export type CalendarEntryKind = 'LEAVE' | 'HOLIDAY' | 'COMPANY_EVENT' | 'ANNIVERSARY';
+
+/**
+ * One row on the calendar, whatever produced it.
+ *
+ * `sourceId` identifies the row in its own table and is only editable for a company
+ * event -- the other kinds are managed where they live, which is why `editable` is stated
+ * rather than inferred from the kind by each client.
+ */
+export interface CalendarEntry {
+  id: string;
+  kind: CalendarEntryKind;
+  /** What the chip reads, e.g. "Elena (Annual)" or "Strategy Meeting". */
+  title: string;
+  startDate: string;
+  endDate: string;
+  startTime: string | null;
+  endTime: string | null;
+  location: string | null;
+  description: string | null;
+  /** Hex colour: the leave type's own for leave, otherwise the kind's. */
+  color: string;
+  audienceLabel: string | null;
+  /** The person a leave or anniversary entry belongs to. Null for events and holidays. */
+  person: PersonSummary | null;
+  sourceId: string;
+  editable: boolean;
+}
+
+export interface CompanyEvent {
+  id: string;
+  title: string;
+  description: string | null;
+  startDate: string;
+  endDate: string;
+  startTime: string | null;
+  endTime: string | null;
+  location: string | null;
+  visibilityScope: AudienceScope;
+  departmentId: string | null;
+  audienceLabel: string;
+  cancelledAt: string | null;
+  createdBy: PersonSummary | null;
+  createdAt: string;
+}
+
+/* ------------------------------------------------------------------ *
+ * Notifications
+ * ------------------------------------------------------------------ */
+
+export type NotificationCategory =
+  | 'LEAVE'
+  | 'ANNOUNCEMENT'
+  | 'CALENDAR'
+  | 'ATTENDANCE'
+  | 'WORKFORCE';
+
+export type NotificationType =
+  | 'LEAVE_REQUESTED'
+  | 'LEAVE_APPROVED'
+  | 'LEAVE_REJECTED'
+  | 'LEAVE_CANCELLED'
+  | 'ANNOUNCEMENT_PUBLISHED'
+  | 'ANNOUNCEMENT_SCHEDULED'
+  | 'EVENT_CREATED'
+  | 'EVENT_CANCELLED'
+  | 'HOLIDAY_DECLARED'
+  | 'CLOCKED_IN'
+  | 'CLOCKED_OUT'
+  | 'ARRIVED_LATE'
+  | 'EMPLOYEE_JOINED'
+  | 'SIGNUP_REQUESTED';
+
+export interface Notification {
+  id: string;
+  category: NotificationCategory;
+  type: NotificationType;
+  title: string;
+  body: string | null;
+  /** What to open when clicked. The target may since have been removed. */
+  entityType: string | null;
+  entityId: string | null;
+  actor: PersonSummary | null;
+  /** Set once the bell has been opened with this in view; clears the badge. */
+  seenAt: string | null;
+  /** Set once the item itself was opened; clears the highlight. */
+  readAt: string | null;
+  createdAt: string;
+}
+
+/**
+ * The two counts the interface shows, which answer different questions.
+ *
+ * `unseen` is the number on the bell: it means "there is something you have not been
+ * told about", so opening the bell clears it. `byCategory` is unread per section, which
+ * means "there is something here you have not dealt with" and only clears when you visit
+ * the section. Using one number for both would make a glance at the bell wipe every
+ * sidebar count too.
+ */
+export interface NotificationCounts {
+  unseen: number;
+  unread: number;
+  byCategory: Record<NotificationCategory, number>;
+}
+
+/**
+ * A live attendance change, pushed but never stored.
+ *
+ * The workforce board shows current state, so this redraws it and is then discarded --
+ * which is why clock-ins can be broadcast to everyone without accumulating rows.
+ */
+export interface PresenceUpdate {
+  userId: string;
+  employeeName: string;
+  direction: 'IN' | 'OUT';
+  at: string;
+  status: string | null;
+}

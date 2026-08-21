@@ -1,9 +1,35 @@
+# Build context hygiene. Everything the image does not need is excluded so the
+# context stays small and no local state or secret can leak into a layer.
+
+# VCS and CI
 .git
+.gitignore
 .github
-.turbo
+
+# Dependencies and build output are always produced inside the image, never copied in.
 **/node_modules
 **/dist
-**/.env*
+**/.turbo
+**/.vite
+**/coverage
+.turbo
+
+# Secrets. The negation keeps the committed examples, which document the contract
+# and contain no real values.
+**/.env
+**/.env.*
 !**/.env.example
-*.log
+
+# Editor, OS and log noise
+.vscode
+.idea
+**/*.log
+**/.DS_Store
 desktop.ini
+Thumbs.db
+
+# Documentation and deployment manifests are not inputs to an application build.
+deploy
+docs
+*.md
+!apps/**/*.md

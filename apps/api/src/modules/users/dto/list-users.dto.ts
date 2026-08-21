@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
-import { Role, UserStatus } from '../../../generated/prisma/enums';
+import { Role, UserStatus } from '../../../database/enums';
 
 export class ListUsersDto {
   @ApiPropertyOptional({ minimum: 1, default: 1 })

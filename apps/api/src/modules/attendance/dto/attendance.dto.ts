@@ -1,0 +1,64 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsDateString, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+
+export class AttendanceRangeDto {
+  @ApiProperty({ format: 'date', example: '2026-08-01' })
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  from!: string;
+
+  @ApiProperty({ format: 'date', example: '2026-08-31' })
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  to!: string;
+}
+
+/**
+ * The month a late report covers.
+ *
+ * A `YYYY-MM` string rather than two dates: the report is defined by a calendar month, and
+ * accepting a free range would invite a "month" spanning two of them and a total nobody could
+ * reconcile against a payslip. Validated here so the service can do arithmetic on it without
+ * checking the shape again.
+ */
+export class LateReportDto {
+  @ApiProperty({ example: '2026-08', description: 'Calendar month as YYYY-MM.' })
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'must be a YYYY-MM month' })
+  month!: string;
+}
+
+/**
+ * A range to export, optionally for somebody else.
+ *
+ * `userId` is a request, not a right: the handler ignores it without the capability to
+ * read others, so an employee who supplies one simply gets their own records.
+ */
+export class AttendanceExportDto extends AttendanceRangeDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  userId?: string;
+}
+
+/**
+ * An HR correction to a day.
+ *
+ * Every field is optional so a correction can adjust only what was wrong; supplying
+ * none simply clears the review flag, which is the right action when the recorded times
+ * turn out to be correct after all.
+ */
+export class CorrectAttendanceDto {
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  firstClockInAt?: string;
+
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  lastClockOutAt?: string;
+
+  @ApiPropertyOptional({ maxLength: 500, description: 'Why the record was changed.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}

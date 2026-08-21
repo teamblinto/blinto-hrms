@@ -1,0 +1,250 @@
+# ----------------------------------------------------------------------------
+# Production stack for Blinto HRMS (teamblinto/blinto-hrms).
+#
+# Services
+#   db       PostgreSQL 18, reachable only from the internal network
+#   migrate  one-shot: runs TypeORM migrations, then the idempotent seed
+#   api      NestJS API
+#   web      nginx serving the Vite build
+#
+# Edge routing
+#   TLS and host routing are owned by the shared Traefik instance already on
+#   this host (/var/www/growsell/traefik). This stack only advertises labels:
+#     Host(app.blinto.co) && PathPrefix(/api) -> api:3000
+#     Host(app.blinto.co)                     -> web:8080
+#
+#   Router priorities sit above the superseded `hrms` stack's (api 100, web 10)
+#   so that if both stacks are ever up at once Traefik deterministically
+#   prefers this one rather than choosing between equal-priority rules.
+#
+# Image tags
+#   API_IMAGE and WEB_IMAGE are always fully-qualified, immutable sha- tags
+#   written into .env by the deploy script. Nothing here floats on :latest, so
+#   `up -d` can only start the revision that was actually verified.
+#
+# Usage: the deploy script drives this. By hand, from /opt/blinto-hrms:
+#   docker compose --env-file .env -f docker-compose.prod.yml up -d
+# ----------------------------------------------------------------------------
+
+name: blinto-hrms
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '5'
+
+x-hardening: &default-hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+    volumes:
+      # Postgres 18 changed its layout: the mount belongs at the parent, and the
+      # image then keeps data in a major-version subdirectory
+      # (/var/lib/postgresql/18/docker). PGDATA is deliberately not overridden,
+      # because that subdirectory is what makes a later `pg_upgrade --link`
+      # possible without crossing a mount-point boundary.
+      - postgres_data:/var/lib/postgresql
+    networks:
+      - backend_net
+    # No `ports:` on purpose. Reach it with `docker compose exec db psql` or an
+    # SSH tunnel; nothing about the database is published to the host.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB -h 127.0.0.1']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1.0'
+
+  # Schema changes run here, once, and never on API start-up: several API
+  # replicas booting together would otherwise race each other altering the same
+  # tables. `api` waits for this to exit 0.
+  #
+  # The seed is idempotent and runs every deploy. With SEED_ADMIN_PASSWORD set
+  # it prints no credential, so nothing sensitive reaches the deploy log.
+  migrate:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    restart: 'no'
+    logging: *default-logging
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - >-
+        node ./node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run
+        && node dist/database/seed.js
+    environment:
+      NODE_ENV: production
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USERNAME: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_DATABASE: ${POSTGRES_DB}
+      # No JWT_ACCESS_SECRET here on purpose. Both the migration CLI and the
+      # seed read process.env directly rather than through the validated Nest
+      # configuration, so neither needs the signing key -- and a one-shot job
+      # that cannot mint a token is one less place for it to leak from.
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD}
+      SEED_ADMIN_FIRST_NAME: ${SEED_ADMIN_FIRST_NAME:-System}
+      SEED_ADMIN_LAST_NAME: ${SEED_ADMIN_LAST_NAME:-Administrator}
+    networks:
+      - backend_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    <<: *default-hardening
+
+  api:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      API_PREFIX: api
+      API_VERSION: 1
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Swagger would enumerate every endpoint and DTO to anonymous callers.
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      THROTTLE_TTL_MS: ${THROTTLE_TTL_MS:-60000}
+      THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
+
+      CORS_ORIGINS: ${PUBLIC_ORIGIN:?PUBLIC_ORIGIN is required}
+      APP_URL: ${PUBLIC_ORIGIN}
+
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USERNAME: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_DATABASE: ${POSTGRES_DB}
+      # The schema belongs to migrations. Configuration refuses `true` here in
+      # production anyway; it is stated so the intent is not left implicit.
+      DB_SYNCHRONIZE: 'false'
+      DB_LOGGING: ${DB_LOGGING:-false}
+
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      JWT_ACCESS_TTL_SECONDS: ${JWT_ACCESS_TTL_SECONDS:-900}
+      JWT_ISSUER: ${JWT_ISSUER:-hrms-api}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-hrms-client}
+      REFRESH_TTL_SECONDS: ${REFRESH_TTL_SECONDS:-604800}
+
+      # TLS terminates at Traefik, so auth cookies must be Secure and same-site.
+      COOKIE_SECURE: 'true'
+      COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-strict}
+
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-Blinto HRMS <onboarding@resend.dev>}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    networks:
+      - backend_net
+      - proxy-network
+    read_only: true
+    tmpfs:
+      - /tmp
+    <<: *default-hardening
+    healthcheck:
+      test:
+        ['CMD', 'wget', '--quiet', '--tries=1', '--spider', 'http://127.0.0.1:3000/api/v1/health']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1.0'
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=proxy-network
+
+      - traefik.http.routers.blinto-api.rule=Host(`${PUBLIC_HOST:?PUBLIC_HOST is required}`) && PathPrefix(`/api`)
+      - traefik.http.routers.blinto-api.entryPoints=websecure
+      - traefik.http.routers.blinto-api.tls.certResolver=letsencrypt
+      - traefik.http.routers.blinto-api.service=blinto-api
+      - traefik.http.routers.blinto-api.priority=1000
+      - traefik.http.routers.blinto-api.middlewares=security-headers@docker,rate-limit@docker
+
+      - traefik.http.services.blinto-api.loadbalancer.server.port=3000
+
+  web:
+    image: ${WEB_IMAGE:?WEB_IMAGE is required}
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      api:
+        condition: service_healthy
+    # On backend_net as well, so nginx can resolve `api` for the /api fallback
+    # used locally and in preview; in production Traefik matches /api first and
+    # the fallback is never exercised.
+    networks:
+      - backend_net
+      - proxy-network
+    read_only: true
+    tmpfs:
+      - /tmp:uid=101,gid=101,mode=1777
+      - /var/cache/nginx:uid=101,gid=101,mode=0755
+    <<: *default-hardening
+    healthcheck:
+      test: ['CMD', 'wget', '--quiet', '--tries=1', '--spider', 'http://127.0.0.1:8080/healthz']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.50'
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=proxy-network
+
+      - traefik.http.routers.blinto-web.rule=Host(`${PUBLIC_HOST}`)
+      - traefik.http.routers.blinto-web.entryPoints=websecure
+      - traefik.http.routers.blinto-web.tls.certResolver=letsencrypt
+      - traefik.http.routers.blinto-web.service=blinto-web
+      - traefik.http.routers.blinto-web.priority=900
+      - traefik.http.routers.blinto-web.middlewares=security-headers@docker,rate-limit@docker
+
+      - traefik.http.services.blinto-web.loadbalancer.server.port=8080
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  # `internal` keeps the database off any externally routable network. The API
+  # sits on both, so its outbound calls (Resend, Google) still work.
+  backend_net:
+    driver: bridge
+    internal: true
+  proxy-network:
+    external: true

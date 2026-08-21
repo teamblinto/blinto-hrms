@@ -4,22 +4,99 @@
  * Controllers depend on permissions rather than roles so that adding a role, or moving a
  * capability between roles, never requires touching an endpoint. Values are namespaced
  * strings to keep audit logs readable.
+ *
+ * Capabilities ending in `:self` are held by every role and cover a person acting on
+ * their own record; the `:any` variants are what separate HR and administrators from
+ * everyone else.
  */
 export const Permission = {
   /** Read your own profile. Held by every role. */
   USER_READ_SELF: 'user:read:self',
+  /** Update your own profile fields. */
+  USER_UPDATE_SELF: 'user:update:self',
   /** Read any user's profile. */
   USER_READ_ANY: 'user:read:any',
   /** List and page through users. */
   USER_LIST: 'user:list',
+  /**
+   * See the signup queue, and approve or reject what is in it.
+   *
+   * Held by HR as well as administrators, but granting anything above `EMPLOYEE` is
+   * separately gated on {@link Permission.USER_MANAGE_ROLES} -- so HR can let somebody in
+   * without being able to make them HR.
+   */
+  SIGNUP_APPROVE: 'signup:approve',
   /** Change another user's profile fields. */
   USER_UPDATE_ANY: 'user:update:any',
   /** Promote or demote a user. */
   USER_MANAGE_ROLES: 'user:manage:roles',
   /** Suspend or reactivate an account. */
   USER_MANAGE_STATUS: 'user:manage:status',
+  /** Issue a new temporary password for another user. */
+  USER_RESET_PASSWORD: 'user:reset:password',
   /** Force-logout another user's sessions. */
   SESSION_REVOKE_ANY: 'session:revoke:any',
+
+  /** Clock in and out, and read your own attendance. */
+  ATTENDANCE_SELF: 'attendance:self',
+  /**
+   * See the workforce board: who is in, out, or on leave right now.
+   *
+   * Held by every role, because the dashboard shows it to everyone. It is an aggregate
+   * view of the present moment and carries no history, which is what makes it safe to
+   * give an employee -- and why it is deliberately separate from
+   * {@link Permission.ATTENDANCE_READ_ANY}.
+   */
+  ATTENDANCE_BOARD: 'attendance:board',
+  /**
+   * Read another person's attendance records: their arrival times, day by day.
+   *
+   * HR and administrators only. This was once the same capability as the board above, and
+   * because the board is shown to everyone, that made every employee able to read a
+   * colleague's history. Splitting them is what closes that.
+   */
+  ATTENDANCE_READ_ANY: 'attendance:read:any',
+  /** Correct an attendance record on someone's behalf. */
+  ATTENDANCE_CORRECT: 'attendance:correct',
+
+  /** Create, submit, and cancel your own leave requests, and read your own balance. */
+  LEAVE_SELF: 'leave:self',
+  /** Read anyone's leave requests and balances. */
+  LEAVE_READ_ANY: 'leave:read:any',
+  /** Approve or reject a pending request. */
+  LEAVE_APPROVE: 'leave:approve',
+  /** Grant or adjust a leave balance. */
+  LEAVE_MANAGE_BALANCE: 'leave:manage:balance',
+
+  /** Add, edit, or retire leave types. */
+  CONFIG_LEAVE_TYPES: 'config:leave-types',
+  /** Add, edit, or retire holidays. */
+  CONFIG_HOLIDAYS: 'config:holidays',
+  /** Change the attendance policy, which writes a new version. */
+  CONFIG_ATTENDANCE_POLICY: 'config:attendance-policy',
+  /** Add, edit, or retire departments and designations. */
+  CONFIG_ORGANIZATION: 'config:organization',
+  /** Change organisation-wide settings such as the timezone. */
+  CONFIG_SETTINGS: 'config:settings',
+
+  /**
+   * Compose, schedule, edit, and withdraw announcements.
+   *
+   * Reading them needs no capability: every signed-in employee sees the broadcasts
+   * addressed to them, and the audience filter is applied in the service rather than by a
+   * guard, because it depends on the reader's department rather than their role.
+   */
+  ANNOUNCEMENT_MANAGE: 'announcement:manage',
+  /**
+   * Create, edit, and cancel company events on the shared calendar.
+   *
+   * Public holidays are covered by CONFIG_HOLIDAYS instead, since they are a
+   * configuration fact that leave counting and absence detection also read.
+   */
+  EVENT_MANAGE: 'event:manage',
+
+  /** Read the audit trail. */
+  AUDIT_READ: 'audit:read',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];

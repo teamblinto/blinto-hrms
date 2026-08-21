@@ -22,6 +22,11 @@ export function EventDetailsDialog({
 
   const timeRange =
     event.startTime && event.endTime ? `${event.startTime} - ${event.endTime}` : undefined;
+  // A span reads as a range; a single day reads as one date, which is what the design shows.
+  const dateLabel =
+    event.endDate && event.endDate !== event.date
+      ? `${formatLongDate(event.date)} – ${formatLongDate(event.endDate)}`
+      : formatLongDate(event.date);
 
   return (
     <Modal
@@ -41,7 +46,7 @@ export function EventDetailsDialog({
       <h3 className="font-display text-2xl font-bold text-ink-800">{event.title}</h3>
 
       <dl className="mt-4 flex flex-col gap-4">
-        <DetailRow icon={calendarIcon} term={formatLongDate(event.date)} detail={timeRange} />
+        <DetailRow icon={calendarIcon} term={dateLabel} detail={timeRange} />
         {event.location ? (
           <DetailRow icon={videoIcon} term="Location/Link" detail={event.location} />
         ) : null}

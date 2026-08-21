@@ -8,8 +8,9 @@ import {
 } from '@nestjs/common';
 import type { ApiErrorResponse } from '@repo/types';
 import type { Request, Response } from 'express';
+import { EntityNotFoundError, type QueryFailedError } from 'typeorm';
 
-import { Prisma } from '../../generated/prisma/client';
+import { databaseErrorCode, isQueryFailedError, PostgresErrorCode } from '../../database/database-error';
 
 interface NormalisedError {
   status: number;
@@ -83,24 +84,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return this.fromHttpException(exception);
     }
 
-    if (exception instanceof Prisma.PrismaClientKnownRequestError) {
-      return this.fromPrismaError(exception);
-    }
-
-    if (exception instanceof Prisma.PrismaClientValidationError) {
+    if (exception instanceof EntityNotFoundError) {
       return {
-        status: HttpStatus.BAD_REQUEST,
-        code: 'INVALID_QUERY',
-        message: 'The request could not be processed.',
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'The requested record does not exist.',
       };
     }
 
-    if (exception instanceof Prisma.PrismaClientInitializationError) {
-      return {
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-        code: 'DATABASE_UNAVAILABLE',
-        message: 'The service is temporarily unavailable.',
-      };
+    if (isQueryFailedError(exception)) {
+      return this.fromQueryError(exception);
     }
 
     return {
@@ -133,28 +126,42 @@ export class AllExceptionsFilter implements ExceptionFilter {
     };
   }
 
-  private fromPrismaError(exception: Prisma.PrismaClientKnownRequestError): NormalisedError {
-    switch (exception.code) {
-      case 'P2002':
+  /**
+   * Maps PostgreSQL SQLSTATE classes, not TypeORM types, because the driver code is the
+   * only part of a failed query that is stable across TypeORM versions.
+   */
+  private fromQueryError(exception: QueryFailedError<Error>): NormalisedError {
+    const code = databaseErrorCode(exception);
+
+    switch (code) {
+      case PostgresErrorCode.UNIQUE_VIOLATION:
         return {
           status: HttpStatus.CONFLICT,
           code: 'RESOURCE_CONFLICT',
           message: 'A record with these details already exists.',
         };
-      case 'P2025':
-        return {
-          status: HttpStatus.NOT_FOUND,
-          code: 'RESOURCE_NOT_FOUND',
-          message: 'The requested record does not exist.',
-        };
-      case 'P2003':
+      case PostgresErrorCode.FOREIGN_KEY_VIOLATION:
         return {
           status: HttpStatus.BAD_REQUEST,
           code: 'RELATED_RECORD_MISSING',
           message: 'A referenced record does not exist.',
         };
+      case PostgresErrorCode.NOT_NULL_VIOLATION:
+      case PostgresErrorCode.INVALID_TEXT_REPRESENTATION:
+        return {
+          status: HttpStatus.BAD_REQUEST,
+          code: 'INVALID_QUERY',
+          message: 'The request could not be processed.',
+        };
+      case 'ECONNREFUSED':
+      case PostgresErrorCode.CANNOT_CONNECT_NOW:
+        return {
+          status: HttpStatus.SERVICE_UNAVAILABLE,
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'The service is temporarily unavailable.',
+        };
       default:
-        this.logger.error(`Unmapped Prisma error ${exception.code}`, exception.stack);
+        this.logger.error(`Unmapped database error ${code ?? 'unknown'}`, exception.stack);
         return {
           status: HttpStatus.INTERNAL_SERVER_ERROR,
           code: 'DATABASE_ERROR',

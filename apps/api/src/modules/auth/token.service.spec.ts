@@ -3,9 +3,11 @@ import { JwtService } from '@nestjs/jwt';
 import { UnauthorizedException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 
+import { FindOperator, type Repository } from 'typeorm';
+
 import type { Environment } from '../../config/environment';
-import type { PrismaService } from '../../database/prisma.service';
-import { Role, UserStatus } from '../../generated/prisma/enums';
+import type { SessionEntity } from '../../database/entities';
+import { Role, UserStatus } from '../../database/enums';
 import { TokenService } from './token.service';
 
 interface SessionRow {
@@ -43,14 +45,14 @@ type SessionCreateData = Omit<
 /**
  * An in-memory stand-in for the session table. Only the handful of operations
  * `TokenService` performs are implemented, which keeps the test focused on rotation
- * semantics rather than on Prisma behaviour.
+ * semantics rather than on TypeORM behaviour.
  */
 class FakeSessionStore {
   readonly rows = new Map<string, SessionRow>();
 
   create(data: SessionCreateData): SessionRow {
     const row: SessionRow = {
-      // Mirrors the schema defaults Prisma would apply for columns the caller omits.
+      // Mirrors the column defaults the database applies for fields the caller omits.
       revokedAt: null,
       replacedById: null,
       ...data,
@@ -67,19 +69,13 @@ class FakeSessionStore {
     return this.rows.get(id) ?? null;
   }
 
-  update(id: string, data: Partial<SessionRow>): SessionRow {
-    const row = { ...this.rows.get(id)!, ...data };
-    this.rows.set(id, row);
-
-    return row;
-  }
-
-  revokeWhere(predicate: (row: SessionRow) => boolean): number {
+  /** Applies a patch to every matching row and reports how many were touched. */
+  updateWhere(predicate: (row: SessionRow) => boolean, data: Partial<SessionRow>): number {
     let count = 0;
 
-    for (const row of this.rows.values()) {
-      if (predicate(row) && row.revokedAt === null) {
-        row.revokedAt = new Date();
+    for (const [id, row] of this.rows) {
+      if (predicate(row)) {
+        this.rows.set(id, { ...row, ...data });
         count += 1;
       }
     }
@@ -98,31 +94,34 @@ function splitToken(raw: string): { sessionId: string; secret: string } {
 function buildService(): { service: TokenService; store: FakeSessionStore } {
   const store = new FakeSessionStore();
 
-  const sessionDelegate = {
-    create: ({ data }: { data: SessionCreateData }) => Promise.resolve(store.create(data)),
-    update: ({ where, data }: { where: { id: string }; data: Partial<SessionRow> }) =>
-      Promise.resolve(store.update(where.id, data)),
-    findUnique: ({ where }: { where: { id: string } }) =>
-      Promise.resolve(store.findUnique(where.id)),
-    updateMany: ({
-      where,
-    }: {
-      where: { id?: string; userId?: string; familyId?: string; revokedAt: null };
-    }) =>
-      Promise.resolve({
-        count: store.revokeWhere(
-          (row) =>
-            (where.id === undefined || row.id === where.id) &&
-            (where.userId === undefined || row.userId === where.userId) &&
-            (where.familyId === undefined || row.familyId === where.familyId),
-        ),
-      }),
+  /**
+   * Resolves one `where` clause against a row. `IsNull()` is the only find operator
+   * `TokenService` uses, so it is the only one interpreted here; anything else is
+   * compared by value.
+   */
+  const matches = (row: SessionRow, where: Record<string, unknown>): boolean =>
+    Object.entries(where).every(([key, expected]) => {
+      const actual = (row as unknown as Record<string, unknown>)[key];
+
+      return expected instanceof FindOperator ? actual === null : actual === expected;
+    });
+
+  const repository = {
+    create: (data: SessionCreateData) => data,
+    save: (data: SessionCreateData) => Promise.resolve(store.create(data)),
+    findOne: ({ where }: { where: Record<string, unknown> }) =>
+      Promise.resolve([...store.rows.values()].find((row) => matches(row, where)) ?? null),
+    update: (where: Record<string, unknown>, data: Partial<SessionRow>) =>
+      Promise.resolve({ affected: store.updateWhere((row) => matches(row, where), data) }),
   };
 
-  const prisma = {
-    session: sessionDelegate,
-    $transaction: (callback: (tx: unknown) => unknown) => callback({ session: sessionDelegate }),
-  } as unknown as PrismaService;
+  const sessions = {
+    ...repository,
+    manager: {
+      transaction: (callback: (manager: unknown) => unknown) =>
+        callback({ getRepository: () => repository }),
+    },
+  } as unknown as Repository<SessionEntity>;
 
   const values: Partial<Environment> = {
     JWT_ACCESS_TTL_SECONDS: 900,
@@ -137,7 +136,7 @@ function buildService(): { service: TokenService; store: FakeSessionStore } {
     signOptions: { expiresIn: 900 },
   });
 
-  return { service: new TokenService(prisma, jwt, config), store };
+  return { service: new TokenService(sessions, jwt, config), store };
 }
 
 describe('TokenService', () => {

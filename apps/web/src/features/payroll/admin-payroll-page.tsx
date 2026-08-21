@@ -49,7 +49,7 @@ export function AdminPayrollPage(): React.JSX.Element {
 
   return (
     <>
-      <div className="grid gap-8 lg:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 lg:gap-8">
         <StatCard label="Next pay day" value={formatMediumDate(PAYROLL_METRICS.nextPayDate)} />
         <StatCard
           label="Total monthly payroll"
@@ -106,7 +106,7 @@ export function AdminPayrollPage(): React.JSX.Element {
         >
           {filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((run) => (
             <TableRow key={run.id}>
-              <Td className="pl-6">
+              <Td label="Employee" className="pl-6">
                 <span className="flex items-center gap-3">
                   <Avatar name={run.employee.name} src={run.employee.avatarUrl} size={32} />
                   <span className="min-w-0">
@@ -117,13 +117,13 @@ export function AdminPayrollPage(): React.JSX.Element {
                   </span>
                 </span>
               </Td>
-              <Td className="text-sm text-ink-400">
+              <Td label="Department" className="text-sm text-ink-400">
                 {`${formatDayInMonth(run.periodStart)} - ${formatDayInMonth(run.periodEnd)}`}
               </Td>
-              <Td>{formatCurrency(run.baseSalary)}</Td>
-              <Td>{formatCurrency(run.overtime, { fractionDigits: 2 })}</Td>
-              <Td>{formatCurrency(run.deductions)}</Td>
-              <Td>{formatCurrency(run.netPay)}</Td>
+              <Td label="Base salary">{formatCurrency(run.baseSalary)}</Td>
+              <Td label="Overtime">{formatCurrency(run.overtime, { fractionDigits: 2 })}</Td>
+              <Td label="Deductions">{formatCurrency(run.deductions)}</Td>
+              <Td label="Net pay">{formatCurrency(run.netPay)}</Td>
               <Td className="pr-6 text-center">
                 <Badge tone={STATUS_TONE[run.status]}>{STATUS_LABEL[run.status]}</Badge>
               </Td>

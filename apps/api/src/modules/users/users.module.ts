@@ -1,13 +1,16 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { UserEntity } from '../../database/entities';
+import { PasswordService } from '../auth/password.service';
 import { TokenModule } from '../auth/token.module';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 
 @Module({
-  imports: [TokenModule],
+  imports: [TypeOrmModule.forFeature([UserEntity]), TokenModule],
   controllers: [UsersController],
-  providers: [UsersService],
+  providers: [UsersService, PasswordService],
   exports: [UsersService],
 })
 export class UsersModule {}

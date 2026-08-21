@@ -1,11 +1,21 @@
 import { createContext, use } from 'react';
 
-import type { CurrentUser, Role } from '@/data/types';
+import type { CurrentUser } from '@/data/types';
 
 export interface SessionValue {
   user: CurrentUser | null;
-  signIn: (role: Role) => void;
-  signOut: () => void;
+  /** True while the initial `/auth/me` is in flight and it is not yet known. */
+  isLoading: boolean;
+  signIn: (email: string, password: string) => Promise<CurrentUser>;
+  /**
+   * Signs in with a Google identity token.
+   *
+   * Resolves to `null` when the account exists but nobody has approved it yet: no session
+   * was created, so there is no user to return and the caller shows the waiting message.
+   */
+  signInWithGoogle: (idToken: string) => Promise<CurrentUser | null>;
+  signOut: () => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 }
 
 export const SessionContext = createContext<SessionValue | null>(null);

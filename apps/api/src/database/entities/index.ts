@@ -1,0 +1,90 @@
+import { AnnouncementEntity } from './announcement.entity';
+import { AttendancePolicyBreakEntity } from './attendance-policy-break.entity';
+import { AttendancePolicyVersionEntity } from './attendance-policy-version.entity';
+import { AttendancePolicyEntity } from './attendance-policy.entity';
+import { AttendanceRecordEntity } from './attendance-record.entity';
+import { AttendanceSessionEntity } from './attendance-session.entity';
+import { AuditLogEntity } from './audit-log.entity';
+import { CompanyEventEntity } from './company-event.entity';
+import { DepartmentEntity } from './department.entity';
+import { DesignationEntity } from './designation.entity';
+import { HolidayEntity } from './holiday.entity';
+import { LeaveBalanceTransactionEntity } from './leave-balance-transaction.entity';
+import { LeaveBalanceEntity } from './leave-balance.entity';
+import { LeaveRequestDayEntity } from './leave-request-day.entity';
+import { LeaveRequestEntity } from './leave-request.entity';
+import { LeaveTypeEntity } from './leave-type.entity';
+import { NotificationRecipientEntity } from './notification-recipient.entity';
+import { NotificationEntity } from './notification.entity';
+import { OrganizationSettingsEntity } from './organization-settings.entity';
+import { SessionEntity } from './session.entity';
+import { UserEntity } from './user.entity';
+
+export { AnnouncementEntity } from './announcement.entity';
+export { AttendancePolicyBreakEntity } from './attendance-policy-break.entity';
+export { AttendancePolicyVersionEntity } from './attendance-policy-version.entity';
+export { AttendancePolicyEntity } from './attendance-policy.entity';
+export { AttendanceRecordEntity } from './attendance-record.entity';
+export { AttendanceSessionEntity } from './attendance-session.entity';
+export { AuditLogEntity } from './audit-log.entity';
+export { CompanyEventEntity } from './company-event.entity';
+export { DepartmentEntity } from './department.entity';
+export { DesignationEntity } from './designation.entity';
+export { HolidayEntity } from './holiday.entity';
+export { LeaveBalanceTransactionEntity } from './leave-balance-transaction.entity';
+export { LeaveBalanceEntity } from './leave-balance.entity';
+export { LeaveRequestDayEntity } from './leave-request-day.entity';
+export { LeaveRequestEntity } from './leave-request.entity';
+export { LeaveTypeEntity } from './leave-type.entity';
+export { NotificationRecipientEntity } from './notification-recipient.entity';
+export { NotificationEntity } from './notification.entity';
+export { OrganizationSettingsEntity } from './organization-settings.entity';
+export { SessionEntity, type Session } from './session.entity';
+export { UserEntity, type User } from './user.entity';
+
+/**
+ * Every entity, for the standalone DataSource used by the migration CLI and by scripts
+ * that run outside the Nest container. Inside the application `autoLoadEntities` picks
+ * these up from the feature modules that register them instead.
+ */
+/**
+ * Every entity the connection maps, and the list the migration CLI generates against.
+ *
+ * `DatabaseModule` sets `autoLoadEntities: false`, so this array is the only way an entity
+ * reaches the connection. Adding an entity file without adding it here fails at boot rather
+ * than at deploy, which is the point: with auto-loading on, a feature module could map a
+ * table the CLI never saw, and `migration:generate` would report no changes for a schema that
+ * was actually missing.
+ *
+ * A note on `migration:generate`, because the output is misleading: several columns declare an
+ * explicit `enumName` -- some so that one PostgreSQL type is shared by more than one column,
+ * such as `attendance_source_enum` across a session's start and end. TypeORM compares enums by
+ * its own derived name (`{table}_{column}_enum`), so every shared type looks absent to it and
+ * every generated migration contains a drop-and-recreate of enum types that are already
+ * correct. Those statements rewrite whole columns and are safe to delete from a generated
+ * migration; the real changes are everything else. `migration:run` is unaffected -- the schema
+ * it produces from an empty database has been verified against the entities.
+ */
+export const ENTITIES = [
+  AnnouncementEntity,
+  AttendancePolicyBreakEntity,
+  AttendancePolicyEntity,
+  AttendancePolicyVersionEntity,
+  AttendanceRecordEntity,
+  AttendanceSessionEntity,
+  AuditLogEntity,
+  CompanyEventEntity,
+  DepartmentEntity,
+  DesignationEntity,
+  HolidayEntity,
+  LeaveBalanceEntity,
+  LeaveBalanceTransactionEntity,
+  LeaveRequestEntity,
+  LeaveRequestDayEntity,
+  LeaveTypeEntity,
+  NotificationEntity,
+  NotificationRecipientEntity,
+  OrganizationSettingsEntity,
+  SessionEntity,
+  UserEntity,
+];

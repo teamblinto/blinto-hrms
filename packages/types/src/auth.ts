@@ -1,25 +1,114 @@
 /**
- * Authentication and authorization contracts shared between the API and clients.
+ * Authentication, authorization, and identity contracts shared between the API and
+ * clients.
  *
  * These are intentionally type-only. The API is CommonJS while this package is ESM, so
- * runtime values (the Prisma enums, the permission registry) stay inside the API and are
+ * runtime values (the entity enums, the permission registry) stay inside the API and are
  * checked against these types at compile time.
+ *
+ * Identity lives here rather than in `hrms.ts` because attendance and leave both refer
+ * to a person, while nothing here needs to know what a leave request is.
  */
 
 export type Role = 'ADMIN' | 'HR' | 'EMPLOYEE';
 
-export type UserStatus = 'ACTIVE' | 'SUSPENDED';
+/**
+ * `PENDING` is a Google signup nobody has decided on yet. Such an account can be looked at
+ * by an approver and by nothing else -- it holds no session, so it never appears as the
+ * caller of a request.
+ */
+export type UserStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED';
+
+/**
+ * A person as rendered in a list, a table row, or beside an avatar.
+ *
+ * `designation` is the job title -- "UI/UX Designer" -- and is unrelated to {@link Role},
+ * which is the access level. The designs label the job title "Role", which is why the
+ * two are kept visibly distinct here.
+ */
+export interface PersonSummary {
+  id: string;
+  /** Null while a signup is pending: the number is issued on approval, not on arrival. */
+  employeeCode: string | null;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  designation: string | null;
+  department: string | null;
+  avatarUrl: string | null;
+}
 
 /** The authenticated principal as returned to clients. Never includes credentials. */
-export interface AuthenticatedUser {
+export interface AuthenticatedUser extends PersonSummary {
+  email: string;
+  phone: string | null;
+  role: Role;
+  status: UserStatus;
+  departmentId: string | null;
+  designationId: string | null;
+  joinedOn: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+  /** Shift start from the attendance policy in force, e.g. "08:30". */
+  shiftStartTime: string | null;
+  /**
+   * True only for the seeded administrator, until the password from the environment file
+   * has been replaced.
+   */
+  mustChangePassword: boolean;
+  /**
+   * Whether a password has ever been set. False for an account that has only signed in
+   * through Google, which is what the profile screen reads to offer "set" rather than
+   * "change".
+   */
+  hasPassword: boolean;
+  /** Whether a Google account is linked. Both can be true; at least one always is. */
+  hasGoogle: boolean;
+}
+
+/** The same shape, named for the context it is read in. */
+export type EmployeeProfile = AuthenticatedUser;
+
+/** Returned once when an administrator resets somebody's password. */
+export interface ProvisionedCredentials {
+  employee: EmployeeProfile;
+  /** Shown exactly once and never retrievable again. */
+  temporaryPassword: string;
+}
+
+/**
+ * What Google sign-in returns when the account is not usable yet.
+ *
+ * A pending account is given no session at all, so this is the whole response: there is
+ * nothing to render but a message, and no token the client could misuse into the app.
+ */
+export interface PendingApprovalResponse {
+  status: 'PENDING_APPROVAL';
+  email: string;
+  fullName: string;
+}
+
+/** Google sign-in either seats you or tells you to wait. */
+export type GoogleSignInResponse = AuthSessionResponse | PendingApprovalResponse;
+
+/** A signup waiting on a decision, as shown in the approvals queue. */
+export interface PendingSignup {
   id: string;
   email: string;
   firstName: string;
   lastName: string;
-  role: Role;
-  status: UserStatus;
+  fullName: string;
+  avatarUrl: string | null;
+  /** When they signed up -- how long the queue has kept them waiting. */
   createdAt: string;
-  lastLoginAt: string | null;
+}
+
+/** The decision an approver makes, which is also where the account is configured. */
+export interface ApproveSignupInput {
+  role: Role;
+  departmentId: string | null;
+  designationId: string | null;
+  joinedOn: string | null;
 }
 
 /**

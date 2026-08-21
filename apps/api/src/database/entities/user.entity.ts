@@ -1,0 +1,179 @@
+import {
+  Column,
+  CreateDateColumn,
+  DeleteDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
+
+import { Role, ROLE_VALUES, UserStatus, USER_STATUS_VALUES } from '../enums';
+import { AttendancePolicyEntity } from './attendance-policy.entity';
+import { DepartmentEntity } from './department.entity';
+import { DesignationEntity } from './designation.entity';
+import { SessionEntity } from './session.entity';
+
+/**
+ * Every person who can sign in. There is no separate employee table: an employee, an HR
+ * user, and an administrator are the same record with a different {@link Role}.
+ *
+ * Rows arrive by self-signup through Google and start `PENDING`: they hold an identity and
+ * nothing else -- no employee code, no role that means anything, no password. An
+ * administrator or HR turns one into a real account by approving it, which is where the
+ * role, department, designation and code are decided. Rejection deletes the row outright,
+ * which is safe precisely because a pending row owns no history.
+ *
+ * The one exception is the seeded administrator, who is created with a password so there
+ * is somebody to approve the first signup.
+ */
+@Entity({ name: 'users' })
+@Index(['role'])
+@Index(['departmentId'])
+export class UserEntity {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+
+  /**
+   * Human-facing identifier, generated as prefix + sequence (`BLT-0001`). Stored without
+   * the leading `#`, which the interface adds for readability.
+   *
+   * Null until approval. A signup that is never approved must not consume a number, or the
+   * sequence would develop gaps that look like deleted employees.
+   */
+  @Column({ type: 'varchar', length: 30, unique: true, nullable: true })
+  employeeCode!: string | null;
+
+  /**
+   * Always persisted lowercase and trimmed, which makes the unique index
+   * case-insensitive without needing a functional index.
+   */
+  @Column({ type: 'varchar', length: 255, unique: true })
+  email!: string;
+
+  /**
+   * Null for an account that has only ever signed in through Google.
+   *
+   * Setting one is optional and entirely the user's choice; it adds a second way in
+   * rather than replacing the first.
+   */
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  passwordHash!: string | null;
+
+  /**
+   * Google's subject claim -- the stable per-account identifier.
+   *
+   * Sign-in matches on this rather than the email address, because a Workspace address can
+   * be renamed while `sub` never changes. Matching on email alone would turn a rename into
+   * a duplicate account and orphan the person's history.
+   */
+  @Column({ type: 'varchar', length: 255, unique: true, nullable: true })
+  googleSub!: string | null;
+
+  @Column({ type: 'varchar', length: 100 })
+  firstName!: string;
+
+  @Column({ type: 'varchar', length: 100 })
+  lastName!: string;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  phone!: string | null;
+
+  /**
+   * Optional profile photo, held as an absolute URL.
+   *
+   * Nothing in the application uploads or stores an image: the value is expected to come
+   * from an external identity provider, so a user without one simply renders as initials.
+   */
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  avatarUrl!: string | null;
+
+  @Column({ type: 'date', nullable: true })
+  joinedOn!: string | null;
+
+  /** Access level. Distinct from {@link designation}, which is the job title. */
+  @Column({ type: 'enum', enum: ROLE_VALUES, enumName: 'users_role_enum', default: Role.EMPLOYEE })
+  role!: Role;
+
+  @Column({
+    type: 'enum',
+    enum: USER_STATUS_VALUES,
+    enumName: 'users_status_enum',
+    default: UserStatus.ACTIVE,
+  })
+  status!: UserStatus;
+
+  @Column({ type: 'uuid', nullable: true })
+  departmentId!: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  designationId!: string | null;
+
+  /** Null means the organisation's default policy applies. */
+  @Column({ type: 'uuid', nullable: true })
+  attendancePolicyId!: string | null;
+
+  /**
+   * Forces a password change at next sign-in.
+   *
+   * Only the seeded administrator is created this way: its password comes from an
+   * environment variable that has been sitting in a file, so it has to be replaced by
+   * something only the holder knows. Self-signed-up accounts never set this -- they have no
+   * password to be compromised in the first place.
+   */
+  @Column({ type: 'boolean', default: false })
+  mustChangePassword!: boolean;
+
+  /** Who approved the signup, and when. Null while pending, and for the seeded admin. */
+  @Column({ type: 'uuid', nullable: true })
+  approvedById!: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  approvedAt!: Date | null;
+
+  @Column({ type: 'int', default: 0 })
+  failedLoginAttempts!: number;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  lockedUntil!: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  lastLoginAt!: Date | null;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt!: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updatedAt!: Date;
+
+  /** Soft delete. Attendance and leave history must outlive an offboarded employee. */
+  @DeleteDateColumn({ type: 'timestamptz', nullable: true })
+  deletedAt!: Date | null;
+
+  @ManyToOne(() => DepartmentEntity, (department) => department.users, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'department_id' })
+  department!: DepartmentEntity | null;
+
+  @ManyToOne(() => DesignationEntity, (designation) => designation.users, {
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'designation_id' })
+  designation!: DesignationEntity | null;
+
+  @ManyToOne(() => AttendancePolicyEntity, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'attendance_policy_id' })
+  attendancePolicy!: AttendancePolicyEntity | null;
+
+  @ManyToOne(() => UserEntity, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'approved_by_id' })
+  approvedBy!: UserEntity | null;
+
+  @OneToMany(() => SessionEntity, (session) => session.user)
+  sessions!: SessionEntity[];
+}
+
+/** Alias kept so call sites read as domain code rather than persistence code. */
+export type User = UserEntity;

@@ -1,0 +1,279 @@
+import type {
+  Announcement as ApiAnnouncement,
+  AttendanceDay,
+  AuthenticatedUser,
+  CalendarEntry as ApiCalendarEntry,
+  LeaveBalance as ApiLeaveBalance,
+  LeaveRequest as ApiLeaveRequest,
+  PersonSummary,
+  Role as ApiRole,
+  TodayAttendance,
+  WorkforceStatus,
+} from '@repo/types';
+
+import type {
+  Announcement,
+  CalendarEvent,
+  CalendarEventKind,
+  CurrentUser,
+  LeaveBalance,
+  LeaveRequest,
+  Person,
+  RequestStatus,
+  Role,
+  TeamLeaveRequest,
+  TodayStatus,
+  UpcomingEvent,
+  WorkforceMember,
+  WorkingDay,
+} from './types';
+
+/**
+ * Translates API responses into the shapes the screens already render.
+ *
+ * The two vocabularies differ in small ways -- the API says `fullName` and `ADMIN`, the
+ * interface says `name` and `admin` -- and this is the single place that reconciles them.
+ * Keeping the boundary here meant the screens did not have to change when the fixtures
+ * were replaced by real data, and it is the one file to revisit if the wire contract
+ * moves.
+ */
+
+export function toRole(role: ApiRole): Role {
+  return role.toLowerCase() as Role;
+}
+
+/** Formats an ISO instant as the local wall-clock time the designs show. */
+export function toClockTime(iso: string | null): string | null {
+  if (!iso) {
+    return null;
+  }
+
+  return new Date(iso).toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+/** `7h 23m`, matching the "Working Hours" line on the dashboard. */
+export function toDuration(seconds: number): string {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+
+  return `${String(hours)}h ${String(minutes)}m`;
+}
+
+export function toCurrentUser(user: AuthenticatedUser): CurrentUser {
+  return {
+    id: user.id,
+    name: user.fullName,
+    title: user.designation ?? '',
+    ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
+    role: toRole(user.role),
+    // Pending accounts have no code, but they also never reach a signed-in screen, so
+    // the dash is a safety net rather than something anybody should see.
+    employeeId: user.employeeCode ? `#${user.employeeCode}` : '—',
+    email: user.email,
+    phone: user.phone ?? '',
+    department: user.department ?? '',
+    // The banner renders "Shift start at: 08:30 am"; the API sends `08:30:00`.
+    shiftStart: toShiftLabel(user.shiftStartTime),
+    mustChangePassword: user.mustChangePassword,
+    hasPassword: user.hasPassword,
+    hasGoogle: user.hasGoogle,
+  };
+}
+
+function toShiftLabel(time: string | null): string {
+  if (!time) {
+    return '—';
+  }
+
+  const [hours = '0', minutes = '00'] = time.split(':');
+  const hour = Number(hours);
+  const suffix = hour < 12 ? 'am' : 'pm';
+  const display = hour % 12 === 0 ? 12 : hour % 12;
+
+  return `${String(display).padStart(2, '0')}:${minutes} ${suffix}`;
+}
+
+export function toPerson(person: PersonSummary): Person {
+  return {
+    id: person.id,
+    name: person.fullName,
+    title: person.designation ?? '',
+    ...(person.avatarUrl ? { avatarUrl: person.avatarUrl } : {}),
+  };
+}
+
+export function toTodayStatus(today: TodayAttendance): TodayStatus {
+  return {
+    workingHours: toDuration(today.workedSeconds),
+    active: today.presence === 'CLOCKED_IN',
+    checkInAt: toClockTime(today.firstClockInAt),
+    checkOutAt: toClockTime(today.lastClockOutAt),
+    // BUFFER counts as on time for the badge: it is inside the grace period the policy
+    // allows, and the design has only an on-time and a late state.
+    onTime: today.attendanceStatus === 'ON_TIME' || today.attendanceStatus === 'BUFFER',
+  };
+}
+
+/**
+ * The balance card shows remaining days as the large number, with the entitlement as the
+ * denominator -- `13/15`, alongside `Used 2`. The bar fills by what has been consumed.
+ *
+ * Only approved leave counts as used. A request still awaiting a decision leaves both the
+ * figure and the bar untouched, so nothing appears to have been taken until it actually
+ * has been.
+ */
+export function toLeaveBalance(balance: ApiLeaveBalance): LeaveBalance {
+  return {
+    kind: balance.leaveTypeCode.toLowerCase() as LeaveBalance['kind'],
+    label: balance.leaveTypeName,
+    remaining: balance.remaining,
+    used: balance.used,
+    pending: balance.reserved,
+    total: balance.allocated + balance.carriedForward + balance.adjustments,
+    accent: balance.color,
+  };
+}
+
+export function toWorkforceMembers(workforce: WorkforceStatus): WorkforceMember[] {
+  return workforce.members.map((member) => ({
+    ...toPerson(member.employee),
+    state: member.presence === 'ON_LEAVE' ? 'on-leave' : 'clocked-in',
+    detail:
+      member.presence === 'ON_LEAVE'
+        ? (member.leaveTypeName ?? 'On Leave')
+        : (toClockTime(member.firstClockInAt) ?? 'Not started'),
+  }));
+}
+
+const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
+const DAY_MONTH = new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit' });
+
+export function toWorkingDay(day: AttendanceDay): WorkingDay {
+  const date = new Date(`${day.attendanceDate}T12:00:00Z`);
+
+  return {
+    weekday: WEEKDAY.format(date),
+    date: DAY_MONTH.format(date),
+    clockIn: toClockTime(day.firstClockInAt) ?? '—',
+    clockOut: toClockTime(day.lastClockOutAt) ?? '—',
+    status:
+      day.attendanceStatus === 'ABSENT'
+        ? 'Absent'
+        : day.attendanceStatus === 'ON_LEAVE'
+          ? 'Leave'
+          : 'Present',
+  };
+}
+
+const STATUS_BY_API: Record<string, RequestStatus> = {
+  APPROVED: 'approved',
+  PENDING: 'pending',
+  DRAFT: 'pending',
+  REJECTED: 'rejected',
+  CANCELLED: 'rejected',
+};
+
+export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {
+  return {
+    id: request.id,
+    employeeId: request.employee.id,
+    leaveTypeId: request.leaveTypeId,
+    kind: request.leaveTypeName.toLowerCase().replace(/\s+leave$/, '') as LeaveRequest['kind'],
+    label: request.leaveTypeName,
+    durationDays: request.requestedDays,
+    startDate: request.startDate,
+    endDate: request.endDate,
+    appliedOn: request.appliedAt ?? request.startDate,
+    status: STATUS_BY_API[request.status] ?? 'pending',
+    reason: request.reason,
+    urgency: request.urgency === 'EMERGENCY' ? 'emergency' : 'regular',
+  };
+}
+
+export function toTeamLeaveRequest(request: ApiLeaveRequest): TeamLeaveRequest {
+  return {
+    id: request.id,
+    employee: toPerson(request.employee),
+    kind: request.leaveTypeName.toLowerCase().replace(/\s+leave$/, '') as TeamLeaveRequest['kind'],
+    label: request.leaveTypeName,
+    reason: request.reason,
+    durationDays: request.requestedDays,
+    startDate: request.startDate,
+    endDate: request.endDate,
+  };
+}
+
+/** `10:00 am` from a `HH:MM:SS` clock time, which is how the dialogs read a time range. */
+function toDisplayTime(clock: string | null): string | undefined {
+  if (!clock) {
+    return undefined;
+  }
+
+  const [hours = '0', minutes = '00'] = clock.split(':');
+  const hour = Number(hours);
+  const suffix = hour < 12 ? 'am' : 'pm';
+  const displayHour = hour % 12 === 0 ? 12 : hour % 12;
+
+  return `${String(displayHour)}:${minutes} ${suffix}`;
+}
+
+const CALENDAR_KIND: Record<ApiCalendarEntry['kind'], CalendarEventKind> = {
+  LEAVE: 'leave',
+  HOLIDAY: 'holiday',
+  COMPANY_EVENT: 'company-event',
+  ANNIVERSARY: 'anniversary',
+};
+
+/**
+ * One calendar entry, whichever of the four sources produced it.
+ *
+ * The colour and the `editable` flag come straight from the server rather than being
+ * looked up from the kind here: a leave type's colour is configurable, and which entries
+ * can be edited is a permission question the client should not be re-deciding.
+ */
+export function toCalendarEvent(entry: ApiCalendarEntry): CalendarEvent {
+  return {
+    id: entry.id,
+    sourceId: entry.sourceId,
+    title: entry.title,
+    date: entry.startDate,
+    endDate: entry.endDate,
+    kind: CALENDAR_KIND[entry.kind],
+    ...(toDisplayTime(entry.startTime) ? { startTime: toDisplayTime(entry.startTime) } : {}),
+    ...(toDisplayTime(entry.endTime) ? { endTime: toDisplayTime(entry.endTime) } : {}),
+    ...(entry.location ? { location: entry.location } : {}),
+    ...(entry.audienceLabel ? { visibility: entry.audienceLabel } : {}),
+    ...(entry.description ? { description: entry.description } : {}),
+    color: entry.color,
+    editable: entry.editable,
+  };
+}
+
+export function toAnnouncement(announcement: ApiAnnouncement): Announcement {
+  return {
+    id: announcement.id,
+    subject: announcement.title,
+    summary: announcement.summary,
+    body: announcement.body,
+    category: announcement.category,
+    audience: announcement.audienceLabel,
+    publishedAt: announcement.publishAt,
+    // The server derives the status from the release time; lower-casing it is the whole
+    // translation, so the badge cannot disagree with what the server decided.
+    status: announcement.status.toLowerCase() as Announcement['status'],
+  };
+}
+
+/** A calendar entry rendered as a feed item, for the "Upcoming Events" panel. */
+export function toUpcomingEvent(entry: ApiCalendarEntry): UpcomingEvent {
+  return {
+    id: entry.id,
+    title: entry.title,
+    date: entry.startDate,
+    description: entry.description ?? '',
+  };
+}

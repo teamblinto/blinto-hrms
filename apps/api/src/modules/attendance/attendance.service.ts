@@ -1,0 +1,757 @@
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { InjectRepository } from '@nestjs/typeorm';
+import type {
+  AttendanceDay,
+  LateArrivalsToday,
+  LateReport,
+  LateReportRow,
+  TodayAttendance,
+  WorkforceStatus,
+} from '@repo/types';
+import { Between, DataSource, In, IsNull, Repository, type EntityManager } from 'typeorm';
+
+import {
+  addDays,
+  businessDate,
+  businessTime,
+  compareClockTime,
+  isoWeekday,
+} from '../../common/time/business-date';
+import {
+  AttendancePolicyVersionEntity,
+  AttendanceRecordEntity,
+  AttendanceSessionEntity,
+  LeaveRequestDayEntity,
+  UserEntity,
+} from '../../database/entities';
+import { AttendanceSource, AttendanceStatus, LeaveRequestStatus } from '../../database/enums';
+import { toPersonSummary } from '../users/user.mapper';
+import { UsersService } from '../users/users.service';
+import { AuditAction, AuditService } from '../audit/audit.service';
+import { NotificationEvent } from '../notifications/notification-events';
+import { OrganizationSettingsService } from '../settings/organization-settings.service';
+
+/** How many working days the dashboard's history table shows. */
+const RECENT_DAY_COUNT = 5;
+
+/** How far back to look when assembling those days, allowing for weekends and holidays. */
+const RECENT_LOOKBACK_DAYS = 21;
+
+export interface ClockContext {
+  /** Set when HR acts on someone else's behalf. */
+  actorUserId: string;
+  source: AttendanceSource;
+}
+
+/**
+ * Clock-in, clock-out, and everything derived from them.
+ *
+ * Two rules shape this service. The first clock-in of a business date is authoritative:
+ * it sets the day's start and its ON_TIME/BUFFER/LATE classification, and no later
+ * clock-in revises either. And presence is never stored -- someone is working exactly
+ * when they have a session with no `ended_at`, which is why closing a browser cannot
+ * clock anyone out.
+ */
+@Injectable()
+export class AttendanceService {
+  private readonly logger = new Logger(AttendanceService.name);
+
+  constructor(
+    @InjectRepository(AttendanceRecordEntity)
+    private readonly records: Repository<AttendanceRecordEntity>,
+    @InjectRepository(AttendanceSessionEntity)
+    private readonly sessions: Repository<AttendanceSessionEntity>,
+    @InjectRepository(LeaveRequestDayEntity)
+    private readonly leaveDays: Repository<LeaveRequestDayEntity>,
+    @InjectRepository(AttendancePolicyVersionEntity)
+    private readonly policyVersions: Repository<AttendancePolicyVersionEntity>,
+    private readonly users: UsersService,
+    private readonly settings: OrganizationSettingsService,
+    private readonly audit: AuditService,
+    private readonly events: EventEmitter2,
+    private readonly dataSource: DataSource,
+  ) {}
+
+  /**
+   * Opens a work session for today.
+   *
+   * Runs in one transaction so that the day's record, its classification, and the
+   * session are either all written or none of them are. The database enforces at most
+   * one open session per user through a partial unique index, so two simultaneous
+   * requests cannot both succeed however the application behaves.
+   */
+  async clockIn(userId: string, context: ClockContext): Promise<TodayAttendance> {
+    const timezone = await this.settings.timezone();
+    const now = new Date();
+    const today = businessDate(timezone, now);
+
+    await this.dataSource.transaction(async (manager) => {
+      // A session left open on an earlier date would otherwise trip the unique index and
+      // leave the employee unable to start work at all.
+      await this.closeStaleSessions(manager, userId, today, context.actorUserId);
+
+      const record = await this.ensureRecord(manager, userId, today);
+
+      if (!record.firstClockInAt) {
+        const user = await manager.getRepository(UserEntity).findOneOrFail({ where: { id: userId } });
+        const policyVersion = await this.users.resolvePolicyVersion(user, today, manager);
+
+        await manager.getRepository(AttendanceRecordEntity).update(
+          { id: record.id },
+          {
+            firstClockInAt: now,
+            policyVersionId: policyVersion?.id ?? null,
+            attendanceStatus: policyVersion
+              ? classifyArrival(businessTime(timezone, now), policyVersion.onTimeUntil, policyVersion.bufferUntil)
+              : null,
+          },
+        );
+      }
+
+      const sessions = manager.getRepository(AttendanceSessionEntity);
+      await sessions.save(
+        sessions.create({
+          attendanceRecordId: record.id,
+          userId,
+          startedAt: now,
+          startedSource: context.source,
+          startedById: context.actorUserId === userId ? null : context.actorUserId,
+        }),
+      );
+    });
+
+    const status = await this.today(userId);
+    await this.emitClocked(userId, 'IN', now, status.attendanceStatus);
+
+    return status;
+  }
+
+  /** Closes the open session. Refuses when there is nothing open, rather than silently succeeding. */
+  async clockOut(userId: string, context: ClockContext): Promise<TodayAttendance> {
+    const timezone = await this.settings.timezone();
+    const now = new Date();
+
+    await this.dataSource.transaction(async (manager) => {
+      const sessions = manager.getRepository(AttendanceSessionEntity);
+      const open = await sessions.findOne({ where: { userId, endedAt: IsNull() } });
+
+      if (!open) {
+        throw new BadRequestException({
+          code: 'NOT_CLOCKED_IN',
+          message: 'You are not currently clocked in.',
+        });
+      }
+
+      await sessions.update(
+        { id: open.id },
+        {
+          endedAt: now,
+          endedSource: context.source,
+          endedById: context.actorUserId === userId ? null : context.actorUserId,
+        },
+      );
+
+      await this.recalculate(manager, open.attendanceRecordId);
+    });
+
+    const status = await this.today(userId, businessDate(timezone, now));
+    await this.emitClocked(userId, 'OUT', now, null);
+
+    return status;
+  }
+
+  /**
+   * Announces a clock event once the session has actually been written.
+   *
+   * Two things come of it: a presence update pushed to every open board, which is never
+   * stored because it describes current state, and a notification that is. The arrival
+   * classification travels with it so the entry can read "on time" or "late" without the
+   * client having to work it out.
+   */
+  private async emitClocked(
+    userId: string,
+    direction: 'IN' | 'OUT',
+    at: Date,
+    status: string | null,
+  ): Promise<void> {
+    const user = await this.users.getById(userId);
+
+    this.events.emit(NotificationEvent.ATTENDANCE_CLOCKED, {
+      userId,
+      employeeName: `${user.firstName} ${user.lastName}`.trim(),
+      direction,
+      at: at.toISOString(),
+      ...(status ? { status } : {}),
+    });
+  }
+
+  /** The dashboard's "Today's Status" card. */
+  async today(userId: string, date?: string): Promise<TodayAttendance> {
+    const timezone = await this.settings.timezone();
+    const attendanceDate = date ?? businessDate(timezone, new Date());
+    const record = await this.records.findOne({
+      where: { userId, attendanceDate },
+      relations: { sessions: true },
+    });
+    const user = await this.users.getById(userId);
+    const policyVersion = await this.users.resolvePolicyVersion(user, attendanceDate);
+    const onLeave = await this.leaveTypeNameOn(userId, attendanceDate);
+
+    const sessions = [...(record?.sessions ?? [])].sort(
+      (a, b) => a.startedAt.getTime() - b.startedAt.getTime(),
+    );
+    const open = sessions.find((session) => session.endedAt === null);
+
+    return {
+      date: attendanceDate,
+      presence: open ? 'CLOCKED_IN' : onLeave ? 'ON_LEAVE' : record ? 'CLOCKED_OUT' : 'NOT_STARTED',
+      attendanceStatus: record?.attendanceStatus ?? (onLeave ? AttendanceStatus.ON_LEAVE : null),
+      firstClockInAt: record?.firstClockInAt?.toISOString() ?? null,
+      lastClockOutAt: record?.lastClockOutAt?.toISOString() ?? null,
+      // Includes the open session up to this instant, so the card can show a running total.
+      workedSeconds: sessions.reduce(
+        (total, session) => total + elapsedSeconds(session.startedAt, session.endedAt),
+        0,
+      ),
+      shiftStartTime: policyVersion?.workStartTime ?? null,
+      sessions: sessions.map((session) => ({
+        id: session.id,
+        startedAt: session.startedAt.toISOString(),
+        endedAt: session.endedAt?.toISOString() ?? null,
+        autoClosed: session.endedSource === AttendanceSource.SYSTEM,
+      })),
+    };
+  }
+
+  /** Attendance rows for a date range, newest first. */
+  async history(userId: string, from: string, to: string): Promise<AttendanceDay[]> {
+    const records = await this.records.find({
+      where: { userId, attendanceDate: Between(from, to) },
+      order: { attendanceDate: 'DESC' },
+    });
+
+    return records.map(toAttendanceDay);
+  }
+
+  /**
+   * Every employee's attendance over a range, for the organisation-wide export.
+   *
+   * Returns the row alongside the person, because a file covering thirty people is
+   * meaningless without a name against each line -- and joining here is one query rather
+   * than one per employee.
+   */
+  async historyForAll(
+    from: string,
+    to: string,
+    limit: number,
+  ): Promise<{ day: AttendanceDay; employeeCode: string | null; employeeName: string }[]> {
+    const records = await this.records.find({
+      where: { attendanceDate: Between(from, to) },
+      relations: { user: true },
+      // Grouped by person, then by date: a reader scans one employee's month at a time.
+      order: { user: { firstName: 'ASC' }, attendanceDate: 'ASC' },
+      take: limit,
+    });
+
+    return records.map((record) => ({
+      day: toAttendanceDay(record),
+      employeeCode: record.user?.employeeCode ?? null,
+      employeeName: record.user
+        ? `${record.user.firstName} ${record.user.lastName}`.trim()
+        : 'Unknown',
+    }));
+  }
+
+  /**
+   * The dashboard's "Last 5 Working Days".
+   *
+   * Working days are decided by the policy in force, so a weekend never occupies a row,
+   * and a day with no record at all is reported as absent rather than omitted -- the
+   * absence is the information.
+   */
+  async recentWorkingDays(userId: string): Promise<AttendanceDay[]> {
+    const timezone = await this.settings.timezone();
+    const today = businessDate(timezone, new Date());
+    const user = await this.users.getById(userId);
+    const policyVersion = await this.users.resolvePolicyVersion(user, today);
+    const workingDays = policyVersion?.workingDays ?? [1, 2, 3, 4, 5];
+
+    const candidates: string[] = [];
+    for (let offset = 0; offset < RECENT_LOOKBACK_DAYS && candidates.length < RECENT_DAY_COUNT; offset += 1) {
+      const date = addDays(today, -offset);
+
+      if (workingDays.includes(isoWeekday(date))) {
+        candidates.push(date);
+      }
+    }
+
+    const records = await this.records.find({
+      where: { userId, attendanceDate: In(candidates) },
+    });
+    const byDate = new Map(records.map((record) => [record.attendanceDate, record]));
+
+    return candidates.map((date) => {
+      const record = byDate.get(date);
+
+      return record
+        ? toAttendanceDay(record)
+        : {
+            id: `absent-${date}`,
+            attendanceDate: date,
+            firstClockInAt: null,
+            lastClockOutAt: null,
+            attendanceStatus: AttendanceStatus.ABSENT,
+            totalWorkSeconds: 0,
+            requiresReview: false,
+            note: null,
+          };
+    });
+  }
+
+  /**
+   * The Workforce Status panel: everyone active, with where they are right now.
+   *
+   * Three queries regardless of head count -- the roster, today's open sessions, and
+   * today's approved leave -- rather than one per person.
+   */
+  async workforceStatus(): Promise<WorkforceStatus> {
+    const timezone = await this.settings.timezone();
+    const today = businessDate(timezone, new Date());
+    const employees = await this.users.findAllActive();
+
+    const records = await this.records.find({
+      where: { attendanceDate: today },
+      relations: { sessions: true },
+    });
+    const recordByUser = new Map(records.map((record) => [record.userId, record]));
+    const onLeave = await this.leaveTypeNamesOn(today);
+
+    const members = employees.map((employee) => {
+      const record = recordByUser.get(employee.id);
+      const isOpen = record?.sessions.some((session) => session.endedAt === null) ?? false;
+      const leaveTypeName = onLeave.get(employee.id) ?? null;
+
+      return {
+        employee: toPersonSummary(employee),
+        presence: isOpen
+          ? ('CLOCKED_IN' as const)
+          : leaveTypeName
+            ? ('ON_LEAVE' as const)
+            : record
+              ? ('CLOCKED_OUT' as const)
+              : ('NOT_STARTED' as const),
+        firstClockInAt: record?.firstClockInAt?.toISOString() ?? null,
+        leaveTypeName,
+      };
+    });
+
+    return {
+      presentCount: members.filter((member) => member.presence === 'CLOCKED_IN').length,
+      onLeaveCount: members.filter((member) => member.presence === 'ON_LEAVE').length,
+      totalCount: members.length,
+      members,
+    };
+  }
+
+
+  /**
+   * Who arrived late today, and how many times each of them has this month.
+   *
+   * Both numbers are counted from `attendance_records` on every request. There is no stored
+   * counter anywhere, which is what makes the monthly tally reset on the first without a job
+   * having to run: the query simply asks about a different month. It is also why an HR
+   * correction to a past day is reflected at once, where a counter would hold the old value
+   * until somebody noticed it was wrong.
+   *
+   * `LATE` only. `BUFFER` is the grace period, and counting it here would mean telling
+   * somebody they were late on a day the policy said they were not.
+   */
+  async lateArrivalsToday(): Promise<LateArrivalsToday> {
+    const timezone = await this.settings.timezone();
+    const today = businessDate(timezone, new Date());
+    // First of the month, derived from today's own string rather than from a new Date: the
+    // month boundary has to be the organisation's, not the server's.
+    const monthStart = `${today.slice(0, 7)}-01`;
+
+    const [lateToday, monthlyTallies] = await Promise.all([
+      this.records.find({
+        where: { attendanceDate: today, attendanceStatus: AttendanceStatus.LATE },
+        relations: { user: { department: true, designation: true } },
+        order: { firstClockInAt: 'ASC' },
+      }),
+      this.lateDaysByUser(monthStart, today),
+    ]);
+
+    const items = await Promise.all(
+      lateToday
+        // A record whose user was hard-deleted, or which predates the join, has nothing to
+        // show against it.
+        .filter((record) => record.user !== null)
+        .map(async (record) => ({
+          employee: toPersonSummary(record.user),
+          clockInAt: record.firstClockInAt?.toISOString() ?? null,
+          minutesLate: await this.minutesLate(record),
+          lateDaysThisMonth: monthlyTallies.get(record.userId) ?? 1,
+        })),
+    );
+
+    return {
+      date: today,
+      monthLabel: new Date(`${monthStart}T12:00:00Z`).toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }),
+      // `clockInAt` is nullable on the row but never null for a LATE day -- the status is
+      // decided from the first clock-in -- so the narrowing is a formality the type needs.
+      items: items.map((item) => ({ ...item, clockInAt: item.clockInAt ?? '' })),
+    };
+  }
+
+  /**
+   * Late days per user across a date range, as one grouped query.
+   *
+   * One query rather than one per late employee: with a handful of people late on a given
+   * day that is the difference between one round trip and a dozen.
+   */
+  private async lateDaysByUser(from: string, to: string): Promise<Map<string, number>> {
+    const rows = await this.records
+      .createQueryBuilder('record')
+      .select('record.user_id', 'userId')
+      .addSelect('COUNT(*)', 'count')
+      .where('record.attendance_date BETWEEN :from AND :to', { from, to })
+      .andWhere('record.attendance_status = :status', { status: AttendanceStatus.LATE })
+      .groupBy('record.user_id')
+      .getRawMany<{ userId: string; count: string }>();
+
+    return new Map(rows.map((row) => [row.userId, Number(row.count)]));
+  }
+
+  /**
+   * How many minutes past their own on-time threshold somebody clocked in.
+   *
+   * Measured against the policy version frozen on the record rather than today's policy, so
+   * a day judged under last quarter's shift times keeps reading the way it did then. Null
+   * when the record predates versioning and there is nothing to measure against.
+   */
+  private async minutesLate(record: AttendanceRecordEntity): Promise<number | null> {
+    if (!record.firstClockInAt) {
+      return null;
+    }
+
+    const version = record.policyVersionId
+      ? await this.policyVersions.findOne({ where: { id: record.policyVersionId } })
+      : null;
+
+    if (!version) {
+      return null;
+    }
+
+    const timezone = await this.settings.timezone();
+    const seconds = compareClockTime(
+      businessTime(timezone, record.firstClockInAt),
+      version.onTimeUntil,
+    );
+
+    return seconds > 0 ? Math.round(seconds / 60) : null;
+  }
+
+
+  /**
+   * Lateness across one month, for any month there are records for.
+   *
+   * Reads history and holds no state, so a month asked about years from now answers exactly
+   * what it would have answered at the time. Attendance records are never deleted -- the only
+   * thing swept on a schedule is the *notification* about a clock-in, not the clock-in -- so
+   * "March last year" stays answerable indefinitely.
+   *
+   * Only employees with at least one late day are returned. A report where twenty-eight of
+   * thirty rows read zero buries the two that matter.
+   */
+  async lateReport(month: string): Promise<LateReport> {
+    // `month` is validated as `YYYY-MM` by the DTO, so the arithmetic below is safe.
+    const monthStart = `${month}-01`;
+    const monthEnd = lastDayOfMonth(month);
+
+    const records = await this.records.find({
+      where: {
+        attendanceDate: Between(monthStart, monthEnd),
+        attendanceStatus: AttendanceStatus.LATE,
+      },
+      relations: { user: { department: true, designation: true } },
+      order: { attendanceDate: 'ASC' },
+    });
+
+    // Policy versions are fetched once for the whole month rather than per record: a month of
+    // late arrivals references only a handful of versions, and one query beats fifty.
+    const versionIds = [
+      ...new Set(records.flatMap((record) => (record.policyVersionId ? [record.policyVersionId] : []))),
+    ];
+    const versions = versionIds.length
+      ? await this.policyVersions.find({ where: { id: In(versionIds) } })
+      : [];
+    const versionById = new Map(versions.map((version) => [version.id, version]));
+    const timezone = await this.settings.timezone();
+
+    const byUser = new Map<string, LateReportRow>();
+
+    for (const record of records) {
+      if (!record.user) {
+        continue;
+      }
+
+      const row = byUser.get(record.userId) ?? {
+        employee: toPersonSummary(record.user),
+        lateDays: 0,
+        dates: [],
+        totalMinutesLate: 0,
+      };
+
+      row.lateDays += 1;
+      row.dates.push(record.attendanceDate);
+
+      const version = record.policyVersionId ? versionById.get(record.policyVersionId) : undefined;
+
+      if (version && record.firstClockInAt) {
+        const seconds = compareClockTime(
+          businessTime(timezone, record.firstClockInAt),
+          version.onTimeUntil,
+        );
+        row.totalMinutesLate += seconds > 0 ? Math.round(seconds / 60) : 0;
+      }
+
+      byUser.set(record.userId, row);
+    }
+
+    const items = [...byUser.values()].sort(
+      // Worst first, and ties broken by name so the order is stable between requests.
+      (a, b) => b.lateDays - a.lateDays || a.employee.fullName.localeCompare(b.employee.fullName),
+    );
+
+    return {
+      month,
+      monthLabel: new Date(`${monthStart}T12:00:00Z`).toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }),
+      items,
+      totalLateDays: items.reduce((total, row) => total + row.lateDays, 0),
+    };
+  }
+
+  /** An HR correction. Recalculates worked time and clears the review flag. */
+  async correct(
+    recordId: string,
+    changes: { firstClockInAt?: Date; lastClockOutAt?: Date; note?: string },
+    actorUserId: string,
+  ): Promise<AttendanceDay> {
+    const record = await this.records.findOne({ where: { id: recordId } });
+
+    if (!record) {
+      throw new NotFoundException('Attendance record not found.');
+    }
+
+    await this.records.update(
+      { id: recordId },
+      {
+        ...(changes.firstClockInAt ? { firstClockInAt: changes.firstClockInAt } : {}),
+        ...(changes.lastClockOutAt ? { lastClockOutAt: changes.lastClockOutAt } : {}),
+        ...(changes.note === undefined ? {} : { note: changes.note }),
+        requiresReview: false,
+      },
+    );
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ATTENDANCE_CORRECTED,
+      entityType: 'attendance_record',
+      entityId: recordId,
+      oldValues: {
+        firstClockInAt: record.firstClockInAt?.toISOString() ?? null,
+        lastClockOutAt: record.lastClockOutAt?.toISOString() ?? null,
+      },
+      newValues: {
+        firstClockInAt: changes.firstClockInAt?.toISOString() ?? null,
+        lastClockOutAt: changes.lastClockOutAt?.toISOString() ?? null,
+      },
+    });
+
+    return toAttendanceDay(await this.records.findOneOrFail({ where: { id: recordId } }));
+  }
+
+  /** Days flagged for HR because the system had to close a session left open. */
+  async needingReview(): Promise<AttendanceDay[]> {
+    const records = await this.records.find({
+      where: { requiresReview: true },
+      order: { attendanceDate: 'DESC' },
+    });
+
+    return records.map(toAttendanceDay);
+  }
+
+  /**
+   * Closes any session still open from an earlier business date.
+   *
+   * Someone who forgets to clock out must not be blocked from starting the next day, but
+   * the guessed clock-out must not pass as fact either -- so the day is flagged for HR
+   * and the closure is recorded as `SYSTEM` in both the session and the audit trail.
+   */
+  private async closeStaleSessions(
+    manager: EntityManager,
+    userId: string,
+    today: string,
+    actorUserId: string,
+  ): Promise<void> {
+    const sessions = manager.getRepository(AttendanceSessionEntity);
+    const stale = await sessions.find({
+      where: { userId, endedAt: IsNull() },
+      relations: { attendanceRecord: true },
+    });
+    const expired = stale.filter((session) => session.attendanceRecord.attendanceDate < today);
+
+    for (const session of expired) {
+      await sessions.update(
+        { id: session.id },
+        { endedAt: new Date(), endedSource: AttendanceSource.SYSTEM },
+      );
+      await manager
+        .getRepository(AttendanceRecordEntity)
+        .update({ id: session.attendanceRecordId }, { requiresReview: true });
+      await this.recalculate(manager, session.attendanceRecordId);
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.ATTENDANCE_AUTO_CLOSED,
+          entityType: 'attendance_session',
+          entityId: session.id,
+          newValues: { attendanceDate: session.attendanceRecord.attendanceDate },
+        },
+        manager,
+      );
+
+      this.logger.warn(
+        `Auto-closed session ${session.id} left open on ${session.attendanceRecord.attendanceDate}`,
+      );
+    }
+  }
+
+  private async ensureRecord(
+    manager: EntityManager,
+    userId: string,
+    attendanceDate: string,
+  ): Promise<AttendanceRecordEntity> {
+    const records = manager.getRepository(AttendanceRecordEntity);
+    const existing = await records.findOne({ where: { userId, attendanceDate } });
+
+    if (existing) {
+      return existing;
+    }
+
+    return records.save(records.create({ userId, attendanceDate }));
+  }
+
+  /**
+   * Recomputes the day from its sessions.
+   *
+   * Worked time is the sum of completed sessions, never `lastClockOut - firstClockIn`,
+   * so a lunch break between two sessions is not counted as work.
+   */
+  private async recalculate(manager: EntityManager, recordId: string): Promise<void> {
+    const sessions = await manager
+      .getRepository(AttendanceSessionEntity)
+      .find({ where: { attendanceRecordId: recordId } });
+
+    const completed = sessions.filter((session) => session.endedAt !== null);
+    const lastClockOutAt = completed.reduce<Date | null>(
+      (latest, session) =>
+        !latest || (session.endedAt && session.endedAt > latest) ? session.endedAt : latest,
+      null,
+    );
+
+    await manager.getRepository(AttendanceRecordEntity).update(
+      { id: recordId },
+      {
+        lastClockOutAt,
+        totalWorkSeconds: completed.reduce(
+          (total, session) => total + elapsedSeconds(session.startedAt, session.endedAt),
+          0,
+        ),
+      },
+    );
+  }
+
+  /** Leave type name for one user on one date, when they have approved leave that day. */
+  private async leaveTypeNameOn(userId: string, date: string): Promise<string | null> {
+    return (await this.leaveTypeNamesOn(date, userId)).get(userId) ?? null;
+  }
+
+  /** Leave type names by user id for everyone on approved leave on a date. */
+  private async leaveTypeNamesOn(date: string, userId?: string): Promise<Map<string, string>> {
+    const days = await this.leaveDays.find({
+      where: {
+        leaveDate: date,
+        leaveRequest: {
+          status: LeaveRequestStatus.APPROVED,
+          ...(userId ? { userId } : {}),
+        },
+      },
+      relations: { leaveRequest: { leaveType: true } },
+    });
+
+    return new Map(
+      days
+        // A weekend inside a leave span is not itself leave.
+        .filter((day) => Number(day.dayFraction) > 0)
+        .map((day) => [day.leaveRequest.userId, day.leaveRequest.leaveType.name]),
+    );
+  }
+}
+
+/** ON_TIME up to the cutoff, BUFFER up to the buffer end, LATE after that. */
+export function classifyArrival(
+  clockInTime: string,
+  onTimeUntil: string,
+  bufferUntil: string,
+): AttendanceStatus {
+  if (compareClockTime(clockInTime, onTimeUntil) <= 0) {
+    return AttendanceStatus.ON_TIME;
+  }
+
+  return compareClockTime(clockInTime, bufferUntil) <= 0
+    ? AttendanceStatus.BUFFER
+    : AttendanceStatus.LATE;
+}
+
+/**
+ * The last calendar day of a `YYYY-MM` month, as `YYYY-MM-DD`.
+ *
+ * Day 0 of the *next* month is the last day of this one, which is how February gets 28 or 29
+ * without a leap-year rule written here. Built in UTC so a server's own timezone cannot shift
+ * the boundary onto a neighbouring day.
+ */
+function lastDayOfMonth(month: string): string {
+  const [year = '1970', index = '01'] = month.split('-');
+  const end = new Date(Date.UTC(Number(year), Number(index), 0));
+
+  return end.toISOString().slice(0, 10);
+}
+
+/** Seconds worked in a session, counting an open one up to now. */
+function elapsedSeconds(startedAt: Date, endedAt: Date | null): number {
+  return Math.max(0, Math.floor(((endedAt ?? new Date()).getTime() - startedAt.getTime()) / 1000));
+}
+
+function toAttendanceDay(record: AttendanceRecordEntity): AttendanceDay {
+  return {
+    id: record.id,
+    attendanceDate: record.attendanceDate,
+    firstClockInAt: record.firstClockInAt?.toISOString() ?? null,
+    lastClockOutAt: record.lastClockOutAt?.toISOString() ?? null,
+    attendanceStatus: record.attendanceStatus,
+    totalWorkSeconds: record.totalWorkSeconds,
+    requiresReview: record.requiresReview,
+    note: record.note,
+  };
+}

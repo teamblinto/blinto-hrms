@@ -1,0 +1,94 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, type EntityManager } from 'typeorm';
+
+import { AuditLogEntity } from '../../database/entities';
+
+/** Actions recorded in the audit trail. Verb-shaped so a log reads as a sentence. */
+export const AuditAction = {
+  SIGNUP_APPROVED: 'SIGNUP_APPROVED',
+  SIGNUP_REJECTED: 'SIGNUP_REJECTED',
+  EMPLOYEE_CREATED: 'EMPLOYEE_CREATED',
+  EMPLOYEE_UPDATED: 'EMPLOYEE_UPDATED',
+  EMPLOYEE_ROLE_CHANGED: 'EMPLOYEE_ROLE_CHANGED',
+  EMPLOYEE_STATUS_CHANGED: 'EMPLOYEE_STATUS_CHANGED',
+  EMPLOYEE_PASSWORD_RESET: 'EMPLOYEE_PASSWORD_RESET',
+  ANNOUNCEMENT_CREATED: 'ANNOUNCEMENT_CREATED',
+  ANNOUNCEMENT_UPDATED: 'ANNOUNCEMENT_UPDATED',
+  ANNOUNCEMENT_ARCHIVED: 'ANNOUNCEMENT_ARCHIVED',
+  EVENT_CREATED: 'EVENT_CREATED',
+  EVENT_UPDATED: 'EVENT_UPDATED',
+  EVENT_CANCELLED: 'EVENT_CANCELLED',
+  ATTENDANCE_AUTO_CLOSED: 'ATTENDANCE_AUTO_CLOSED',
+  ATTENDANCE_CORRECTED: 'ATTENDANCE_CORRECTED',
+  LEAVE_SUBMITTED: 'LEAVE_SUBMITTED',
+  LEAVE_UPDATED: 'LEAVE_UPDATED',
+  LEAVE_APPROVED: 'LEAVE_APPROVED',
+  LEAVE_REJECTED: 'LEAVE_REJECTED',
+  LEAVE_CANCELLED: 'LEAVE_CANCELLED',
+  LEAVE_BALANCE_ADJUSTED: 'LEAVE_BALANCE_ADJUSTED',
+  LEAVE_TYPE_CREATED: 'LEAVE_TYPE_CREATED',
+  LEAVE_TYPE_UPDATED: 'LEAVE_TYPE_UPDATED',
+  HOLIDAY_CREATED: 'HOLIDAY_CREATED',
+  HOLIDAY_UPDATED: 'HOLIDAY_UPDATED',
+  ATTENDANCE_POLICY_UPDATED: 'ATTENDANCE_POLICY_UPDATED',
+  ORGANIZATION_UPDATED: 'ORGANIZATION_UPDATED',
+} as const;
+
+export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
+
+export interface AuditRecordInput {
+  actorUserId: string | null;
+  action: AuditAction;
+  entityType: string;
+  entityId?: string | null;
+  oldValues?: Record<string, unknown> | null;
+  newValues?: Record<string, unknown> | null;
+}
+
+/**
+ * Writes the audit trail.
+ *
+ * Callers pass an `EntityManager` when the action belongs to a transaction, so the log
+ * entry commits or rolls back with the change it describes -- an audit line for an
+ * approval that never happened would be worse than no line at all.
+ *
+ * A failure to log outside a transaction is swallowed and reported to the application
+ * log: auditing must never be the reason a user's action fails.
+ */
+@Injectable()
+export class AuditService {
+  private readonly logger = new Logger(AuditService.name);
+
+  constructor(
+    @InjectRepository(AuditLogEntity)
+    private readonly logs: Repository<AuditLogEntity>,
+  ) {}
+
+  async record(input: AuditRecordInput, manager?: EntityManager): Promise<void> {
+    const repository = manager ? manager.getRepository(AuditLogEntity) : this.logs;
+    const entry = repository.create({
+      actorUserId: input.actorUserId,
+      action: input.action,
+      entityType: input.entityType,
+      entityId: input.entityId ?? null,
+      oldValues: input.oldValues ?? null,
+      newValues: input.newValues ?? null,
+    });
+
+    if (manager) {
+      await repository.save(entry);
+      return;
+    }
+
+    try {
+      await repository.save(entry);
+    } catch (error) {
+      this.logger.error(`Failed to write audit entry ${input.action}`, error as Error);
+    }
+  }
+
+  async list(limit = 100): Promise<AuditLogEntity[]> {
+    return this.logs.find({ order: { createdAt: 'DESC' }, take: limit });
+  }
+}

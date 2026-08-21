@@ -3,37 +3,53 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   Query,
 } from '@nestjs/common';
 import {
   ApiForbiddenResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import type { AuthenticatedUser, PaginatedResponse } from '@repo/types';
+import type {
+  AuthenticatedUser,
+  PaginatedResponse,
+  PendingSignup,
+  ProvisionedCredentials,
+} from '@repo/types';
+
+import { EventEmitter2 } from '@nestjs/event-emitter';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { Role, UserStatus } from '../../generated/prisma/enums';
+import { Role, UserStatus } from '../../database/enums';
+import { AuditAction, AuditService } from '../audit/audit.service';
+import { AuthenticatedUserDto, ProvisionedCredentialsDto } from '../auth/dto/auth-response.dto';
+import { PasswordService } from '../auth/password.service';
 import { TokenService } from '../auth/token.service';
+import { NotificationEvent } from '../notifications/notification-events';
 import { Permission } from '../rbac/permission';
 import { roleHasPermission } from '../rbac/role-permissions';
-import { AuthenticatedUserDto } from '../auth/dto/auth-response.dto';
-import { ListUsersDto } from './dto/list-users.dto';
+import { ApproveSignupDto } from './dto/approve-signup.dto';
+import { ListEmployeesDto, UpdateEmployeeDto } from './dto/employee.dto';
 import { UpdateUserRoleDto, UpdateUserStatusDto } from './dto/update-user-role.dto';
 import { toAuthenticatedUser } from './user.mapper';
 import { UsersService } from './users.service';
 
 /**
- * User administration, and the reference example of how RBAC is applied in this
+ * Employee administration, and the reference example of how RBAC is applied in this
  * codebase: capability decorators for blanket rules, an explicit in-handler check for
  * the "or it is your own record" case that a decorator cannot express.
  */
@@ -43,24 +59,29 @@ export class UsersController {
   constructor(
     private readonly users: UsersService,
     private readonly tokens: TokenService,
+    private readonly passwords: PasswordService,
+    private readonly bus: EventEmitter2,
+    private readonly audit: AuditService,
   ) {}
 
   @Get()
   @Permissions(Permission.USER_LIST)
-  @ApiOperation({ summary: 'List users (Admin and HR)' })
+  @ApiOperation({ summary: 'The employee directory (Admin and HR)' })
   @ApiOkResponse({ type: AuthenticatedUserDto, isArray: true })
   @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
-  async list(@Query() query: ListUsersDto): Promise<PaginatedResponse<AuthenticatedUser>> {
+  async list(@Query() query: ListEmployeesDto): Promise<PaginatedResponse<AuthenticatedUser>> {
     const { items, total } = await this.users.list({
       page: query.page,
       pageSize: query.pageSize,
       role: query.role,
       status: query.status,
+      departmentId: query.departmentId,
+      designationId: query.designationId,
       search: query.search,
     });
 
     return {
-      items: items.map(toAuthenticatedUser),
+      items: items.map((user) => toAuthenticatedUser(user)),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -68,8 +89,134 @@ export class UsersController {
     };
   }
 
+  @Get('signups')
+  @Permissions(Permission.SIGNUP_APPROVE)
+  @ApiOperation({
+    summary: 'Google signups waiting on a decision (Admin and HR)',
+    description:
+      'Oldest first. These rows hold an identity and nothing else -- no employee code, no meaningful role -- until one of them is approved.',
+  })
+  listSignups(): Promise<PendingSignup[]> {
+    return this.users.findPending().then((rows) =>
+      rows.map((row) => ({
+        id: row.id,
+        email: row.email,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        fullName: `${row.firstName} ${row.lastName}`.trim(),
+        avatarUrl: row.avatarUrl,
+        createdAt: row.createdAt.toISOString(),
+      })),
+    );
+  }
+
+  @Post('signups/:id/approve')
+  @Permissions(Permission.SIGNUP_APPROVE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Admit a signup and configure the account (Admin and HR)',
+    description:
+      'This is where the role, department, designation, and employee code are decided -- the account has none of them until now. Granting anything above EMPLOYEE additionally requires the role-management capability, so HR can admit an employee without being able to create an administrator.',
+  })
+  @ApiOkResponse({ type: AuthenticatedUserDto })
+  @ApiForbiddenResponse({ description: 'HR attempted to grant a role above EMPLOYEE.' })
+  async approveSignup(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ApproveSignupDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<AuthenticatedUser> {
+    const role = dto.role ?? Role.EMPLOYEE;
+
+    // The capability decorator lets HR through, because HR may admit people. What HR may
+    // not do is decide the access level, so the elevated case is checked here where the
+    // requested role is actually known.
+    if (role !== Role.EMPLOYEE && !roleHasPermission(actor.role, Permission.USER_MANAGE_ROLES)) {
+      throw new ForbiddenException({
+        code: 'INSUFFICIENT_PERMISSIONS',
+        message: 'Only an administrator can approve someone as HR or Admin.',
+      });
+    }
+
+    const user = await this.users.approveSignup(id, {
+      role,
+      departmentId: dto.departmentId ?? null,
+      designationId: dto.designationId ?? null,
+      joinedOn: dto.joinedOn ?? null,
+      approvedById: actor.id,
+    });
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      action: AuditAction.SIGNUP_APPROVED,
+      entityType: 'user',
+      entityId: user.id,
+      newValues: { role, via: 'google-signup' },
+    });
+
+    // Announced only now. A signup is not news until somebody has decided it is real, and
+    // this is the same event the workforce board and the bell already understand.
+    this.bus.emit(NotificationEvent.EMPLOYEE_JOINED, {
+      userId: user.id,
+      employeeName: `${user.firstName} ${user.lastName}`.trim(),
+      employeeCode: user.employeeCode ?? '',
+    });
+
+    return toAuthenticatedUser(user);
+  }
+
+  @Delete('signups/:id')
+  @Permissions(Permission.SIGNUP_APPROVE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Reject a signup and delete it (Admin and HR)',
+    description:
+      'A hard delete, unlike offboarding: a pending row owns no attendance or leave, and leaving it behind would block the address if the person were later meant to join.',
+  })
+  @ApiNoContentResponse({ description: 'The signup has been removed.' })
+  async rejectSignup(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<void> {
+    const user = await this.users.rejectSignup(id);
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.SIGNUP_REJECTED,
+      entityType: 'user',
+      entityId: id,
+      oldValues: { email: user.email, via: 'google-signup' },
+    });
+  }
+
+  @Get('me')
+  @Permissions(Permission.USER_READ_SELF)
+  @ApiOperation({ summary: 'Your own profile' })
+  @ApiOkResponse({ type: AuthenticatedUserDto })
+  me(@CurrentUser() actor: RequestUser): Promise<AuthenticatedUser> {
+    return this.findOne(actor.id, actor);
+  }
+
+  @Patch('me')
+  @Permissions(Permission.USER_UPDATE_SELF)
+  @ApiOperation({ summary: 'Update your own profile' })
+  @ApiOkResponse({ type: AuthenticatedUserDto })
+  async updateMe(
+    @Body() dto: UpdateEmployeeDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<AuthenticatedUser> {
+    // Department, designation, and joining date describe the employment, not the person,
+    // so they stay with HR even though the rest of the profile is self-service.
+    if (dto.departmentId !== undefined || dto.designationId !== undefined || dto.joinedOn !== undefined) {
+      throw new ForbiddenException(
+        'Department, job title, and joining date can only be changed by HR.',
+      );
+    }
+
+    return toAuthenticatedUser(await this.users.update(actor.id, dto));
+  }
+
   @Get(':id')
-  @ApiOperation({ summary: 'Fetch a user; anyone may fetch their own record' })
+  @ApiOperation({ summary: 'Fetch an employee; anyone may fetch their own record' })
   @ApiOkResponse({ type: AuthenticatedUserDto })
   @ApiNotFoundResponse({ description: 'User not found.' })
   async findOne(
@@ -82,7 +229,62 @@ export class UsersController {
       throw new ForbiddenException('You may only view your own profile.');
     }
 
-    return toAuthenticatedUser(await this.users.getById(id));
+    const user = await this.users.getById(id);
+    const policyVersion = await this.users.resolvePolicyVersion(
+      user,
+      new Date().toISOString().slice(0, 10),
+    );
+
+    return toAuthenticatedUser(user, { shiftStartTime: policyVersion?.workStartTime ?? null });
+  }
+
+  @Patch(':id')
+  @Permissions(Permission.USER_UPDATE_ANY)
+  @ApiOperation({ summary: "Update an employee's profile (Admin and HR)" })
+  @ApiOkResponse({ type: AuthenticatedUserDto })
+  async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateEmployeeDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<AuthenticatedUser> {
+    const updated = await this.users.update(id, dto);
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.EMPLOYEE_UPDATED,
+      entityType: 'user',
+      entityId: id,
+      newValues: dto as Record<string, unknown>,
+    });
+
+    return toAuthenticatedUser(updated);
+  }
+
+  @Post(':id/reset-password')
+  @Permissions(Permission.USER_RESET_PASSWORD)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Issue a new temporary password (Admin)',
+    description: 'Every session belonging to the account is revoked immediately.',
+  })
+  @ApiOkResponse({ type: ProvisionedCredentialsDto })
+  async resetPassword(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<ProvisionedCredentials> {
+    const temporaryPassword = this.passwords.generateTemporaryPassword();
+    const user = await this.users.setPassword(id, await this.passwords.hash(temporaryPassword), true);
+
+    // A reset exists because the old credentials are in doubt; leaving live sessions
+    // running would defeat it.
+    await this.tokens.revokeAllForUser(id);
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.EMPLOYEE_PASSWORD_RESET,
+      entityType: 'user',
+      entityId: id,
+    });
+
+    return { employee: toAuthenticatedUser(user), temporaryPassword };
   }
 
   @Patch(':id/role')
@@ -108,7 +310,17 @@ export class UsersController {
 
     await this.assertNotLastAdministrator(target.role, dto.role !== Role.ADMIN);
 
-    return toAuthenticatedUser(await this.users.updateRole(id, dto.role));
+    const updated = await this.users.updateRole(id, dto.role);
+    await this.audit.record({
+      actorUserId: actor.id,
+      action: AuditAction.EMPLOYEE_ROLE_CHANGED,
+      entityType: 'user',
+      entityId: id,
+      oldValues: { role: target.role },
+      newValues: { role: dto.role },
+    });
+
+    return toAuthenticatedUser(updated);
   }
 
   @Patch(':id/status')
@@ -140,6 +352,15 @@ export class UsersController {
       // Suspension must take effect immediately, not when the current tokens expire.
       await this.tokens.revokeAllForUser(id);
     }
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      action: AuditAction.EMPLOYEE_STATUS_CHANGED,
+      entityType: 'user',
+      entityId: id,
+      oldValues: { status: target.status },
+      newValues: { status: dto.status },
+    });
 
     return toAuthenticatedUser(updated);
   }

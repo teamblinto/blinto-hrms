@@ -39,6 +39,21 @@ export class PasswordService {
     return argon2.hash(plainPassword, this.options);
   }
 
+  /**
+   * A temporary password for an account an administrator has just created.
+   *
+   * Shown once and never stored in the clear. Built from grouped random characters so it
+   * can be read aloud or typed from a note without ambiguity, and it deliberately
+   * satisfies the same complexity rules a user-chosen password must meet.
+   */
+  generateTemporaryPassword(): string {
+    const groups = Array.from({ length: 3 }, () =>
+      randomBytes(3).toString('base64url').slice(0, 4),
+    );
+
+    return `${groups.join('-')}aA1!`;
+  }
+
   async verify(hash: string, plainPassword: string): Promise<boolean> {
     try {
       return await argon2.verify(hash, plainPassword);

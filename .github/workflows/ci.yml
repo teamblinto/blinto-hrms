@@ -1,9 +1,11 @@
 name: CI
 
+# Pull requests only. Pushes to `main` are covered by the CD workflow, which
+# runs the same gate before it builds anything, so duplicating it here would
+# just spend two runners to learn the same thing.
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}

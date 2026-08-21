@@ -1,0 +1,119 @@
+import { Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { OAuth2Client } from 'google-auth-library';
+
+import type { Environment } from '../../config/environment';
+import { AuthErrorCode } from './auth.constants';
+
+/** The claims this application needs from a Google identity token. */
+export interface GoogleIdentity {
+  /** Google's stable per-account identifier. Never reused, never changed by a rename. */
+  sub: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  avatarUrl: string | null;
+}
+
+/**
+ * Verifies the identity token produced by the Google sign-in button.
+ *
+ * The token is a JWT signed by Google, so verification is local: the library fetches and
+ * caches Google's public keys and checks the signature, the expiry, the issuer, and that
+ * the token was minted for *this* client. That last check is the one that matters --
+ * without it a token issued to any other application would be accepted here, which is the
+ * classic way this integration is broken.
+ *
+ * The OAuth client *secret* is deliberately unused. This is the identity-token flow: the
+ * browser obtains a signed assertion and posts it here, so there is no authorization code
+ * to exchange and no secret that would have to live on the server.
+ */
+@Injectable()
+export class GoogleAuthService {
+  private readonly logger = new Logger(GoogleAuthService.name);
+  private readonly clientId: string | undefined;
+  private readonly client: OAuth2Client;
+
+  constructor(config: ConfigService<Environment, true>) {
+    this.clientId = config.get('GOOGLE_CLIENT_ID', { infer: true });
+    this.client = new OAuth2Client(this.clientId);
+  }
+
+  /** False when no client ID is configured, which turns the sign-in button off. */
+  get isConfigured(): boolean {
+    return Boolean(this.clientId);
+  }
+
+  async verify(idToken: string): Promise<GoogleIdentity> {
+    if (!this.clientId) {
+      throw new ServiceUnavailableException({
+        code: AuthErrorCode.GOOGLE_NOT_CONFIGURED,
+        message: 'Google sign-in is not configured on this server.',
+      });
+    }
+
+    let payload;
+
+    try {
+      const ticket = await this.client.verifyIdToken({ idToken, audience: this.clientId });
+      payload = ticket.getPayload();
+    } catch (error) {
+      // Logged rather than returned: the caller learns the token was rejected, not which
+      // of the several checks rejected it.
+      this.logger.warn(`Rejected a Google token: ${(error as Error).message}`);
+      throw this.invalid();
+    }
+
+    if (!payload?.sub || !payload.email) {
+      throw this.invalid();
+    }
+
+    // Google will mint a token for an unverified address on a consumer account. Accepting
+    // one would let somebody claim an address they do not own -- and since sign-in links a
+    // matching address to an existing account, that would be a way in to it.
+    if (!payload.email_verified) {
+      throw new UnauthorizedException({
+        code: AuthErrorCode.GOOGLE_EMAIL_UNVERIFIED,
+        message: 'This Google account has not verified its email address.',
+      });
+    }
+
+    const { first, last } = splitName(payload);
+
+    return {
+      sub: payload.sub,
+      email: payload.email.trim().toLowerCase(),
+      firstName: first,
+      lastName: last,
+      avatarUrl: payload.picture ?? null,
+    };
+  }
+
+  private invalid(): UnauthorizedException {
+    return new UnauthorizedException({
+      code: AuthErrorCode.INVALID_GOOGLE_TOKEN,
+      message: 'Google sign-in could not be verified. Please try again.',
+    });
+  }
+}
+
+/**
+ * Google sends `given_name`/`family_name` for most accounts but only `name` for some.
+ *
+ * Both columns are NOT NULL, so a surname always has to be *something*: a single-word name
+ * yields an empty last name, which reads better in the interface than repeating the first.
+ */
+function splitName(payload: {
+  given_name?: string;
+  family_name?: string;
+  name?: string;
+  email?: string;
+}): { first: string; last: string } {
+  if (payload.given_name) {
+    return { first: payload.given_name, last: payload.family_name ?? '' };
+  }
+
+  const parts = (payload.name ?? payload.email?.split('@')[0] ?? 'Unknown').trim().split(/\s+/);
+
+  return { first: parts[0] ?? 'Unknown', last: parts.slice(1).join(' ') };
+}
