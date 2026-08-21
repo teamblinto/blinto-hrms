@@ -1,6 +1,12 @@
 import { Role } from '../../database/enums';
 import { ALL_PERMISSIONS, Permission } from './permission';
-import { roleHasEveryPermission, roleHasPermission, ROLE_PERMISSIONS } from './role-permissions';
+import {
+  assignableRoles,
+  canAssignRole,
+  roleHasEveryPermission,
+  roleHasPermission,
+  ROLE_PERMISSIONS,
+} from './role-permissions';
 
 describe('role permissions registry', () => {
   it('defines permissions for every role', () => {
@@ -19,8 +25,9 @@ describe('role permissions registry', () => {
     }
   });
 
-  it('withholds role and status management from HR', () => {
-    expect(roleHasPermission(Role.HR, Permission.USER_MANAGE_ROLES)).toBe(false);
+  it('withholds suspension from HR', () => {
+    // Role management is now HR's too, but bounded -- see the assignable-role tests
+    // below. Suspension is not, and stays with administrators.
     expect(roleHasPermission(Role.HR, Permission.USER_MANAGE_STATUS)).toBe(false);
   });
 
@@ -35,18 +42,22 @@ describe('role permissions registry', () => {
     expect(roleHasPermission(Role.EMPLOYEE, Permission.ATTENDANCE_CORRECT)).toBe(false);
   });
 
-  it('gives HR the operational capabilities but not account control', () => {
+  it('gives HR the operational capabilities but not the whole of account control', () => {
     expect(roleHasPermission(Role.HR, Permission.LEAVE_APPROVE)).toBe(true);
     expect(roleHasPermission(Role.HR, Permission.ATTENDANCE_CORRECT)).toBe(true);
     expect(roleHasPermission(Role.HR, Permission.CONFIG_HOLIDAYS)).toBe(true);
+    // People management: admitting, levelling up to HR, and offboarding.
+    expect(roleHasPermission(Role.HR, Permission.SIGNUP_APPROVE)).toBe(true);
+    expect(roleHasPermission(Role.HR, Permission.USER_MANAGE_ROLES)).toBe(true);
+    expect(roleHasPermission(Role.HR, Permission.USER_DELETE)).toBe(true);
 
-    expect(roleHasPermission(Role.HR, Permission.USER_MANAGE_ROLES)).toBe(false);
+    expect(roleHasPermission(Role.HR, Permission.USER_MANAGE_STATUS)).toBe(false);
     expect(roleHasPermission(Role.HR, Permission.CONFIG_ORGANIZATION)).toBe(false);
   });
 
   it('requires all listed permissions, not merely one', () => {
     expect(
-      roleHasEveryPermission(Role.HR, [Permission.USER_LIST, Permission.USER_MANAGE_ROLES]),
+      roleHasEveryPermission(Role.HR, [Permission.USER_LIST, Permission.USER_MANAGE_STATUS]),
     ).toBe(false);
     expect(roleHasEveryPermission(Role.HR, [Permission.USER_LIST, Permission.USER_READ_ANY])).toBe(
       true,
@@ -60,5 +71,47 @@ describe('role permissions registry', () => {
     expect(roleHasPermission(Role.EMPLOYEE, Permission.ATTENDANCE_BOARD)).toBe(true);
     expect(roleHasPermission(Role.EMPLOYEE, Permission.ATTENDANCE_READ_ANY)).toBe(false);
     expect(roleHasPermission(Role.HR, Permission.ATTENDANCE_READ_ANY)).toBe(true);
+  });
+
+  describe('assignable access levels', () => {
+    it('lets an administrator grant every level', () => {
+      expect(assignableRoles(Role.ADMIN)).toEqual([Role.ADMIN, Role.HR, Role.EMPLOYEE]);
+    });
+
+    it('lets HR grant up to its own level, but never admin', () => {
+      expect(assignableRoles(Role.HR)).toEqual([Role.HR, Role.EMPLOYEE]);
+      expect(canAssignRole(Role.HR, Role.HR)).toBe(true);
+      expect(canAssignRole(Role.HR, Role.EMPLOYEE)).toBe(true);
+      expect(canAssignRole(Role.HR, Role.ADMIN)).toBe(false);
+    });
+
+    it('gives an employee nothing to grant', () => {
+      expect(assignableRoles(Role.EMPLOYEE)).toEqual([]);
+
+      for (const role of Object.values(Role)) {
+        expect(canAssignRole(Role.EMPLOYEE, role)).toBe(false);
+      }
+    });
+
+    it('stops HR from demoting an administrator', () => {
+      // The controller asks twice: once for the level being granted, once for the level
+      // the account already holds. This is the second question, and it is the one that
+      // matters -- a level HR cannot grant is one it cannot take away either, or HR could
+      // demote every administrator and then promote itself.
+      expect(canAssignRole(Role.HR, Role.ADMIN)).toBe(false);
+      expect(canAssignRole(Role.ADMIN, Role.ADMIN)).toBe(true);
+    });
+
+    it('never lets a role grant a level above its own', () => {
+      // Stated as a property rather than three examples, so a role added later has to
+      // satisfy it too.
+      const rank: Record<Role, number> = { [Role.ADMIN]: 3, [Role.HR]: 2, [Role.EMPLOYEE]: 1 };
+
+      for (const actor of Object.values(Role)) {
+        for (const granted of assignableRoles(actor)) {
+          expect(rank[granted]).toBeLessThanOrEqual(rank[actor]);
+        }
+      }
+    });
   });
 });

@@ -54,7 +54,13 @@ export class JwtAuthGuard implements CanActivate {
     // user's role or status may have changed since the token was minted.
     const session = await this.tokens.loadLiveSessionForFamily(claims.fid);
 
-    if (session?.user.id !== claims.sub) {
+    // Optional all the way down to `id`, and the `user` link has to be. Offboarding
+    // soft-deletes the row, and a joined relation to a soft-deleted row comes back empty
+    // while the session row itself still loads -- so `session?.user.id` would read `id`
+    // off nothing and answer a removed employee with a 500 instead of "sign in again".
+    // Their sessions are revoked at the same moment, which should make this unreachable;
+    // it is written this way because "should" is doing a lot of work in a security check.
+    if (session?.user?.id !== claims.sub) {
       throw new UnauthorizedException({
         code: AuthErrorCode.INVALID_ACCESS_TOKEN,
         message: 'Session is no longer valid. Please sign in again.',

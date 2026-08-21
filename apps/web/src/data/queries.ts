@@ -12,6 +12,7 @@ import type {
   Notification,
   NotificationCategory,
   NotificationCounts,
+  Role,
   TeamDashboard,
 } from '@repo/types';
 
@@ -291,6 +292,55 @@ export function useRejectSignup() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.employees });
       await queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+    },
+  });
+}
+
+/**
+ * Changes an access level.
+ *
+ * Invalidates the session as well as the directory, because the person whose level changed
+ * may be looking at the application right now: their sidebar, their menus, and which routes
+ * they may open are all read from the cached session, and the server has already started
+ * answering according to the new level.
+ */
+export function useUpdateEmployeeRole() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, role }: { id: string; role: Role }) => employeesApi.updateRole(id, role),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.employees });
+      await queryClient.invalidateQueries({ queryKey: ['session'] });
+    },
+  });
+}
+
+/** Offboards an employee. Reversible; see {@link useRestoreEmployee}. */
+export function useRemoveEmployee() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => employeesApi.remove(id),
+    onSuccess: async () => {
+      // The directory, the dashboard head counts, and the workforce board all stop
+      // including this person, and each is cached separately.
+      await queryClient.invalidateQueries({ queryKey: queryKeys.employees });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.attendance });
+    },
+  });
+}
+
+export function useRestoreEmployee() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => employeesApi.restore(id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.employees });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.attendance });
     },
   });
 }

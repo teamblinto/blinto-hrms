@@ -21,6 +21,8 @@ import {
 import { formatMediumDate } from '@/lib/format';
 import { humanizeEnum } from '@/lib/labels';
 
+import { AccountAccessCard } from './account-access-card';
+
 /** The last 30 days, which is the window the attendance panel opens on. */
 function recentRange(): { from: string; to: string } {
   const iso = (date: Date): string => date.toISOString().slice(0, 10);
@@ -129,6 +131,8 @@ export function EmployeeDetailsPage(): React.JSX.Element {
           </dl>
         </div>
       </Card>
+
+      <AccountAccessCard person={person} />
 
       <div className="grid gap-5 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,340px)] xl:gap-8">
         <Card className="overflow-hidden">

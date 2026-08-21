@@ -70,5 +70,9 @@ export function toAuthenticatedUser(
     // Two ways in, and the profile screen has to word itself for whichever the reader has.
     hasPassword: user.hasPassword ?? Boolean(user.passwordHash),
     hasGoogle: user.googleSub !== null,
+    // Almost always null. It is non-null only on the two responses that deliberately
+    // return a removed employee -- the offboarding call itself, and the removed-employee
+    // list -- because every ordinary query filters those rows out before they get here.
+    deletedAt: user.deletedAt?.toISOString() ?? null,
   };
 }

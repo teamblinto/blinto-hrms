@@ -22,6 +22,7 @@ import type {
   PaginatedResponse,
   PendingSignup,
   PolicyBreakInput,
+  Role,
   TeamDashboard,
   TodayAttendance,
   WorkforceStatus,
@@ -156,6 +157,14 @@ export interface EmployeeFilters {
   search?: string;
   departmentId?: string;
   designationId?: string;
+  /**
+   * Show offboarded employees instead of current ones.
+   *
+   * Part of the filter rather than a separate call, so it takes part in the query key and
+   * the two lists cannot share a cache entry -- which would be how a removed person turns
+   * up in the directory after a refetch.
+   */
+  deleted?: boolean;
 }
 
 /** The profile fields a person may change about themselves. */
@@ -175,6 +184,9 @@ export const employeesApi = {
         search: filters.search,
         departmentId: filters.departmentId,
         designationId: filters.designationId,
+        // Omitted entirely unless asked for: the API treats any other value as the
+        // ordinary directory, and sending `false` would put a meaningless pair in the URL.
+        deleted: filters.deleted ? 'true' : undefined,
       },
     }),
 
@@ -196,6 +208,29 @@ export const employeesApi = {
 
   updateMe: (body: Partial<EmployeeProfileBody>): Promise<AuthenticatedUser> =>
     apiRequest('/users/me', { method: 'PATCH', body }),
+
+  /**
+   * Changes somebody's access level.
+   *
+   * The server decides whether the caller may: an administrator may set any level, HR may
+   * move somebody between Employee and HR but cannot grant Admin or alter an account that
+   * already holds it. The UI narrows the options to match, but the refusal is the server's.
+   */
+  updateRole: (id: string, role: Role): Promise<AuthenticatedUser> =>
+    apiRequest(`/users/${id}/role`, { method: 'PATCH', body: { role } }),
+
+  /**
+   * Offboards an employee. A soft delete: history survives and this is reversible.
+   *
+   * Returns the removed record rather than nothing, so the screen that asked can say who
+   * it was without having refetched a row that no longer appears in any list.
+   */
+  remove: (id: string): Promise<AuthenticatedUser> =>
+    apiRequest(`/users/${id}`, { method: 'DELETE' }),
+
+  /** Brings back an offboarded employee, employee code and history intact. */
+  restore: (id: string): Promise<AuthenticatedUser> =>
+    apiRequest(`/users/${id}/restore`, { method: 'POST' }),
 };
 
 /**

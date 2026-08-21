@@ -30,16 +30,24 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   [Role.ADMIN]: ALL_PERMISSIONS,
   // HR runs the day-to-day: the whole workforce, attendance corrections, leave
   // decisions, and the configuration those depend on. What it deliberately lacks is
-  // account control -- changing roles, suspending people -- which stays with
-  // administrators. HR may admit a new employee but not decide what access they get:
-  // approving with anything above EMPLOYEE needs USER_MANAGE_ROLES, which only an
-  // administrator holds.
+  // suspension and the organisation's own structure, which stay with administrators.
+  //
+  // Two account-shaped powers HR does hold, both bounded by ASSIGNABLE_ROLES below
+  // rather than by the capability alone: granting access levels up to HR, and
+  // offboarding. Somebody joining or leaving is an HR event, not an administrative one.
+  // The bound is what matters -- any capability HR could point at an administrator's
+  // account would be a way around the split.
   [Role.HR]: [
     ...SELF_PERMISSIONS,
     Permission.USER_READ_ANY,
     Permission.USER_LIST,
     Permission.USER_UPDATE_ANY,
     Permission.SIGNUP_APPROVE,
+    // Bounded: HR may grant EMPLOYEE or HR, never ADMIN, and may not change the level of
+    // an account that already holds ADMIN. See ASSIGNABLE_ROLES.
+    Permission.USER_MANAGE_ROLES,
+    // Bounded the same way: HR may offboard an employee, not an HR or admin account.
+    Permission.USER_DELETE,
     Permission.ATTENDANCE_BOARD,
     Permission.ATTENDANCE_READ_ANY,
     Permission.ATTENDANCE_CORRECT,
@@ -59,6 +67,44 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   // while "when did she arrive every day last month" is not.
   [Role.EMPLOYEE]: [...SELF_PERMISSIONS, Permission.ATTENDANCE_BOARD],
 };
+
+/**
+ * Which access levels each role may grant.
+ *
+ * Separate from the capability that guards the endpoint, and both are needed. The
+ * capability answers "may this person change access levels at all"; this answers "to
+ * what" -- and only the second can express the rule the organisation actually wants,
+ * which is that HR administers people up to its own level and no further.
+ *
+ * Listed most-privileged first, so a client can render the list in order without
+ * re-sorting it and without deciding the order itself.
+ *
+ * An employee gets an empty list rather than being absent from the table: "may grant
+ * nothing" is a real answer, and making it explicit means adding a role cannot
+ * accidentally inherit somebody else's grants.
+ */
+const ASSIGNABLE_ROLES: Record<Role, readonly Role[]> = {
+  [Role.ADMIN]: [Role.ADMIN, Role.HR, Role.EMPLOYEE],
+  [Role.HR]: [Role.HR, Role.EMPLOYEE],
+  [Role.EMPLOYEE]: [],
+};
+
+/** The access levels this role may hand out, most privileged first. */
+export function assignableRoles(actor: Role): readonly Role[] {
+  return ASSIGNABLE_ROLES[actor];
+}
+
+/**
+ * Whether `actor` may put somebody at `role`.
+ *
+ * Changing an existing account asks this twice -- once for the new level and once for the
+ * level the account already holds. The second call is the one that stops HR demoting an
+ * administrator: HR cannot grant ADMIN, so it cannot take it away either, and an account
+ * it may not create is an account it may not touch.
+ */
+export function canAssignRole(actor: Role, role: Role): boolean {
+  return assignableRoles(actor).includes(role);
+}
 
 export function permissionsForRole(role: Role): readonly Permission[] {
   return ROLE_PERMISSIONS[role];

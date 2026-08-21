@@ -64,6 +64,18 @@ export interface AuthenticatedUser extends PersonSummary {
   hasPassword: boolean;
   /** Whether a Google account is linked. Both can be true; at least one always is. */
   hasGoogle: boolean;
+  /**
+   * When this employee was offboarded, or null while they still work here.
+   *
+   * A soft delete, so the row outlives the employment: attendance records and leave
+   * history refer to it, and removing it would either fail on those references or change
+   * what a month that has already been reported on looks like.
+   *
+   * Carried on the profile rather than inferred from a status, because the two answer
+   * different questions -- a suspended account is still an employee, and a removed one is
+   * not -- and a single field could not be both at once.
+   */
+  deletedAt: string | null;
 }
 
 /** The same shape, named for the context it is read in. */

@@ -81,6 +81,14 @@ export class AuthenticatedUserDto implements AuthenticatedUser {
   @ApiProperty({ example: true, description: 'Whether a Google account is linked.' })
   hasGoogle!: boolean;
 
+  @ApiProperty({
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When this employee was offboarded, or null while they still work here. A soft delete, so attendance and leave history outlive the employment.',
+  })
+  deletedAt!: string | null;
+
   @ApiProperty({ format: 'date-time' })
   createdAt!: string;
 

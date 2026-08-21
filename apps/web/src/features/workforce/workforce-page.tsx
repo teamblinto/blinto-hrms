@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Avatar } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EnumBadge } from '@/components/ui/enum-badge';
 import { PageHeader } from '@/components/ui/page-header';
@@ -23,6 +24,15 @@ export function WorkforcePage(): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [page, setPage] = useState(1);
+  /*
+   * Current staff or former staff, never both at once.
+   *
+   * Mixing them would mean every row has to say which it is, and the one place that forgot
+   * would show somebody who left as though they still worked here. Two views, one of which
+   * is plainly labelled, is the honest arrangement -- and it gives a removed employee
+   * somewhere to be found, which is what makes restoring one possible at all.
+   */
+  const [showRemoved, setShowRemoved] = useState(false);
 
   const departments = useDepartments();
   // Filtering and paging happen on the server, so the table shows the whole workforce
@@ -32,6 +42,7 @@ export function WorkforcePage(): React.JSX.Element {
     pageSize: PAGE_SIZE,
     ...(query.trim() ? { search: query.trim() } : {}),
     ...(departmentId ? { departmentId } : {}),
+    ...(showRemoved ? { deleted: true } : {}),
   });
 
   const visible = data?.items ?? [];
@@ -42,7 +53,11 @@ export function WorkforcePage(): React.JSX.Element {
     <>
       <PageHeader
         title="Employee Directory"
-        description="Everyone with an account, and anyone waiting for one."
+        description={
+          showRemoved
+            ? 'People who have been removed. Their attendance and leave history are kept.'
+            : 'Everyone with an account, and anyone waiting for one.'
+        }
       />
 
       {/*
@@ -50,7 +65,7 @@ export function WorkforcePage(): React.JSX.Element {
         somebody waiting here is the only thing on this page that needs acting on. The
         panel hides itself when the queue is empty, and both HR and administrators see it.
       */}
-      <SignupApprovals />
+      {showRemoved ? null : <SignupApprovals />}
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <SearchInput
@@ -83,6 +98,23 @@ export function WorkforcePage(): React.JSX.Element {
             className="border-0 py-1 font-display text-lg font-bold text-ink-900 shadow-none"
           />
         </label>
+
+        {/*
+          A link rather than a tab strip or a toggle switch. Former employees are looked at
+          rarely -- to check a leaving date, or to undo a removal -- and giving that its own
+          permanent tab beside the directory would overstate how often anybody wants it.
+        */}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setShowRemoved((current) => !current);
+            // Page 4 of the directory is not page 4 of the removed list.
+            setPage(1);
+          }}
+        >
+          {showRemoved ? 'Back to the directory' : 'View removed employees'}
+        </Button>
       </div>
 
       <Card className="overflow-hidden">
@@ -140,7 +172,7 @@ export function WorkforcePage(): React.JSX.Element {
 
         {!isPending && total === 0 ? (
           <p className="px-6 py-10 text-center text-base text-ink-400">
-            No employees match that search.
+            {showRemoved ? 'Nobody has been removed.' : 'No employees match that search.'}
           </p>
         ) : null}
 
