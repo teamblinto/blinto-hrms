@@ -34,31 +34,37 @@ export class DashboardController {
   @ApiOkResponse({ description: "Today's status, balances, recent days, and the workforce board." })
   async employee(@CurrentUser('id') userId: string): Promise<EmployeeDashboard> {
     // Independent reads, so they run together rather than in sequence.
-    const [today, balances, lastWorkingDays, workforce] = await Promise.all([
+    const [today, balances, lastWorkingDays, workforce, lateToday] = await Promise.all([
       this.attendance.today(userId),
       this.leave.balancesFor(userId),
       this.attendance.recentWorkingDays(userId),
       this.attendance.workforceStatus(),
+      this.attendance.lateArrivalsToday(),
     ]);
 
-    return { today, balances, lastWorkingDays, workforce };
+    return { today, balances, lastWorkingDays, workforce, lateToday };
   }
 
   @Get('team')
   @Permissions(Permission.LEAVE_APPROVE)
   @ApiOperation({ summary: 'The Team Operations overview (HR and Admin)' })
-  async team(): Promise<TeamDashboard> {
-    const [workforce, pendingLeaveRequests, headCount, pendingLeaves] = await Promise.all([
-      this.attendance.workforceStatus(),
-      this.leave.pending(),
-      this.users.countActive(),
-      this.leave.countPending(),
-    ]);
+  async team(@CurrentUser('id') reviewerUserId: string): Promise<TeamDashboard> {
+    const [workforce, pendingLeaveRequests, headCount, pendingLeaves, lateToday] =
+      await Promise.all([
+        this.attendance.workforceStatus(),
+        // Both scoped to the viewer, so the queue and the metric above it agree, and neither
+        // offers a decision on the viewer's own request that the server would refuse.
+        this.leave.pending(reviewerUserId),
+        this.users.countActive(),
+        this.leave.countPending(reviewerUserId),
+        this.attendance.lateArrivalsToday(),
+      ]);
 
     return {
       metrics: { headCount, presentToday: workforce.presentCount, pendingLeaves },
       pendingLeaveRequests,
       workforce,
+      lateToday,
     };
   }
 }

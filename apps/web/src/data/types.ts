@@ -36,6 +36,13 @@ export interface Person {
 export interface CurrentUser extends Person {
   role: Role;
   employeeId: string;
+  /**
+   * Carried separately from the combined `name` because the API takes them separately, and
+   * splitting a full name back apart on the client guesses wrong the moment somebody has two
+   * given names or none.
+   */
+  firstName: string;
+  lastName: string;
   email: string;
   phone: string;
   department: string;
@@ -90,6 +97,14 @@ export interface TodayStatus {
 
 export interface LeaveRequest {
   id: string;
+  /**
+   * Who filed it.
+   *
+   * Carried even on a screen that only ever shows your own, because the edit controls key
+   * off it: a manager may approve or decline anybody's request but may only edit their own,
+   * and a component cannot enforce that without knowing whose it is.
+   */
+  employeeId: string;
   /** Needed to pre-select the type when editing, which the label alone cannot do. */
   leaveTypeId: string;
   kind: LeaveKind;

@@ -115,6 +115,22 @@
   }
 }
 
+/*
+ * The toast countdown.
+ *
+ * `scaleX` from a left origin rather than animating `width`: a transform is composited, so a
+ * bar draining on screen never costs a layout pass. The duration is set per toast inline,
+ * because it has to match that toast's own life exactly.
+ */
+@keyframes toast-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 @keyframes rise {
   from {
     opacity: 0;
@@ -127,9 +143,31 @@
     min-width: 320px;
   }
 
+  /*
+   * No image may exceed its container.
+   *
+   * This is what breaks under zoom: zooming in narrows the effective viewport while any
+   * height set in `rem` stays put, so an image sized by height alone keeps its aspect ratio
+   * and grows past the column edge. Capping the width here fixes it once for every image in
+   * the app rather than per call site, and `height: auto` keeps the ratio while it shrinks.
+   */
+  :where(img, svg, video, canvas) {
+    max-width: 100%;
+  }
+
+  :where(img, video) {
+    height: auto;
+  }
+
   body {
     margin: 0;
-    min-height: 100vh;
+    /*
+     * `dvh`, not `vh`. A phone browser measures `vh` against the viewport *without* its
+     * address bar, so `100vh` is taller than what is actually on screen and every
+     * full-height layout gains a scrollbar it did not ask for. `dvh` tracks the real height
+     * as the bar shows and hides.
+     */
+    min-height: 100dvh;
     background: var(--color-white);
     color: var(--color-ink-800);
     font-family: var(--font-sans);
@@ -150,6 +188,34 @@
   }
 
   /*
+   * A hand cursor on everything that does something when clicked.
+   *
+   * Tailwind v4's preflight deliberately leaves `button` at the browser default, which is an
+   * arrow -- so without this every button, tab, toggle, and notification row in the
+   * application looks inert under the pointer. Buttons are the majority of what a person
+   * clicks here, so stating it once is worth far more than remembering `cursor-pointer` at
+   * two hundred call sites.
+   *
+   * Wrapped in `:where()` so the whole rule carries zero specificity: any explicit
+   * `cursor-*` utility beats it. That is what lets the modal's invisible backdrop keep
+   * `cursor-default` -- it is a button only so that a click outside closes the dialog, and a
+   * hand cursor over the whole page would advertise something that is not there.
+   *
+   * `select` is included because it opens a menu, and the native arrow gives no hint of it.
+   */
+  :where(button, [role='button'], [role='switch'], [role='tab'], summary, select):not(
+      :disabled
+    ):not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
+  /* A control that cannot be used should say so rather than invite the click. */
+  :where(button, [role='button'], select, input, textarea):disabled,
+  :where([aria-disabled='true']) {
+    cursor: not-allowed;
+  }
+
+  /*
    * Keyboard focus, and only keyboard focus.
    *
    * A ring plus a halo rather than a bare outline: the outline states the boundary and the
@@ -165,6 +231,15 @@
 
   /* Respected everywhere: motion here is decoration, never information. */
   @media (prefers-reduced-motion: reduce) {
+    /*
+     * The countdown bar is removed rather than frozen: the blanket rule below collapses every
+     * animation to 0.01ms, which would empty the bar instantly and leave a full-width track
+     * that reads as a stalled progress indicator.
+     */
+    .toast-timer {
+      display: none;
+    }
+
     *,
     *::before,
     *::after {

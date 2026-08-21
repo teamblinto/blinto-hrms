@@ -28,13 +28,67 @@ afterEach(() => {
 });
 
 describe('App', () => {
+  it('holds a bootstrap account at the change-password screen and nowhere else', async () => {
+    // The seeded administrator arrives with a password that is written down in the project, so
+    // the whole application has to be out of reach until it is replaced. The server enforces
+    // this too -- `PasswordChangeGuard` refuses every route -- and this is the client half:
+    // the gate replaces the outlet, so the app shell never mounts and none of its queries run.
+    mockApi({ user: buildUser('ADMIN', { mustChangePassword: true }) });
+    renderApp('/dashboard');
+
+    expect(await screen.findByLabelText(/current password/i)).toBeInTheDocument();
+
+    // Not merely "the dashboard is absent": the navigation itself must not be reachable,
+    // otherwise the account could click straight past the gate.
+    expect(screen.queryByRole('navigation', { name: /main/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /today’s status/i })).not.toBeInTheDocument();
+  });
+
+  it('does not gate an ordinary account', async () => {
+    mockApi({ user: buildUser('ADMIN') });
+    renderApp('/dashboard');
+
+    expect(await screen.findByRole('heading', { name: /today’s status/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/current password/i)).not.toBeInTheDocument();
+  });
+
+  it('shows the sign-in form without the brand panel, which is desktop-only', async () => {
+    mockApi({ user: null });
+    renderApp('/login');
+
+    expect(await screen.findByRole('heading', { name: /^sign in$/i })).toBeInTheDocument();
+
+    /*
+     * The brand panel is present in the markup but carries `hidden lg:flex`, so a phone gets
+     * the form alone. Asserted through the class rather than by measuring, because jsdom does
+     * not evaluate media queries -- what can be checked is that the element opts out below
+     * `lg` and back in at it, which is the whole of the rule.
+     */
+    const heading = screen.getByRole('heading', { name: /everything hr, in one place/i });
+    const panel = heading.closest('section');
+    expect(panel).not.toBeNull();
+    expect(panel?.className).toContain('hidden');
+    expect(panel?.className).toContain('lg:flex');
+  });
+
+  it('keeps the Blinto logo on the sign-in screen for a phone', async () => {
+    // Hiding the panel would otherwise leave mobile completely unbranded, so the form carries
+    // its own logo -- and only below `lg`, since two logos on one screen is one too many.
+    mockApi({ user: null });
+    renderApp('/login');
+
+    await screen.findByRole('heading', { name: /^sign in$/i });
+
+    const logos = screen.getAllByAltText('Blinto');
+    expect(logos.length).toBeGreaterThanOrEqual(2);
+    expect(logos.some((logo) => logo.className.includes('lg:hidden'))).toBe(true);
+  });
+
   it('sends anonymous visitors to the login screen', async () => {
     mockApi({ user: null });
     renderApp('/dashboard');
 
-    expect(
-      await screen.findByRole('heading', { name: /^sign in$/i }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^sign in$/i })).toBeInTheDocument();
   });
 
   it('restores an existing session without signing in again', async () => {
@@ -140,5 +194,43 @@ describe('App', () => {
     renderApp('/workforce');
 
     expect(await screen.findByRole('heading', { name: /today’s status/i })).toBeInTheDocument();
+  });
+
+  it('shows today’s late arrivals with a monthly tally, to an employee', async () => {
+    // Every role sees this panel. Lateness already reaches everybody through the clock-in
+    // notifications, so restricting it to managers would hide nothing.
+    mockApi({ user: buildUser('EMPLOYEE') });
+    renderApp('/dashboard');
+
+    expect(await screen.findByRole('heading', { name: /late today/i })).toBeInTheDocument();
+    expect(screen.getByText('Mukta Rahman')).toBeInTheDocument();
+    // 18 minutes past their own on-time threshold, and their third late day this month.
+    expect(screen.getByText(/18m late/)).toBeInTheDocument();
+    expect(screen.getByTitle(/3 late days in August 2026/i)).toBeInTheDocument();
+  });
+
+  it('asks only for the signed-in employee’s leave, even as HR', async () => {
+    // The regression this guards: the list endpoint returns *everybody* when given no
+    // `userId` and the caller holds `leave:read:any`. An unscoped request therefore put the
+    // whole organisation's leave on a screen headed "My Leaves", and offered HR an Edit
+    // control on requests the API would refuse to let them change.
+    const hr = buildUser('HR');
+    mockApi({ user: hr });
+    renderApp('/leaves');
+
+    await screen.findByRole('heading', { name: /request history/i });
+
+    // The client calls `fetch` with a `URL`, so read `href`. Stringifying a `RequestInfo`
+    // blindly can yield "[object Object]" and the assertion would pass on nonsense.
+    const requested = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.map(([input]) => {
+        if (input instanceof URL) return input.href;
+
+        return typeof input === 'string' ? input : input.url;
+      })
+      .find((url) => url.includes('/leave/requests?'));
+
+    expect(requested).toContain(`userId=${hr.id}`);
   });
 });

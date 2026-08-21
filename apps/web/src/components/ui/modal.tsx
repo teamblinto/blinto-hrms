@@ -12,10 +12,17 @@ const FOCUSABLE =
 
 export type ModalSize = 'sm' | 'md' | 'lg';
 
+/**
+ * Panel widths.
+ *
+ * `min()` against the viewport rather than a bare pixel cap: at 200% zoom a 720px dialog is
+ * wider than the window, and the `sm:p-4` gutter around it stops being a gutter. The pixel
+ * value still wins on any ordinary screen.
+ */
 const SIZES: Record<ModalSize, string> = {
-  lg: 'max-w-[720px]',
-  md: 'max-w-[620px]',
-  sm: 'max-w-[500px]',
+  lg: 'sm:max-w-[min(720px,calc(100vw-2rem))]',
+  md: 'sm:max-w-[min(620px,calc(100vw-2rem))]',
+  sm: 'sm:max-w-[min(500px,calc(100vw-2rem))]',
 };
 
 export interface ModalProps {
@@ -118,16 +125,28 @@ export function Modal({
           // Square-bottomed and full-width on a phone, since it meets the screen edge there;
           // a floating rounded card from `sm` up.
           'animate-scale-in relative z-10 mt-auto w-full overflow-hidden rounded-t-2xl bg-white shadow-float sm:my-auto sm:rounded-2xl',
+          /*
+           * A column with a bounded height, which is the fix for a real bug: the cap used to
+           * sit on the body alone, so a tall form produced a panel of body + header + footer
+           * that overflowed the screen and pushed Save and Cancel off the bottom edge, out of
+           * reach. Capping the panel and letting only the body scroll keeps the buttons on
+           * screen at any height -- including a short window, or a page zoomed to 200%.
+           *
+           * `dvh` rather than `vh` because a phone browser's `vh` ignores its own address bar,
+           * which is how a dialog ends up taller than the space it actually has.
+           */
+          'flex max-h-[94dvh] flex-col sm:max-h-[88dvh]',
           SIZES[size],
           className,
         )}
       >
-        <header className="flex items-start gap-3 border-b border-line-200 bg-surface-muted px-4 py-4 sm:px-6 sm:py-5">
+        <header className="flex shrink-0 items-start gap-3 border-b border-line-200 bg-surface-muted px-4 py-4 sm:px-6 sm:py-5">
           {icon}
           <div className="min-w-0 flex-1">
             <h2
               id={titleId}
-              className="font-display text-[22px] leading-[1.4] font-bold tracking-tight text-ink-900"
+              // Steps down on a phone: 22px over two lines eats a third of a short dialog.
+              className="font-display text-lg leading-snug font-bold tracking-tight text-ink-900 sm:text-[22px] sm:leading-[1.4]"
             >
               {title}
             </h2>
@@ -142,13 +161,15 @@ export function Modal({
           </IconButton>
         </header>
 
-        {/* Taller on a phone: 70vh of a 667px screen is 467px, which cannot hold a form. */}
-        <div className="max-h-[78vh] overflow-y-auto px-4 py-5 sm:max-h-[70vh] sm:px-6 sm:py-6">
-          {children}
-        </div>
+        {/*
+          The only part that scrolls. `min-h-0` is what makes that work: a flex child defaults
+          to a minimum of its content, so without it the body refuses to shrink and pushes the
+          footer out of the panel instead of scrolling.
+        */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6">{children}</div>
 
         {footer ? (
-          <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-line-200 bg-surface-muted px-4 py-3.5 sm:px-6 sm:py-4">
+          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-line-200 bg-surface-muted px-4 py-3.5 sm:px-6 sm:py-4">
             {footer}
           </footer>
         ) : null}

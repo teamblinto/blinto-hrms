@@ -138,7 +138,13 @@ export function BroadcastDialog({
             disabled={saving}
             leadingIcon={<Icon src={sendIcon} size={16} className="brightness-0 invert" />}
           >
-            {saving ? 'Saving…' : editing ? 'Save Changes' : scheduled ? 'Schedule' : 'Broadcast Now'}
+            {saving
+              ? 'Saving…'
+              : editing
+                ? 'Save Changes'
+                : scheduled
+                  ? 'Schedule'
+                  : 'Broadcast Now'}
           </Button>
         </>
       }

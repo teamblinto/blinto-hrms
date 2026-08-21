@@ -18,6 +18,7 @@ import { toLeaveBalance, toLeaveRequest } from '@/data/adapters';
 import { useCreateLeaveRequest, useMyLeaveBalances, useMyLeaveRequests } from '@/data/queries';
 import type { LeaveKind, LeaveRequest } from '@/data/types';
 import { ApiError } from '@/lib/api-client';
+import { useToast } from '@/components/ui/toast-context';
 import { useExport } from '@/lib/use-export';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { useClearSection } from '@/features/notifications/use-clear-section';
@@ -62,8 +63,12 @@ export function LeavesPage(): React.JSX.Element {
   const csv = useExport();
 
   const balances = useMyLeaveBalances();
-  const requests = useMyLeaveRequests(page, PAGE_SIZE);
+  // Explicitly the signed-in employee. The list endpoint widens to the whole organisation
+  // when it is given no filter and the caller can read others, which is what put everybody's
+  // leave on this screen for HR and administrators.
+  const requests = useMyLeaveRequests(user.id, page, PAGE_SIZE);
   const createRequest = useCreateLeaveRequest();
+  const toast = useToast();
 
   const cards = (balances.data ?? []).map(toLeaveBalance);
   const visible: LeaveRequest[] = (requests.data?.items ?? []).map(toLeaveRequest);
@@ -87,12 +92,18 @@ export function LeavesPage(): React.JSX.Element {
         urgency: draft.urgency === 'emergency' ? 'EMERGENCY' : 'REGULAR',
       });
       setPage(1);
+      // The new request lands on page one of a list further down the screen, which on a phone
+      // is entirely out of view. Without this the form simply emptied itself, which reads as
+      // having lost the entry rather than filed it.
+      toast.success('Leave request submitted', {
+        description: 'HR has been notified. You will see the decision here and in your bell.',
+      });
     } catch (error) {
       // The API refuses overlapping ranges and cross-year spans by design, so its
       // message is the useful one to show rather than a generic failure.
-      setFormError(
-        error instanceof ApiError ? error.message : 'Could not submit the request.',
-      );
+      const message = error instanceof ApiError ? error.message : 'Could not submit the request.';
+      setFormError(message);
+      toast.error('Request not submitted', { description: message });
       throw error instanceof Error ? error : new Error('Submission failed');
     }
   }
@@ -145,7 +156,8 @@ export function LeavesPage(): React.JSX.Element {
               className="rounded-lg border border-line-400"
               disabled={csv.isPending}
               onClick={() => {
-                csv.run(() => exportsApi.leaveRequests());
+                // Scoped to this employee, matching the table it sits beside.
+                csv.run(() => exportsApi.leaveRequests({ userId: user.id }));
               }}
             >
               <Icon src={downloadIcon} size={14} />

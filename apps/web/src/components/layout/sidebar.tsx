@@ -1,8 +1,9 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 
 import logo from '@/assets/icons/logo-blinto.svg';
 import { navItemsFor, ROUTES } from '@/app/navigation';
 import { useNotificationCounts } from '@/data/queries';
+import { useSession } from '@/features/auth/session-context';
 import type { Role } from '@/data/types';
 import { cn } from '@/lib/cn';
 
@@ -37,6 +38,8 @@ function itemClass({ isActive }: { isActive: boolean }): string {
 
 export function Sidebar({ onNavigate, open, role }: SidebarProps): React.JSX.Element {
   const counts = useNotificationCounts();
+  const { signOut } = useSession();
+  const navigate = useNavigate();
 
   return (
     <aside
@@ -90,20 +93,45 @@ export function Sidebar({ onNavigate, open, role }: SidebarProps): React.JSX.Ele
         </nav>
       </div>
 
-      <NavLink
-        to={ROUTES.settings}
-        onClick={onNavigate}
-        className={({ isActive }) =>
-          cn(
-            'rounded-xl px-4 py-2.5 text-base transition-all duration-200 ease-out',
-            isActive
-              ? 'bg-white font-semibold text-brand-700 shadow-card'
-              : 'text-ink-700 hover:translate-x-0.5 hover:bg-white/80 hover:text-ink-900',
-          )
-        }
-      >
-        Settings
-      </NavLink>
+      {/*
+        Settings and sign-out sit together at the foot of the sidebar, away from the sections.
+        Neither is a place in the app the way the nav items are, and sign-out in particular
+        wants distance from anything clicked routinely.
+      */}
+      <div className="flex flex-col gap-1">
+        <NavLink
+          to={ROUTES.settings}
+          onClick={onNavigate}
+          className={({ isActive }) =>
+            cn(
+              'rounded-xl px-4 py-2.5 text-base transition-all duration-200 ease-out',
+              isActive
+                ? 'bg-white font-semibold text-brand-700 shadow-card'
+                : 'text-ink-700 hover:translate-x-0.5 hover:bg-white/80 hover:text-ink-900',
+            )
+          }
+        >
+          Settings
+        </NavLink>
+
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate();
+            // Replaced rather than pushed, so Back does not return to a page the session no
+            // longer reaches and bounce straight out again.
+            void signOut().then(() => navigate(ROUTES.login, { replace: true }));
+          }}
+          className={cn(
+            'rounded-xl px-4 py-2.5 text-left text-base transition-all duration-200 ease-out',
+            // Danger colouring only on hover: it is a destructive action, but a red item
+            // sitting in the sidebar all day reads as a warning about something being wrong.
+            'text-ink-700 hover:translate-x-0.5 hover:bg-danger-50 hover:text-danger-700',
+          )}
+        >
+          Log out
+        </button>
+      </div>
     </aside>
   );
 }

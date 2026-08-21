@@ -11,12 +11,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import {
-  ApiForbiddenResponse,
-  ApiNoContentResponse,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiForbiddenResponse, ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Announcement, PaginatedResponse } from '@repo/types';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -58,10 +53,7 @@ export class AnnouncementsController {
     @Query() query: ListAnnouncementsDto,
     @CurrentUser() user: RequestUser,
   ): Promise<PaginatedResponse<Announcement>> {
-    return this.announcements.list(
-      { page: query.page, pageSize: query.pageSize },
-      readerOf(user),
-    );
+    return this.announcements.list({ page: query.page, pageSize: query.pageSize }, readerOf(user));
   }
 
   @Get('feed')
@@ -130,10 +122,7 @@ function readerOf(user: RequestUser): AnnouncementReader {
  * Resolves the three ways a release time can be expressed into the one column that stores
  * it. `publishAt` wins over `publishNow` so that an explicit time is never overridden.
  */
-function resolvePublishAt(dto: {
-  publishAt?: string;
-  publishNow?: boolean;
-}): Date | null {
+function resolvePublishAt(dto: { publishAt?: string; publishNow?: boolean }): Date | null {
   if (dto.publishAt) {
     return new Date(dto.publishAt);
   }

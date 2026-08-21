@@ -30,12 +30,7 @@ import { CreateEventDialog } from './create-event-dialog';
 import { EventDetailsDialog } from './event-details-dialog';
 import { MonthGrid } from './month-grid';
 
-const LEGEND_ORDER: CalendarEventKind[] = [
-  'leave',
-  'company-event',
-  'holiday',
-  'anniversary',
-];
+const LEGEND_ORDER: CalendarEventKind[] = ['leave', 'company-event', 'holiday', 'anniversary'];
 
 /** Opens on the current month: real data, so there is no sample month to pin to. */
 function currentMonth(): Date {
@@ -144,7 +139,11 @@ export function CalendarPage(): React.JSX.Element {
         {isPending ? (
           // A grid-shaped placeholder rather than a sentence, so the month does not appear
           // to jump into place once the entries arrive.
-          <div role="status" aria-label="Loading the calendar" className="grid grid-cols-7 gap-px p-6">
+          <div
+            role="status"
+            aria-label="Loading the calendar"
+            className="grid grid-cols-7 gap-px p-6"
+          >
             {Array.from({ length: 35 }, (_, index) => (
               <Skeleton key={index} className="h-20 rounded-md" />
             ))}

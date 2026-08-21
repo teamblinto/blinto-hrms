@@ -10,6 +10,7 @@ import { AppController } from './app.controller';
 import { type Environment, validateEnvironment } from './config/environment';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { PasswordChangeGuard } from './common/guards/password-change.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { DatabaseModule } from './database/database.module';
@@ -100,9 +101,16 @@ import { UsersModule } from './modules/users/users.module';
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     // Order matters. Rate limiting runs first so abusive traffic is rejected before it
     // costs a token verification or a query; authentication then establishes the
-    // principal that the two authorization guards evaluate.
+    // principal that the authorization guards evaluate.
+    //
+    // `PasswordChangeGuard` sits immediately after authentication and before the role and
+    // permission checks, because it is not a question of what this account may do -- it is a
+    // question of whether the account may act at all yet. Answering it first also means an
+    // account owing a password change gets the same reason for every route, rather than
+    // "insufficient permissions" on some and a password message on others.
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PasswordChangeGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],

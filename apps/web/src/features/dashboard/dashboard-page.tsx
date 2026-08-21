@@ -4,15 +4,13 @@ import { ROUTES } from '@/app/navigation';
 import { ProfileBanner } from '@/components/layout/profile-banner';
 import { Button } from '@/components/ui/button';
 import { ErrorState, LoadingState } from '@/components/ui/states';
-import {
-  toLeaveBalance,
-  toTodayStatus,
-  toWorkforceMembers,
-  toWorkingDay,
-} from '@/data/adapters';
+import { toLeaveBalance, toTodayStatus, toWorkforceMembers, toWorkingDay } from '@/data/adapters';
+import { useToast } from '@/components/ui/toast-context';
+import { ApiError } from '@/lib/api-client';
 import { useClockMutation, useEmployeeDashboard } from '@/data/queries';
 import { useCurrentUser } from '@/features/auth/session-context';
 
+import { LateArrivalsCard } from './late-arrivals-card';
 import { LeaveBalancesCard } from './leave-balances-card';
 import { TodayStatusCard } from './today-status-card';
 import { WorkforceStatusCard } from './workforce-status-card';
@@ -23,6 +21,7 @@ export function DashboardPage(): React.JSX.Element {
   const navigate = useNavigate();
   const { data, error, isPending } = useEmployeeDashboard();
   const clock = useClockMutation();
+  const toast = useToast();
 
   if (isPending) {
     return <LoadingState cards={2} />;
@@ -44,21 +43,36 @@ export function DashboardPage(): React.JSX.Element {
 
   // Presence comes from the server, so the button reflects the actual session rather
   // than anything this tab happens to remember.
+  /**
+   * Clocking in or out, with the result stated.
+   *
+   * The card redraws on success, but the change is a time appearing in a field somebody is
+   * not necessarily looking at -- and on a phone the button and the field are not on screen
+   * together. Saying it outright is the difference between "did that register?" and knowing.
+   */
+  function clockFor(direction: 'in' | 'out'): void {
+    clock.mutate(direction, {
+      onSuccess: () => {
+        toast.success(direction === 'in' ? 'Clocked in' : 'Clocked out', {
+          description:
+            direction === 'in'
+              ? 'Your arrival has been recorded against today.'
+              : 'Your hours for today have been totalled.',
+        });
+      },
+      onError: (error) => {
+        toast.error(direction === 'in' ? 'Could not clock in' : 'Could not clock out', {
+          description:
+            error instanceof ApiError ? error.message : 'Please check your connection and retry.',
+        });
+      },
+    });
+  }
+
   const clockedIn = data.today.presence === 'CLOCKED_IN';
   const toggleClock = (): void => {
-    clock.mutate(clockedIn ? 'out' : 'in');
+    clockFor(clockedIn ? 'out' : 'in');
   };
-
-  // Admins see the org-wide roster where an employee sees their own balances.
-  const isAdmin = user.role === 'admin';
-
-  const workforceCard = (
-    <WorkforceStatusCard
-      members={members}
-      presentCount={data.workforce.presentCount}
-      onLeaveCount={data.workforce.onLeaveCount}
-    />
-  );
 
   return (
     <>
@@ -78,44 +92,49 @@ export function DashboardPage(): React.JSX.Element {
         }
       />
 
+      {/*
+        Two halves. The left one is itself split, so the workforce board and today's late
+        arrivals take a quarter of the page each: both answer "what is happening right now",
+        and neither needs half a screen to do it. The right half is the card about you.
+      */}
       <div className="stagger grid gap-5 sm:gap-6 xl:grid-cols-2 xl:gap-8">
-        {isAdmin ? (
-          workforceCard
-        ) : (
-          <LeaveBalancesCard
-            balances={balances}
-            onViewAll={() => void navigate(ROUTES.leaves)}
-            footer={
-              <Button fullWidth onClick={() => void navigate(ROUTES.leaves)}>
-                Request a Leave
-              </Button>
-            }
+        <div className="grid gap-5 sm:grid-cols-2 sm:gap-6">
+          <WorkforceStatusCard
+            members={members}
+            presentCount={data.workforce.presentCount}
+            onLeaveCount={data.workforce.onLeaveCount}
           />
-        )}
+          <LateArrivalsCard lateToday={data.lateToday} />
+        </div>
 
         <TodayStatusCard
           status={status}
           onCheckIn={() => {
-            clock.mutate('in');
+            clockFor('in');
           }}
           onCheckOut={() => {
-            clock.mutate('out');
+            clockFor('out');
           }}
         />
       </div>
 
+      {/*
+        Your own figures below the shared ones. Balances are shown to every role, including
+        administrators: an admin takes leave like anybody else, and the previous arrangement --
+        which gave them the workforce board *instead* -- is what let the board be rendered
+        twice on one screen without anyone noticing.
+      */}
       <div className="stagger grid gap-5 sm:gap-6 xl:grid-cols-2 xl:gap-8">
-        {isAdmin ? (
-          <>
-            <WorkingDaysCard days={workingDays} />
-            {workforceCard}
-          </>
-        ) : (
-          <>
-            {workforceCard}
-            <WorkingDaysCard days={workingDays} />
-          </>
-        )}
+        <LeaveBalancesCard
+          balances={balances}
+          onViewAll={() => void navigate(ROUTES.leaves)}
+          footer={
+            <Button fullWidth onClick={() => void navigate(ROUTES.leaves)}>
+              Request a Leave
+            </Button>
+          }
+        />
+        <WorkingDaysCard days={workingDays} />
       </div>
     </>
   );

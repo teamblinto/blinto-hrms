@@ -1,10 +1,4 @@
-import type {
-  EmployeeLeaveCase,
-  PayCycle,
-  PayrollMetrics,
-  PayrollRun,
-  Paystub,
-} from './types';
+import type { EmployeeLeaveCase, PayCycle, PayrollMetrics, PayrollRun, Paystub } from './types';
 
 /**
  * Sample data for the screens that have no backend yet.

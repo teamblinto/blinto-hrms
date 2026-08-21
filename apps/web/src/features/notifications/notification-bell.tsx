@@ -13,6 +13,9 @@ import {
   useNotifications,
 } from '@/data/queries';
 import { cn } from '@/lib/cn';
+import { isEnumToken } from '@/lib/labels';
+
+import { EnumBadge } from '@/components/ui/enum-badge';
 
 import { CategoryIcon } from './category-icon';
 
@@ -336,11 +339,20 @@ function NotificationRow({
         </span>
 
         {notification.body ? (
-          // Clamped to two lines: an announcement body can run long, and a row that grows
-          // to six lines destroys the scannability the whole panel depends on.
-          <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-ink-500">
-            {notification.body}
-          </span>
+          isEnumToken(notification.body) ? (
+            // A pill, in the colour the status means: the same `LATE` that is amber in the
+            // attendance table is amber here, because a reader should not have to learn a
+            // second vocabulary for the same value in a different place.
+            <span className="mt-1.5 block">
+              <EnumBadge value={notification.body} className="px-2 py-0.5 text-[11px]" />
+            </span>
+          ) : (
+            // Clamped to two lines: an announcement body can run long, and a row that grows
+            // to six lines destroys the scannability the whole panel depends on.
+            <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-ink-500">
+              {notification.body}
+            </span>
+          )
         ) : null}
       </span>
 

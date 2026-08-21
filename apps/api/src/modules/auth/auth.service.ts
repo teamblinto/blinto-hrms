@@ -113,7 +113,12 @@ export class AuthService {
     const identity = await this.google.verify(idToken);
 
     const linked = await this.users.findByGoogleSub(identity.sub);
-    const user = linked ?? (await this.linkOrRegister(identity));
+    const matched = linked ?? (await this.linkOrRegister(identity));
+
+    // Every sign-in, not only the first: the photo captured at signup goes stale, and Google's
+    // avatar URLs expire. Refreshing here is what stops an account being stuck with a broken
+    // image or none at all.
+    const user = await this.users.syncGoogleAvatar(matched, identity.avatarUrl);
 
     if (user.status === UserStatus.PENDING) {
       return {
@@ -241,7 +246,11 @@ export class AuthService {
     const byEmail = await this.users.findByEmail(identity.email);
 
     if (byEmail) {
-      return this.users.linkGoogle(byEmail.id, identity.sub, byEmail.avatarUrl ?? identity.avatarUrl);
+      return this.users.linkGoogle(
+        byEmail.id,
+        identity.sub,
+        byEmail.avatarUrl ?? identity.avatarUrl,
+      );
     }
 
     const created = await this.users.createPendingFromGoogle({

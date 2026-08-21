@@ -59,7 +59,9 @@ export function ChangePasswordGate(): React.JSX.Element {
   return (
     <main className="flex min-h-screen items-center justify-center bg-surface-subtle px-6 py-12">
       <Card className="w-full max-w-lg p-8">
-        <h1 className="font-display text-2xl font-bold tracking-tight text-ink-900 sm:text-3xl">Choose a new password</h1>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-ink-900 sm:text-3xl">
+          Choose a new password
+        </h1>
         <p className="mt-2 text-base text-ink-500">
           {`Welcome, ${user?.name ?? 'there'}. The password you were given is temporary — set your own to continue.`}
         </p>

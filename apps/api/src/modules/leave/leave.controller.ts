@@ -13,7 +13,13 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
-import { ApiConflictResponse, ApiOkResponse, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
+import {
+  ApiConflictResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiProduces,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { LeaveBalance, LeaveRequest, PaginatedResponse } from '@repo/types';
 import type { Response } from 'express';
 
@@ -158,9 +164,13 @@ export class LeaveController {
 
   @Get('requests/pending')
   @Permissions(Permission.LEAVE_APPROVE)
-  @ApiOperation({ summary: 'The approval queue, emergencies first' })
-  pending(): Promise<LeaveRequest[]> {
-    return this.leave.pending();
+  @ApiOperation({
+    summary: 'The approval queue, emergencies first',
+    description:
+      'Excludes your own request: deciding it is refused, so offering it as a decision would be a task that cannot be completed.',
+  })
+  pending(@CurrentUser('id') reviewerUserId: string): Promise<LeaveRequest[]> {
+    return this.leave.pending(reviewerUserId);
   }
 
   @Get('requests/:id')

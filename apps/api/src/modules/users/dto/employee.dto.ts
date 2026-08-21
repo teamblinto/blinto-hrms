@@ -80,7 +80,6 @@ export class InviteEmployeeDto {
   @IsOptional()
   @IsEnum(Role)
   role?: Role;
-
 }
 
 /** Fields an employee may change on their own profile, and HR on anyone's. */

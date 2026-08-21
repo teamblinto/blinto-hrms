@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import {
+  AttendancePolicyVersionEntity,
   AttendanceRecordEntity,
   AttendanceSessionEntity,
   LeaveRequestDayEntity,
@@ -13,6 +14,7 @@ import { AttendanceService } from './attendance.service';
 @Module({
   imports: [
     TypeOrmModule.forFeature([
+      AttendancePolicyVersionEntity,
       AttendanceRecordEntity,
       AttendanceSessionEntity,
       LeaveRequestDayEntity,

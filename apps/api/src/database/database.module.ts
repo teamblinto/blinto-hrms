@@ -9,14 +9,19 @@ import { SnakeNamingStrategy } from './naming.strategy';
 /**
  * Owns the single connection pool for the process.
  *
- * The entity list comes from the same `ENTITIES` array the migration CLI uses, so the
- * schema the application maps can never drift from the schema migrations generate.
- * `autoLoadEntities` stays on as well, which lets a feature module contribute an entity
- * through `TypeOrmModule.forFeature()` without editing this file.
+ * The entity list comes from the same `ENTITIES` array the migration CLI uses, so the schema
+ * the application maps can never drift from the schema migrations generate.
  *
- * The schema is applied by migrations rather than by `synchronize`, so that a change to
- * an entity cannot silently drop a column, and so the change that reaches production is
- * the one that was reviewed. Configuration refuses `DB_SYNCHRONIZE=true` in production.
+ * `autoLoadEntities` is deliberately off. With it on, an entity reaches the connection
+ * merely by being named in some module's `forFeature()`, whether or not it is in `ENTITIES`
+ * -- so the running application could map a table the migration CLI has never seen, and
+ * `migration:generate` would report no changes for a schema that is actually missing. Off,
+ * `ENTITIES` is the single list, and forgetting to add an entity there fails loudly at boot
+ * instead of quietly at deploy.
+ *
+ * The schema is applied by migrations rather than by `synchronize`, so that a change to an
+ * entity cannot silently drop a column, and so the change that reaches production is the one
+ * that was reviewed. Configuration refuses `DB_SYNCHRONIZE=true` in production.
  */
 @Global()
 @Module({
@@ -31,7 +36,7 @@ import { SnakeNamingStrategy } from './naming.strategy';
         password: config.getOrThrow<string>('DB_PASSWORD'),
         database: config.getOrThrow<string>('DB_DATABASE'),
         entities: ENTITIES,
-        autoLoadEntities: true,
+        autoLoadEntities: false,
         namingStrategy: new SnakeNamingStrategy(),
         synchronize: config.getOrThrow<boolean>('DB_SYNCHRONIZE'),
         logging: config.getOrThrow<boolean>('DB_LOGGING') ? 'all' : false,

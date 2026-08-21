@@ -148,7 +148,5 @@ export function TableHeadRow({
   children: ReactNode;
   className?: string;
 }): React.JSX.Element {
-  return (
-    <tr className={cn('border-b border-line-300 bg-surface-muted', className)}>{children}</tr>
-  );
+  return <tr className={cn('border-b border-line-300 bg-surface-muted', className)}>{children}</tr>;
 }

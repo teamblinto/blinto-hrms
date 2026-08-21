@@ -10,7 +10,11 @@ import type { ApiErrorResponse } from '@repo/types';
 import type { Request, Response } from 'express';
 import { EntityNotFoundError, type QueryFailedError } from 'typeorm';
 
-import { databaseErrorCode, isQueryFailedError, PostgresErrorCode } from '../../database/database-error';
+import {
+  databaseErrorCode,
+  isQueryFailedError,
+  PostgresErrorCode,
+} from '../../database/database-error';
 
 interface NormalisedError {
   status: number;

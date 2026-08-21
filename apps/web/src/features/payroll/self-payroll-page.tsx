@@ -83,12 +83,18 @@ export function SelfPayrollPage(): React.JSX.Element {
           >
             {PAYSTUBS.map((stub) => (
               <TableRow key={stub.id}>
-                <Td label="Pay date" className="text-lg text-ink-800">{formatLongDate(stub.payDate)}</Td>
+                <Td label="Pay date" className="text-lg text-ink-800">
+                  {formatLongDate(stub.payDate)}
+                </Td>
                 <Td label="Period" className="text-sm text-ink-400">
                   {`${formatDayInMonth(stub.periodStart)} - ${formatDayInMonth(stub.periodEnd)}`}
                 </Td>
-                <Td label="Gross" className="text-lg text-ink-800">{formatCurrency(stub.grossPay)}</Td>
-                <Td label="Net" className="text-lg text-ink-800">{formatCurrency(stub.netPay)}</Td>
+                <Td label="Gross" className="text-lg text-ink-800">
+                  {formatCurrency(stub.grossPay)}
+                </Td>
+                <Td label="Net" className="text-lg text-ink-800">
+                  {formatCurrency(stub.netPay)}
+                </Td>
                 <Td className="text-center">
                   <IconButton label={`Download paystub for ${formatLongDate(stub.payDate)}`}>
                     <Icon src={downloadBlue} size={18} />

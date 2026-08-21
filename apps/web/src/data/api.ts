@@ -2,6 +2,7 @@ import type {
   Announcement,
   ApproveSignupInput,
   AttendanceDay,
+  AttendancePolicy,
   AuthenticatedUser,
   AuthSessionResponse,
   CalendarEntry,
@@ -9,6 +10,7 @@ import type {
   EmployeeDashboard,
   GoogleSignInResponse,
   Holiday,
+  LateReport,
   LeaveBalance as ApiLeaveBalance,
   LeaveRequest as ApiLeaveRequest,
   LeaveType,
@@ -16,8 +18,10 @@ import type {
   Notification,
   NotificationCategory,
   NotificationCounts,
+  OrganizationSettings,
   PaginatedResponse,
   PendingSignup,
+  PolicyBreakInput,
   TeamDashboard,
   TodayAttendance,
   WorkforceStatus,
@@ -67,6 +71,25 @@ export const attendanceApi = {
   today: (): Promise<TodayAttendance> => apiRequest('/attendance/me/today'),
   recent: (): Promise<AttendanceDay[]> => apiRequest('/attendance/me/recent'),
   workforce: (): Promise<WorkforceStatus> => apiRequest('/attendance/workforce'),
+
+  /**
+   * Late arrivals for one calendar month. Admin and HR only.
+   *
+   * Any month there are records for: attendance history is never pruned, so a report on a
+   * month from two years ago answers exactly what it would have then.
+   */
+  lateReport: (month: string): Promise<LateReport> =>
+    apiRequest('/attendance/late-report', { query: { month } }),
+
+  /**
+   * One employee's attendance over a range. HR and administrators only.
+   *
+   * Deliberately separate from `/attendance/me/history`: reading a colleague's daily arrival
+   * times needs `attendance:read:any`, which an employee does not hold. The workforce board
+   * shows who is in right now and is open to everyone; this is a different question.
+   */
+  historyFor: (userId: string, from: string, to: string): Promise<AttendanceDay[]> =>
+    apiRequest(`/attendance/users/${userId}`, { query: { from, to } }),
 };
 
 export interface CreateLeaveRequestBody {
@@ -92,8 +115,21 @@ export const leaveApi = {
   balancesFor: (userId: string): Promise<ApiLeaveBalance[]> =>
     apiRequest(`/leave/balances/${userId}`),
 
-  myRequests: (page = 1, pageSize = 20): Promise<PaginatedResponse<ApiLeaveRequest>> =>
-    apiRequest('/leave/requests', { query: { page, pageSize } }),
+  /**
+   * One employee's own requests.
+   *
+   * `userId` is required rather than optional, and that is the fix for a real bug: the list
+   * endpoint returns *everybody* when no filter is given and the caller holds
+   * `leave:read:any`, so omitting it showed HR and administrators the whole organisation's
+   * leave on a screen headed "My Leaves". Making the parameter mandatory means a call site
+   * cannot forget it again.
+   */
+  myRequests: (
+    userId: string,
+    page = 1,
+    pageSize = 20,
+  ): Promise<PaginatedResponse<ApiLeaveRequest>> =>
+    apiRequest('/leave/requests', { query: { userId, page, pageSize } }),
 
   pending: (): Promise<ApiLeaveRequest[]> => apiRequest('/leave/requests/pending'),
 
@@ -169,9 +205,19 @@ export const employeesApi = {
  * every other call here: nothing is returned to render, the browser saves a file instead.
  */
 export const exportsApi = {
-  /** Own requests, or everyone's for HR and administrators. */
-  leaveRequests: (status?: string): Promise<void> =>
-    downloadFile('/leave/requests/export', { status }),
+  /**
+   * Leave history as CSV.
+   *
+   * `userId` narrows it to one employee, and a screen showing one person's history must pass
+   * it: the endpoint widens to the whole organisation for a caller who can read others, so an
+   * unscoped export from a personal page would hand HR a file that did not match what they
+   * were looking at.
+   */
+  leaveRequests: (options: { userId?: string; status?: string } = {}): Promise<void> =>
+    downloadFile('/leave/requests/export', {
+      userId: options.userId,
+      status: options.status,
+    }),
 
   attendance: (from: string, to: string, userId?: string): Promise<void> =>
     downloadFile('/attendance/export', { from, to, userId }),
@@ -180,12 +226,91 @@ export const exportsApi = {
     downloadFile('/calendar/export', { from, to }),
 };
 
+export interface LeaveTypeBody {
+  code: string;
+  name: string;
+  defaultDays: number;
+  color?: string;
+  isPaid?: boolean;
+  displayOrder?: number;
+}
+
+export interface AttendancePolicyBody {
+  workStartTime: string;
+  workEndTime: string;
+  onTimeUntil: string;
+  bufferUntil: string;
+  workingDays: number[];
+  breaks: PolicyBreakInput[];
+  effectiveFrom: string;
+}
+
 export const configurationApi = {
-  departments: (): Promise<NamedOption[]> => apiRequest('/configuration/departments'),
-  designations: (): Promise<NamedOption[]> => apiRequest('/configuration/designations'),
-  leaveTypes: (): Promise<LeaveType[]> => apiRequest('/configuration/leave-types'),
-  holidays: (year?: number): Promise<Holiday[]> =>
-    apiRequest('/configuration/holidays', { query: { year } }),
+  departments: (includeInactive = false): Promise<NamedOption[]> =>
+    apiRequest('/configuration/departments', { query: { includeInactive } }),
+  designations: (includeInactive = false): Promise<NamedOption[]> =>
+    apiRequest('/configuration/designations', { query: { includeInactive } }),
+
+  /**
+   * `includeInactive` exists for the settings screen only.
+   *
+   * Everywhere else wants active types, because an application form offering a retired
+   * category would let somebody file against it. Settings wants all of them, since
+   * reinstating one is impossible if it cannot be seen.
+   */
+  leaveTypes: (includeInactive = false): Promise<LeaveType[]> =>
+    apiRequest('/configuration/leave-types', { query: { includeInactive } }),
+
+  createLeaveType: (body: LeaveTypeBody): Promise<LeaveType> =>
+    apiRequest('/configuration/leave-types', { method: 'POST', body }),
+
+  /** No delete: retiring a type is `isActive: false`, so filed requests keep their label. */
+  updateLeaveType: (
+    id: string,
+    body: Partial<Omit<LeaveTypeBody, 'code'>> & {
+      isActive?: boolean;
+    },
+  ): Promise<LeaveType> =>
+    apiRequest(`/configuration/leave-types/${id}`, { method: 'PATCH', body }),
+
+  holidays: (year?: number, includeInactive = false): Promise<Holiday[]> =>
+    apiRequest('/configuration/holidays', { query: { year, includeInactive } }),
+
+  updateHoliday: (
+    id: string,
+    body: { name?: string; holidayDate?: string; isActive?: boolean },
+  ): Promise<Holiday> => apiRequest(`/configuration/holidays/${id}`, { method: 'PATCH', body }),
+
+  createDepartment: (name: string): Promise<NamedOption> =>
+    apiRequest('/configuration/departments', { method: 'POST', body: { name } }),
+
+  updateDepartment: (
+    id: string,
+    body: { name?: string; isActive?: boolean },
+  ): Promise<NamedOption> =>
+    apiRequest(`/configuration/departments/${id}`, { method: 'PATCH', body }),
+
+  createDesignation: (name: string): Promise<NamedOption> =>
+    apiRequest('/configuration/designations', { method: 'POST', body: { name } }),
+
+  updateDesignation: (
+    id: string,
+    body: { name?: string; isActive?: boolean },
+  ): Promise<NamedOption> =>
+    apiRequest(`/configuration/designations/${id}`, { method: 'PATCH', body }),
+
+  /** Null when nothing has been configured, which the seed makes unlikely. */
+  attendancePolicy: (): Promise<AttendancePolicy | null> =>
+    apiRequest('/configuration/attendance-policy'),
+
+  /** POST, not PATCH: this writes a new version rather than editing the current one. */
+  updateAttendancePolicy: (body: AttendancePolicyBody): Promise<AttendancePolicy> =>
+    apiRequest('/configuration/attendance-policy', { method: 'POST', body }),
+
+  organization: (): Promise<OrganizationSettings> => apiRequest('/configuration/organization'),
+
+  updateOrganization: (body: Partial<OrganizationSettings>): Promise<OrganizationSettings> =>
+    apiRequest('/configuration/organization', { method: 'PATCH', body }),
 };
 
 export const dashboardApi = {
@@ -248,8 +373,7 @@ export const announcementsApi = {
     apiRequest(`/announcements/${id}`, { method: 'PATCH', body }),
 
   /** Withdraws it. The row is archived, not deleted. */
-  archive: (id: string): Promise<void> =>
-    apiRequest(`/announcements/${id}`, { method: 'DELETE' }),
+  archive: (id: string): Promise<void> => apiRequest(`/announcements/${id}`, { method: 'DELETE' }),
 };
 
 /** Declaring a public holiday, which is what the calendar's "Public Holiday" type does. */

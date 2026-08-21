@@ -4,6 +4,9 @@ import { Reflector } from '@nestjs/core';
 import { Role, UserStatus } from '../../database/enums';
 import { Permission } from '../../modules/rbac/permission';
 import type { RequestUser } from '../types/request-user';
+import { ALLOW_PASSWORD_CHANGE_KEY } from '../decorators/allow-password-change.decorator';
+import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { PasswordChangeGuard } from './password-change.guard';
 import { PermissionsGuard } from './permissions.guard';
 import { RolesGuard } from './roles.guard';
 
@@ -114,5 +117,70 @@ describe('PermissionsGuard', () => {
 
     expect(() => guard.canActivate(buildContext(buildUser(Role.HR)))).toThrow(ForbiddenException);
     expect(guard.canActivate(buildContext(buildUser(Role.ADMIN)))).toBe(true);
+  });
+});
+
+describe('PasswordChangeGuard', () => {
+  const reflector = new Reflector();
+  const guard = new PasswordChangeGuard(reflector);
+
+  /** Neither `@Public()` nor `@AllowPasswordChange()`, which is every ordinary route. */
+  function ordinaryRoute(): void {
+    vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue(undefined);
+  }
+
+  function markedWith(key: string): void {
+    vi.spyOn(reflector, 'getAllAndOverride').mockImplementation((metadataKey: unknown) =>
+      metadataKey === key ? true : undefined,
+    );
+  }
+
+  function owing(): RequestUser {
+    return { ...buildUser(Role.ADMIN), mustChangePassword: true };
+  }
+
+  it('lets an ordinary account through', () => {
+    ordinaryRoute();
+
+    expect(guard.canActivate(buildContext(buildUser(Role.EMPLOYEE)))).toBe(true);
+  });
+
+  it('refuses an account that still owes a password change', () => {
+    // The web client redirects such an account to a change-password screen, but a client
+    // cannot enforce anything -- the session cookie is valid and `curl` does not run the
+    // router. This is what makes a known bootstrap password safe to ship.
+    ordinaryRoute();
+
+    expect(() => guard.canActivate(buildContext(owing()))).toThrow(ForbiddenException);
+  });
+
+  it('refuses the highest privilege just the same', () => {
+    // An administrator is exactly the account most likely to be holding a default password.
+    ordinaryRoute();
+
+    expect(() => guard.canActivate(buildContext(owing()))).toThrow(ForbiddenException);
+  });
+
+  it('allows a route marked as the way out', () => {
+    // Changing the password, reading your session, and signing out have to stay reachable,
+    // otherwise the account is locked out with no means of fixing it.
+    markedWith(ALLOW_PASSWORD_CHANGE_KEY);
+
+    expect(guard.canActivate(buildContext(owing()))).toBe(true);
+  });
+
+  it('ignores public routes', () => {
+    // Signing in must work for an account in this state: it is how the session that fixes
+    // the problem is obtained in the first place.
+    markedWith(IS_PUBLIC_KEY);
+
+    expect(guard.canActivate(buildContext(owing()))).toBe(true);
+  });
+
+  it('has nothing to say about an unauthenticated request', () => {
+    // `JwtAuthGuard` runs first and has already refused it.
+    ordinaryRoute();
+
+    expect(guard.canActivate(buildContext(undefined))).toBe(true);
   });
 });

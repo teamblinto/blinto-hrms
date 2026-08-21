@@ -67,6 +67,8 @@ export function toCurrentUser(user: AuthenticatedUser): CurrentUser {
   return {
     id: user.id,
     name: user.fullName,
+    firstName: user.firstName,
+    lastName: user.lastName,
     title: user.designation ?? '',
     ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
     role: toRole(user.role),
@@ -180,6 +182,7 @@ const STATUS_BY_API: Record<string, RequestStatus> = {
 export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {
   return {
     id: request.id,
+    employeeId: request.employee.id,
     leaveTypeId: request.leaveTypeId,
     kind: request.leaveTypeName.toLowerCase().replace(/\s+leave$/, '') as LeaveRequest['kind'],
     label: request.leaveTypeName,

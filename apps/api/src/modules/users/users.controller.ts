@@ -206,7 +206,11 @@ export class UsersController {
   ): Promise<AuthenticatedUser> {
     // Department, designation, and joining date describe the employment, not the person,
     // so they stay with HR even though the rest of the profile is self-service.
-    if (dto.departmentId !== undefined || dto.designationId !== undefined || dto.joinedOn !== undefined) {
+    if (
+      dto.departmentId !== undefined ||
+      dto.designationId !== undefined ||
+      dto.joinedOn !== undefined
+    ) {
       throw new ForbiddenException(
         'Department, job title, and joining date can only be changed by HR.',
       );
@@ -272,7 +276,11 @@ export class UsersController {
     @CurrentUser('id') actorUserId: string,
   ): Promise<ProvisionedCredentials> {
     const temporaryPassword = this.passwords.generateTemporaryPassword();
-    const user = await this.users.setPassword(id, await this.passwords.hash(temporaryPassword), true);
+    const user = await this.users.setPassword(
+      id,
+      await this.passwords.hash(temporaryPassword),
+      true,
+    );
 
     // A reset exists because the old credentials are in doubt; leaving live sessions
     // running would defeat it.

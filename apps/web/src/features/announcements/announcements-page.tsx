@@ -74,7 +74,6 @@ export function AnnouncementsPage(): React.JSX.Element {
       />
 
       <Card className="overflow-hidden">
-
         <DataTable
           label="Active announcements"
           minWidth={900}
@@ -97,7 +96,9 @@ export function AnnouncementsPage(): React.JSX.Element {
                   <p className="font-bold text-ink-800">{announcement.subject}</p>
                   <p className="mt-1 text-sm text-ink-500">{announcement.summary}</p>
                 </Td>
-                <Td label="Audience" className="text-ink-700">{announcement.audience}</Td>
+                <Td label="Audience" className="text-ink-700">
+                  {announcement.audience}
+                </Td>
                 <Td label="Date">
                   <span className="block text-ink-700">{published.date}</span>
                   <span className="block text-sm text-ink-400">{published.time}</span>

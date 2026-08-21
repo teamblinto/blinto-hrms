@@ -45,6 +45,17 @@ export interface OrganizationSettings {
   currencyCode: string;
 }
 
+/** One named slot in the working day: a name and the time it runs. */
+export interface PolicyBreak {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+}
+
+/** A slot being created or replaced, before the server has given it an id. */
+export type PolicyBreakInput = Omit<PolicyBreak, 'id'>;
+
 export interface AttendancePolicy {
   id: string;
   name: string;
@@ -52,20 +63,21 @@ export interface AttendancePolicy {
   workEndTime: string;
   onTimeUntil: string;
   bufferUntil: string;
-  /** ISO weekdays, 1 = Monday. */
+  /**
+   * ISO weekdays that are *working* days, 1 = Monday through 7 = Sunday.
+   *
+   * The weekend is the complement of this rather than a field of its own, so the two can
+   * never disagree: a Friday-Saturday weekend is `[7, 1, 2, 3, 4]`.
+   */
   workingDays: number[];
+  /** Breakfast, lunch, and any others HR has defined, in start-time order. */
+  breaks: PolicyBreak[];
   effectiveFrom: string;
   version: number;
 }
 
 /** How a day was classified. `PRESENT` is the roll-up the tables display. */
-export type AttendanceStatus =
-  | 'ON_TIME'
-  | 'BUFFER'
-  | 'LATE'
-  | 'ABSENT'
-  | 'ON_LEAVE'
-  | 'HOLIDAY';
+export type AttendanceStatus = 'ON_TIME' | 'BUFFER' | 'LATE' | 'ABSENT' | 'ON_LEAVE' | 'HOLIDAY';
 
 /** Whether someone is working right now. Derived from an open session, never stored. */
 export type PresenceState = 'CLOCKED_IN' | 'CLOCKED_OUT' | 'ON_LEAVE' | 'NOT_STARTED';
@@ -116,6 +128,61 @@ export interface WorkforceStatus {
   onLeaveCount: number;
   totalCount: number;
   members: WorkforceMemberStatus[];
+}
+
+/**
+ * Somebody who arrived late today, and how often they have this month.
+ *
+ * Both figures are counted from `attendance_records` at request time rather than stored.
+ * That is what makes the monthly tally reset on the first of the month without anything
+ * having to run: the query simply asks about a different month. It also means an HR
+ * correction to a past day changes the count immediately, where a stored counter would keep
+ * the old number until somebody noticed.
+ */
+export interface LateArrival {
+  employee: PersonSummary;
+  /** When they clocked in today. */
+  clockInAt: string;
+  /** Minutes past the moment their own shift stopped counting as on time. */
+  minutesLate: number | null;
+  /** Days late so far this calendar month, today included. */
+  lateDaysThisMonth: number;
+}
+
+/** One employee's lateness across a chosen month. */
+export interface LateReportRow {
+  employee: PersonSummary;
+  /** Days classified LATE in the month. */
+  lateDays: number;
+  /** Those dates, so a reader can see the pattern rather than only the total. */
+  dates: string[];
+  /** Total minutes past their own on-time threshold across those days. */
+  totalMinutesLate: number;
+}
+
+/**
+ * A month's late-arrival report.
+ *
+ * Reads history rather than any running total, so a month can be asked about years later and
+ * answers the same. Attendance records are never deleted, which is what makes that true.
+ */
+export interface LateReport {
+  /** The month asked for, as `YYYY-MM`. */
+  month: string;
+  monthLabel: string;
+  /** Employees with at least one late day, worst first. */
+  items: LateReportRow[];
+  /** Late days across everybody, for the header figure. */
+  totalLateDays: number;
+}
+
+/** Today's late arrivals, with the month they belong to so a client can label the total. */
+export interface LateArrivalsToday {
+  /** `YYYY-MM-DD` in the organisation's timezone, so "today" is unambiguous. */
+  date: string;
+  /** The month the tallies cover, e.g. "August 2026". */
+  monthLabel: string;
+  items: LateArrival[];
 }
 
 export type LeaveRequestStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
@@ -180,6 +247,13 @@ export interface EmployeeDashboard {
   balances: LeaveBalance[];
   lastWorkingDays: AttendanceDay[];
   workforce: WorkforceStatus;
+  /**
+   * Shown to every role, deliberately.
+   *
+   * Lateness is already visible to everyone through the clock-in notifications, so keeping
+   * it from the dashboard would hide nothing while making the board less useful.
+   */
+  lateToday: LateArrivalsToday;
 }
 
 /** The Team Operations header tiles. */
@@ -193,6 +267,7 @@ export interface TeamDashboard {
   metrics: TeamMetrics;
   pendingLeaveRequests: LeaveRequest[];
   workforce: WorkforceStatus;
+  lateToday: LateArrivalsToday;
 }
 
 export interface AuditLogEntry {
@@ -302,11 +377,7 @@ export interface CompanyEvent {
  * ------------------------------------------------------------------ */
 
 export type NotificationCategory =
-  | 'LEAVE'
-  | 'ANNOUNCEMENT'
-  | 'CALENDAR'
-  | 'ATTENDANCE'
-  | 'WORKFORCE';
+  'LEAVE' | 'ANNOUNCEMENT' | 'CALENDAR' | 'ATTENDANCE' | 'WORKFORCE';
 
 export type NotificationType =
   | 'LEAVE_REQUESTED'

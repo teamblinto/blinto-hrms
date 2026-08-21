@@ -15,7 +15,10 @@ import { vi } from 'vitest';
  * the contract without the test suite noticing.
  */
 
-export function buildUser(role: Role, overrides: Partial<AuthenticatedUser> = {}): AuthenticatedUser {
+export function buildUser(
+  role: Role,
+  overrides: Partial<AuthenticatedUser> = {},
+): AuthenticatedUser {
   return {
     id: '11111111-1111-4111-8111-111111111111',
     employeeCode: 'BLT-0002',
@@ -118,6 +121,30 @@ export function buildDashboard(): EmployeeDashboard {
         },
       ],
     },
+    lateToday: {
+      date: '2026-08-18',
+      monthLabel: 'August 2026',
+      items: [
+        {
+          // Deliberately somebody other than the colleague on the workforce board: the two
+          // panels are independent, and reusing one person would let a test pass while the
+          // page rendered the same list twice.
+          employee: {
+            id: '66666666-6666-4666-8666-666666666666',
+            employeeCode: 'BLT-0004',
+            firstName: 'Mukta',
+            lastName: 'Rahman',
+            fullName: 'Mukta Rahman',
+            designation: 'QA Engineer',
+            department: 'Engineering',
+            avatarUrl: null,
+          },
+          clockInAt: '2026-08-18T03:08:00.000Z',
+          minutesLate: 18,
+          lateDaysThisMonth: 3,
+        },
+      ],
+    },
   };
 }
 
@@ -128,6 +155,7 @@ export function buildTeamDashboard(): TeamDashboard {
     metrics: { headCount: 15, presentToday: 12, pendingLeaves: 4 },
     pendingLeaveRequests: [],
     workforce: dashboard.workforce,
+    lateToday: dashboard.lateToday,
   };
 }
 

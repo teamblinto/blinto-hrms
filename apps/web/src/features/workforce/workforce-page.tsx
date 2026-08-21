@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import { ROUTES } from '@/app/navigation';
 import { Avatar } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
 import { EnumBadge } from '@/components/ui/enum-badge';
@@ -10,12 +9,17 @@ import { SearchInput, Select } from '@/components/ui/input';
 import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { useDepartments, useEmployees } from '@/data/queries';
+import { useClearSection } from '@/features/notifications/use-clear-section';
 
 import { SignupApprovals } from './signup-approvals';
 
 const PAGE_SIZE = 10;
 
 export function WorkforcePage(): React.JSX.Element {
+  // A count beside "Workforce" claims somebody joined, left, or is awaiting approval. Opening
+  // the page is what answers that claim, so it is what retires the number.
+  useClearSection('WORKFORCE');
+
   const [query, setQuery] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [page, setPage] = useState(1);
@@ -96,14 +100,19 @@ export function WorkforcePage(): React.JSX.Element {
         >
           {visible.map((employee) => (
             <TableRow key={employee.id}>
+              {/* The link fills the cell, so the pointer is honest across the whole of it. */}
               <Td label="Employee" className="pl-6">
                 <Link
-                  to={`${ROUTES.teamOperations}/${employee.id}`}
+                  to={`/workforce/${employee.id}`}
                   // `group-hover` rather than `hover`: the whole row is the target, so the
                   // name should respond when the pointer is anywhere along it.
                   className="flex items-center gap-3 rounded-lg transition-colors duration-150 group-hover:text-brand-600"
                 >
-                  <Avatar name={employee.fullName} src={employee.avatarUrl ?? undefined} size={32} />
+                  <Avatar
+                    name={employee.fullName}
+                    src={employee.avatarUrl ?? undefined}
+                    size={32}
+                  />
                   <span className="min-w-0">
                     <span className="block text-sm font-bold text-ink-800">
                       {employee.fullName}
@@ -114,8 +123,12 @@ export function WorkforcePage(): React.JSX.Element {
                   </span>
                 </Link>
               </Td>
-              <Td label="Role" className="text-ink-500">{employee.designation ?? '—'}</Td>
-              <Td label="Department" className="text-ink-500">{employee.department ?? '—'}</Td>
+              <Td label="Role" className="text-ink-500">
+                {employee.designation ?? '—'}
+              </Td>
+              <Td label="Department" className="text-ink-500">
+                {employee.department ?? '—'}
+              </Td>
               <Td label="Access" className="pr-6">
                 <span className="flex items-center justify-end">
                   <EnumBadge value={employee.role} />

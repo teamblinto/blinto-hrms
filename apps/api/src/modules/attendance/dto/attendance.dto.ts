@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsDateString, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 
 export class AttendanceRangeDto {
   @ApiProperty({ format: 'date', example: '2026-08-01' })
@@ -9,6 +9,20 @@ export class AttendanceRangeDto {
   @ApiProperty({ format: 'date', example: '2026-08-31' })
   @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
   to!: string;
+}
+
+/**
+ * The month a late report covers.
+ *
+ * A `YYYY-MM` string rather than two dates: the report is defined by a calendar month, and
+ * accepting a free range would invite a "month" spanning two of them and a total nobody could
+ * reconcile against a payslip. Validated here so the service can do arithmetic on it without
+ * checking the shape again.
+ */
+export class LateReportDto {
+  @ApiProperty({ example: '2026-08', description: 'Calendar month as YYYY-MM.' })
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'must be a YYYY-MM month' })
+  month!: string;
 }
 
 /**
