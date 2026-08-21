@@ -6,6 +6,27 @@ const booleanString = z.enum(['true', 'false']).transform((value) => value === '
 /// file can never become a live signing key.
 export const EXAMPLE_JWT_SECRET = 'replace-this-with-a-32-plus-character-random-secret';
 
+/**
+ * The project's own Google OAuth client id, and the value the API uses unless one is
+ * configured.
+ *
+ * Committed on purpose, and not as a convenience. An OAuth *client id* is public: Vite
+ * compiles this exact string into the JavaScript bundle every visitor downloads, so it is
+ * already served to the internet. The client secret is the sensitive half and this flow has
+ * none -- the browser receives a signed identity token and the API checks it against
+ * Google's public keys, so there is no authorization code to exchange.
+ *
+ * It lives here, in the image, because that is the only place the deployment pipeline can
+ * put it. The stack directory on the production host is root-owned so that the CI key can
+ * move image pointers and nothing else, which means neither the host's `.env` nor its
+ * compose file can be rewritten by a deploy. A host provisioned from the template ran with
+ * a blank value, and every Google sign-in answered "not configured on this server" with no
+ * way for the pipeline to correct it. The API image, by contrast, is rebuilt and shipped on
+ * every push -- so a default here reaches production, and a default in a host file does not.
+ */
+export const DEFAULT_GOOGLE_CLIENT_ID =
+  '133864967467-5i7i6400kku0caigaqc8k488ba7cfqqu.apps.googleusercontent.com';
+
 export const environmentSchema = z
   .object({
     API_PREFIX: z.string().trim().min(1).default('api'),
@@ -50,14 +71,23 @@ export const environmentSchema = z
     // signed identity token and the server verifies it against Google's public keys, so
     // there is no authorization code to exchange and no client secret to keep.
     //
-    // An empty value turns the button off rather than refusing to boot, which is what keeps
-    // the test suite and a fresh checkout working without credentials. Password sign-in
-    // still works, so the seeded administrator can always get in.
+    // Absent or blank means DEFAULT_GOOGLE_CLIENT_ID, so a fresh checkout and a host whose
+    // .env never mentions the key both get a working button. Set it to point this
+    // deployment at a different Google project; it must then match the client id the web
+    // bundle was built with, because the API rejects a token minted for any other.
+    //
+    // Blank is handled here rather than by `.default()` deliberately. A zod default fires
+    // for `undefined` alone, and an empty `.env` line does not arrive as `undefined`:
+    // compose passes it into the container as a present, empty string. That is precisely
+    // the shape the production host was sending, so defaulting only the absent case would
+    // have left the bug in place.
     GOOGLE_CLIENT_ID: z
       .string()
       .trim()
       .optional()
-      .transform((value) => (value === undefined || value.length === 0 ? undefined : value)),
+      .transform((value) =>
+        value === undefined || value.length === 0 ? DEFAULT_GOOGLE_CLIENT_ID : value,
+      ),
 
     // Access tokens
     JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),

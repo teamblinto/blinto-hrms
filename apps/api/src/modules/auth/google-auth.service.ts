@@ -42,9 +42,21 @@ export class GoogleAuthService {
   constructor(config: ConfigService<Environment, true>) {
     this.clientId = config.get('GOOGLE_CLIENT_ID', { infer: true });
     this.client = new OAuth2Client(this.clientId);
+
+    // Announced at boot because the one way this integration can still fail silently is a
+    // client id that disagrees with the one compiled into the web bundle, and nothing used
+    // to say which one the server was holding. Safe to log: a client id is public, and it
+    // is already in the JavaScript every visitor downloads.
+    this.logger.log(`Verifying Google tokens for client ${this.clientId ?? '(none)'}`);
   }
 
-  /** False when no client ID is configured, which turns the sign-in button off. */
+  /**
+   * False when no client ID is configured, which turns the sign-in button off.
+   *
+   * Configuration now falls back to the project's own client id, so this is true in every
+   * ordinary deployment. It is kept because it reads the same state as the guard in
+   * `verify`, and that guard is the one that must not be removed.
+   */
   get isConfigured(): boolean {
     return Boolean(this.clientId);
   }
@@ -64,8 +76,12 @@ export class GoogleAuthService {
       payload = ticket.getPayload();
     } catch (error) {
       // Logged rather than returned: the caller learns the token was rejected, not which
-      // of the several checks rejected it.
-      this.logger.warn(`Rejected a Google token: ${(error as Error).message}`);
+      // of the several checks rejected it. The audience this server demands goes in the
+      // line because the likeliest cause is a token minted for a different client id than
+      // this one, and the library's message names only the id it saw.
+      this.logger.warn(
+        `Rejected a Google token (expected audience ${this.clientId}): ${(error as Error).message}`,
+      );
       throw this.invalid();
     }
 
