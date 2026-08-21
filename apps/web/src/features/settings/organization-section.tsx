@@ -12,6 +12,7 @@ import {
   useOrganizationSettings,
   useUpdateOrganizationSettings,
 } from '@/data/queries';
+import { useToast } from '@/components/ui/toast-context';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 
@@ -46,6 +47,7 @@ export interface OrganizationSectionProps {
 export function OrganizationSection({ canEdit }: OrganizationSectionProps): React.JSX.Element {
   const settings = useOrganizationSettings();
   const update = useUpdateOrganizationSettings();
+  const toast = useToast();
   const departments = useDepartments();
   const designations = useDesignations();
   const [form, setForm] = useState<Partial<OrganizationSettings> | null>(null);
@@ -64,9 +66,15 @@ export function OrganizationSection({ canEdit }: OrganizationSectionProps): Reac
     setError(null);
     update.mutate(form, {
       onError: (cause) => {
-        setError(cause instanceof ApiError ? cause.message : 'Could not save those settings.');
+        const message =
+          cause instanceof ApiError ? cause.message : 'Could not save those settings.';
+        setError(message);
+        toast.error('Settings not saved', { description: message });
       },
-      onSuccess: () => setForm(null),
+      onSuccess: () => {
+        setForm(null);
+        toast.success('Organisation settings saved');
+      },
     });
   }
 

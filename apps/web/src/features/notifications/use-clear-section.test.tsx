@@ -52,7 +52,10 @@ function stubFetch(): void {
   );
 }
 
-function harness(): { client: QueryClient; wrapper: (props: { children: ReactNode }) => ReactNode } {
+function harness(): {
+  client: QueryClient;
+  wrapper: (props: { children: ReactNode }) => ReactNode;
+} {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   return {

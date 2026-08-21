@@ -121,6 +121,41 @@ export function useEmployees(filters: EmployeeFilters, enabled = true) {
  * the two answers come from different requests, and sharing a key would let a settings screen
  * showing retired types poison the application form that must not offer them.
  */
+/**
+ * One employee's record, for the employee details screen.
+ *
+ * Four separate queries rather than one aggregate endpoint, because each already exists and
+ * each is guarded on its own: the profile, the balances, the attendance history, and the leave
+ * history. A caller without `attendance:read:any` gets a 403 on the third and still sees the
+ * rest, which is the correct partial answer rather than an all-or-nothing failure.
+ */
+export function useEmployee(userId: string, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.employees, 'detail', userId],
+    queryFn: () => employeesApi.get(userId),
+    enabled: enabled && userId.length > 0,
+  });
+}
+
+export function useEmployeeBalances(userId: string, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'balances', userId],
+    queryFn: () => leaveApi.balancesFor(userId),
+    enabled: enabled && userId.length > 0,
+  });
+}
+
+export function useEmployeeAttendance(userId: string, from: string, to: string, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.attendance, 'history', userId, from, to],
+    queryFn: () => attendanceApi.historyFor(userId, from, to),
+    enabled: enabled && userId.length > 0,
+    // A colleague's history needs `attendance:read:any`; without it this 403s once and stops
+    // rather than retrying a refusal.
+    retry: false,
+  });
+}
+
 export function useLeaveTypes(includeInactive = false) {
   return useQuery({
     queryKey: [...queryKeys.configuration, 'leave-types', includeInactive],

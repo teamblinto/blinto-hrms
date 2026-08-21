@@ -1,6 +1,7 @@
 import { type FormEvent, useId, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 
+import logo from '@/assets/icons/logo-blinto.svg';
 import logoWhite from '@/assets/icons/logo-blinto-white.svg';
 import { ROUTES } from '@/app/navigation';
 import { ApiError } from '@/lib/api-client';
@@ -76,9 +77,7 @@ export function LoginPage(): React.JSX.Element {
       // route is decided in one place rather than in every entry point.
     } catch (cause) {
       setError(
-        cause instanceof ApiError
-          ? cause.message
-          : 'Could not reach the server. Please try again.',
+        cause instanceof ApiError ? cause.message : 'Could not reach the server. Please try again.',
       );
     } finally {
       setSubmitting(false);
@@ -116,8 +115,15 @@ export function LoginPage(): React.JSX.Element {
      * anything approaching half the screen makes the marketing outweigh the one thing
      * somebody came here to do.
      */
-    <div className="grid min-h-screen lg:grid-cols-[38fr_62fr]">
-      <section className="relative flex flex-col overflow-hidden bg-linear-to-b from-brand-700 via-brand-800 to-brand-900 px-6 py-7 text-white sm:px-8 sm:py-10 lg:px-12 lg:py-12">
+    <div className="grid min-h-dvh lg:grid-cols-[38fr_62fr]">
+      {/*
+        Desktop only. Below `lg` the grid collapses to one column, so this panel used to stack
+        *above* the form: a phone opened on a full screen of navy branding and had to scroll
+        past the logo, a headline and three tiles to reach the password field. On the one screen
+        whose entire job is to be signed in through, context should never come before the task.
+        The logo reappears above the form instead, so mobile is not left unbranded.
+      */}
+      <section className="relative hidden flex-col overflow-hidden bg-linear-to-b from-brand-700 via-brand-800 to-brand-900 px-6 py-7 text-white sm:px-8 sm:py-10 lg:flex lg:px-12 lg:py-12">
         {/* Two soft lights, off-canvas, so the flat navy has a direction without a pattern. */}
         <div
           aria-hidden="true"
@@ -132,7 +138,13 @@ export function LoginPage(): React.JSX.Element {
           alt="Blinto"
           width={239}
           height={57}
-          className="relative h-20 w-auto lg:h-24"
+          /*
+           * `max-w-full` alongside the height, because `w-auto` on its own lets the intrinsic
+           * ratio push the image wider than its column once the height is fixed -- which is
+           * what made the logo overflow the panel at high zoom, where the column narrows but
+           * `h-24` does not.
+           */
+          className="relative h-16 w-auto max-w-full shrink-0 lg:h-20"
         />
 
         {/* `my-auto` on both columns is what actually balances them: each half centres its
@@ -173,12 +185,29 @@ export function LoginPage(): React.JSX.Element {
           fields, the submit, the Google button, and every helper line.
         */}
         <div className="animate-rise w-full max-w-100">
-          <h2 className="font-display text-3xl leading-tight font-bold tracking-tight text-ink-900 mb-5 text-center">
-            Sign in
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-ink-500">
-            Welcome back. Use your Google account, or an email and password.
-          </p>
+          {/* Only where the navy panel is not: two logos on one screen is one too many. */}
+          <img
+            src={logo}
+            alt="Blinto"
+            width={239}
+            height={57}
+            className="mx-auto mb-8 h-10 w-auto max-w-full sm:h-12 lg:hidden"
+          />
+
+          {/*
+            Heading and subtitle share one alignment and one gap. The heading previously
+            carried `mb-5` while the paragraph carried `mt-2`, so the space between them was
+            the sum of two margins nobody had added up, and the centred heading sat over
+            left-aligned text.
+          */}
+          <div className="flex flex-col gap-2 text-center">
+            <h2 className="font-display text-2xl leading-tight font-bold tracking-tight text-ink-900 sm:text-3xl">
+              Sign in
+            </h2>
+            <p className="text-sm leading-relaxed text-ink-500">
+              Welcome back. Use your Google account, or an email and password.
+            </p>
+          </div>
 
           {pending ? (
             <div

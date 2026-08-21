@@ -15,6 +15,7 @@ import {
   useRejectSignup,
 } from '@/data/queries';
 import { useCurrentUser } from '@/features/auth/session-context';
+import { useToast } from '@/components/ui/toast-context';
 import { ApiError } from '@/lib/api-client';
 
 /**
@@ -141,6 +142,7 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
   const departments = useDepartments();
   const designations = useDesignations();
   const approve = useApproveSignup();
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -165,8 +167,15 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
         joinedOn: read('joinedOn') || null,
       });
       onClose();
+      // The row leaves the queue on success, which alone does not say whether the account was
+      // admitted or the request simply vanished.
+      toast.success(`${signup.fullName} approved`, {
+        description: 'They have an employee code and can sign in now.',
+      });
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Could not approve this signup.');
+      const message = cause instanceof ApiError ? cause.message : 'Could not approve this signup.';
+      setError(message);
+      toast.error('Not approved', { description: message });
     }
   }
 
@@ -178,7 +187,10 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
       description={`${signup.email} — they can sign in as soon as this is saved.`}
       size="md"
     >
-      <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-6 p-4 sm:p-6">
+      <form
+        onSubmit={(event) => void handleSubmit(event)}
+        className="flex flex-col gap-6 p-4 sm:p-6"
+      >
         {error ? (
           <p role="alert" className="rounded-lg bg-danger-50 px-4 py-3 text-base text-danger-700">
             {error}
@@ -251,6 +263,7 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
 
 function RejectDialog({ signup, onClose }: DialogProps): React.JSX.Element {
   const reject = useRejectSignup();
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
 
   async function handleReject(): Promise<void> {
@@ -259,8 +272,15 @@ function RejectDialog({ signup, onClose }: DialogProps): React.JSX.Element {
     try {
       await reject.mutateAsync(signup.id);
       onClose();
+      // Worth being blunt about: rejection deletes the account outright, so this is the only
+      // confirmation there will ever be that it happened.
+      toast.success(`${signup.fullName} rejected`, {
+        description: 'The account has been deleted. They can sign up again if that was wrong.',
+      });
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Could not reject this signup.');
+      const message = cause instanceof ApiError ? cause.message : 'Could not reject this signup.';
+      setError(message);
+      toast.error('Not rejected', { description: message });
     }
   }
 
@@ -274,19 +294,15 @@ function RejectDialog({ signup, onClose }: DialogProps): React.JSX.Element {
         ) : null}
 
         <p className="text-base text-ink-500">
-          The signup is deleted outright. Signing in with Google again would simply put them
-          back in this queue, so this is not a way to block somebody permanently.
+          The signup is deleted outright. Signing in with Google again would simply put them back in
+          this queue, so this is not a way to block somebody permanently.
         </p>
 
         <div className="flex flex-wrap justify-end gap-4">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button
-            variant="danger"
-            disabled={reject.isPending}
-            onClick={() => void handleReject()}
-          >
+          <Button variant="danger" disabled={reject.isPending} onClick={() => void handleReject()}>
             {reject.isPending ? 'Rejecting…' : 'Reject and delete'}
           </Button>
         </div>

@@ -4,11 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import {
-  useCreateCompanyEvent,
-  useDeclareHoliday,
-  useUpdateCompanyEvent,
-} from '@/data/queries';
+import { useCreateCompanyEvent, useDeclareHoliday, useUpdateCompanyEvent } from '@/data/queries';
 import type { CalendarEvent } from '@/data/types';
 import { ApiError } from '@/lib/api-client';
 

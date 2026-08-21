@@ -12,6 +12,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
+import { useToast } from '@/components/ui/toast-context';
 import { StatCard } from '@/components/ui/stat-card';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { PageHeader, SectionHeading } from '@/components/ui/page-header';
@@ -56,6 +57,7 @@ export function TeamOperationsPage(): React.JSX.Element {
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [eventOpen, setEventOpen] = useState(false);
   const csv = useExport();
+  const toast = useToast();
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<string | null>(null);
 
@@ -69,15 +71,32 @@ export function TeamOperationsPage(): React.JSX.Element {
 
   function decide(id: string, decision: 'approve' | 'reject', comment?: string): void {
     setReviewError(null);
+
+    // Captured before the mutation: a successful decision removes the row from the queue, so
+    // by the time the callback runs there is nothing left to read the name from.
+    const name = requests.find((request) => request.id === id)?.employee.name ?? 'the employee';
+
     review.mutate(
       { id, decision, ...(comment === undefined ? {} : { comment }) },
       {
+        onSuccess: () => {
+          // The row disappears on success, which on its own is indistinguishable from a
+          // filter changing. The toast is what says a decision was actually recorded, and
+          // names who it was about.
+          toast.success(decision === 'approve' ? 'Leave approved' : 'Leave declined', {
+            description:
+              decision === 'approve'
+                ? `${name} has been notified and the days are deducted from their balance.`
+                : `${name} has been notified, with the reason you gave.`,
+          });
+        },
         onError: (error) => {
           // A request another reviewer has already handled comes back as a conflict;
           // saying so is more useful than the row silently staying put.
-          setReviewError(
-            error instanceof ApiError ? error.message : 'Could not record that decision.',
-          );
+          const message =
+            error instanceof ApiError ? error.message : 'Could not record that decision.';
+          setReviewError(message);
+          toast.error('That decision was not recorded', { description: message });
         },
         onSettled: () => {
           setRejecting(null);
@@ -93,27 +112,27 @@ export function TeamOperationsPage(): React.JSX.Element {
         description="Real-time pulse of your team."
         actions={
           <>
-          {/* The whole organisation, this month to date -- the range HR reconciles against. */}
-          <Button
-            variant="secondary"
-            className="rounded-lg"
-            disabled={csv.isPending}
-            onClick={() => {
-              const range = monthToDate();
-              csv.run(() => exportsApi.attendance(range.from, range.to));
-            }}
-            leadingIcon={<Icon src={downloadIcon} size={16} />}
-          >
-            {csv.isPending ? 'Preparing…' : 'Export Attendance'}
-          </Button>
-          <Button
-            variant="secondary"
-            className="rounded-lg"
-            onClick={() => setBroadcastOpen(true)}
-            leadingIcon={<Icon src={megaphoneIcon} size={16} />}
-          >
-            Broadcast Announcement
-          </Button>
+            {/* The whole organisation, this month to date -- the range HR reconciles against. */}
+            <Button
+              variant="secondary"
+              className="rounded-lg"
+              disabled={csv.isPending}
+              onClick={() => {
+                const range = monthToDate();
+                csv.run(() => exportsApi.attendance(range.from, range.to));
+              }}
+              leadingIcon={<Icon src={downloadIcon} size={16} />}
+            >
+              {csv.isPending ? 'Preparing…' : 'Export Attendance'}
+            </Button>
+            <Button
+              variant="secondary"
+              className="rounded-lg"
+              onClick={() => setBroadcastOpen(true)}
+              leadingIcon={<Icon src={megaphoneIcon} size={16} />}
+            >
+              Broadcast Announcement
+            </Button>
             <Button
               className="rounded-lg"
               onClick={() => setEventOpen(true)}
@@ -185,7 +204,9 @@ export function TeamOperationsPage(): React.JSX.Element {
               <Td label="Employee" className="pl-6">
                 <button
                   type="button"
-                  onClick={() => void navigate(`${ROUTES.teamOperations}/${request.id}`)}
+                  // The person, not the request: this opens their record. The decision
+                  // itself is taken with the buttons in this row.
+                  onClick={() => void navigate(`/workforce/${request.employee.id}`)}
                   className="flex items-center gap-3 rounded text-left hover:underline"
                 >
                   <Avatar name={request.employee.name} src={request.employee.avatarUrl} size={32} />
@@ -197,8 +218,12 @@ export function TeamOperationsPage(): React.JSX.Element {
                   </span>
                 </button>
               </Td>
-              <Td label="Leave type" className="text-ink-500">{request.label}</Td>
-              <Td label="Reason" className="text-ink-500">{request.reason}</Td>
+              <Td label="Leave type" className="text-ink-500">
+                {request.label}
+              </Td>
+              <Td label="Reason" className="text-ink-500">
+                {request.reason}
+              </Td>
               <Td label="Duration">
                 <span className="block text-ink-800">{`${request.durationDays} Days`}</span>
                 <span className="block text-sm text-ink-400">

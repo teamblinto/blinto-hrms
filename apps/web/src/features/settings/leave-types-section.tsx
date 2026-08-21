@@ -7,6 +7,7 @@ import { Field } from '@/components/ui/field';
 import { Input, Toggle } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useCreateLeaveType, useLeaveTypes, useUpdateLeaveType } from '@/data/queries';
+import { useToast } from '@/components/ui/toast-context';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 
@@ -46,6 +47,7 @@ export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JS
   // retired type is still the label on every request ever filed under it.
   const leaveTypes = useLeaveTypes(true);
   const update = useUpdateLeaveType();
+  const toast = useToast();
   const [editing, setEditing] = useState<LeaveType | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,8 +58,17 @@ export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JS
     update.mutate(
       { id: type.id, isActive },
       {
+        onSuccess: () => {
+          toast.success(isActive ? `${type.name} reinstated` : `${type.name} retired`, {
+            description: isActive
+              ? 'Employees can apply against it again.'
+              : 'It is no longer offered on the application form. Filed requests keep it.',
+          });
+        },
         onError: (cause) => {
-          setError(cause instanceof ApiError ? cause.message : 'Could not save that change.');
+          const message = cause instanceof ApiError ? cause.message : 'Could not save that change.';
+          setError(message);
+          toast.error('Not saved', { description: message });
         },
       },
     );
@@ -68,7 +79,9 @@ export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JS
       title="Leave Types"
       description="Each type grants the same number of days to every employee, once per leave year. Days already taken are charged against it."
       readOnlyNote={
-        canEdit ? undefined : 'Only HR and administrators can add a leave type or change an allocation.'
+        canEdit
+          ? undefined
+          : 'Only HR and administrators can add a leave type or change an allocation.'
       }
       action={
         canEdit ? (
@@ -178,6 +191,7 @@ function LeaveTypeDialog({
 }): React.JSX.Element {
   const create = useCreateLeaveType();
   const update = useUpdateLeaveType();
+  const toast = useToast();
   const [name, setName] = useState(existing?.name ?? '');
   const [days, setDays] = useState(String(existing?.defaultDays ?? 0));
   const [color, setColor] = useState(existing?.color ?? '#0048b5');
@@ -199,18 +213,27 @@ function LeaveTypeDialog({
     }
 
     const onError = (cause: unknown): void => {
-      setError(cause instanceof ApiError ? cause.message : 'Could not save that leave type.');
+      const message = cause instanceof ApiError ? cause.message : 'Could not save that leave type.';
+      setError(message);
+      toast.error('Leave type not saved', { description: message });
+    };
+
+    const onSuccess = (): void => {
+      onClose();
+      toast.success(existing ? `${name.trim()} updated` : `${name.trim()} added`, {
+        description: `${String(defaultDays)} day(s) per leave year, ${isPaid ? 'paid' : 'unpaid'}.`,
+      });
     };
 
     if (existing) {
       update.mutate(
         { id: existing.id, name: name.trim(), defaultDays, color, isPaid },
-        { onError, onSuccess: onClose },
+        { onError, onSuccess },
       );
     } else {
       create.mutate(
         { code: codeFrom(name), name: name.trim(), defaultDays, color, isPaid },
-        { onError, onSuccess: onClose },
+        { onError, onSuccess },
       );
     }
   }
