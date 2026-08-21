@@ -84,6 +84,36 @@ describe('App', () => {
     expect(logos.some((logo) => logo.className.includes('lg:hidden'))).toBe(true);
   });
 
+  it('lets a password be revealed on the sign-in form', async () => {
+    // The one place it matters most: a password typed blind is the commonest reason a correct
+    // password is reported as wrong, and this form had no way to check what had been typed.
+    const user = userEvent.setup();
+    mockApi({ user: null });
+    renderApp('/login');
+
+    const field = await screen.findByLabelText('Password');
+    expect(field).toHaveAttribute('type', 'password');
+
+    await user.click(screen.getByRole('button', { name: /show password/i }));
+    expect(field).toHaveAttribute('type', 'text');
+  });
+
+  it('lets a password be revealed on the forced-change screen', async () => {
+    const user = userEvent.setup();
+    mockApi({ user: buildUser('ADMIN', { mustChangePassword: true }) });
+    renderApp('/dashboard');
+
+    await screen.findByLabelText(/current password/i);
+
+    // Three fields, so three independent toggles -- revealing one must not reveal the others.
+    const toggles = screen.getAllByRole('button', { name: /show password/i });
+    expect(toggles).toHaveLength(3);
+
+    await user.click(toggles[0]!);
+    expect(screen.getByLabelText(/current password/i)).toHaveAttribute('type', 'text');
+    expect(screen.getByLabelText(/^new password/i)).toHaveAttribute('type', 'password');
+  });
+
   it('sends anonymous visitors to the login screen', async () => {
     mockApi({ user: null });
     renderApp('/dashboard');
@@ -108,7 +138,7 @@ describe('App', () => {
     renderApp('/login');
 
     await user.type(await screen.findByLabelText(/email/i), 'imran.hossain@blinto.co');
-    await user.type(screen.getByLabelText(/password/i), 'Corr3ct-Horse-Battery');
+    await user.type(screen.getByLabelText('Password'), 'Corr3ct-Horse-Battery');
     await user.click(screen.getByRole('button', { name: /^sign in$/i }));
 
     expect(await screen.findByRole('heading', { name: /today’s status/i })).toBeInTheDocument();
@@ -135,7 +165,7 @@ describe('App', () => {
     renderApp('/login');
 
     await user.type(await screen.findByLabelText(/email/i), 'wrong@blinto.co');
-    await user.type(screen.getByLabelText(/password/i), 'nope');
+    await user.type(screen.getByLabelText('Password'), 'nope');
     await user.click(screen.getByRole('button', { name: /^sign in$/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/invalid email or password/i);

@@ -63,6 +63,25 @@ const DESIGNATIONS = [
 const BOOTSTRAP_ADMIN_EMAIL = 'habiburmunna50@gmail.com';
 const BOOTSTRAP_ADMIN_PASSWORD = 'admin@12345678';
 
+/**
+ * An environment variable, treating blank as absent.
+ *
+ * This is not defensive tidying -- it is the fix for a deployment that could not be signed
+ * into. Docker Compose substitutes an *unset* variable as an empty string, so
+ * `SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD}` in the compose file arrives as `''` rather
+ * than `undefined` whenever the production `.env` omits it. `??` treats `''` as a value, so
+ * the seeded administrator was created with an empty email and an empty password: nothing
+ * could ever match it, and the only symptom was "Invalid email or password".
+ */
+function fromEnvironment(name: string): string | undefined {
+  const raw = process.env[name]?.trim();
+
+  // Compared against the empty string rather than written as `raw ?? undefined`, which the
+  // lint rule suggests and which would reintroduce the exact bug: `??` passes `''` straight
+  // through, and an empty value is the thing this function exists to catch.
+  return raw === undefined || raw === '' ? undefined : raw;
+}
+
 /** Monday through Friday. Saturday and Sunday are the weekend. */
 const WORKING_DAYS = [1, 2, 3, 4, 5];
 
@@ -182,12 +201,16 @@ async function seedAdministrator(
   policy: AttendancePolicyEntity,
 ): Promise<void> {
   const users = manager.getRepository(UserEntity);
-  const email = (process.env.SEED_ADMIN_EMAIL ?? BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase();
+  const email = (fromEnvironment('SEED_ADMIN_EMAIL') ?? BOOTSTRAP_ADMIN_EMAIL).toLowerCase();
   const existing = await users.findOne({ where: { email } });
 
   if (existing) {
     if (existing.role === Role.ADMIN && existing.status === UserStatus.ACTIVE) {
       console.log(`Administrator ${email} already exists. Nothing to do.`);
+      // Said out loud because it is the commonest deployment surprise: the seed never resets
+      // a password, so an account created with different credentials keeps them, and a
+      // changed SEED_ADMIN_PASSWORD has no effect at all.
+      console.log('Its password was NOT reset. The seed never overwrites an existing one.');
       return;
     }
 
@@ -198,7 +221,7 @@ async function seedAdministrator(
 
   const employeeCode = await nextEmployeeCode(manager);
 
-  const configuredPassword = process.env.SEED_ADMIN_PASSWORD;
+  const configuredPassword = fromEnvironment('SEED_ADMIN_PASSWORD');
   const password = configuredPassword ?? BOOTSTRAP_ADMIN_PASSWORD;
 
   const leadership = await manager
@@ -209,8 +232,8 @@ async function seedAdministrator(
     users.create({
       employeeCode,
       email,
-      firstName: process.env.SEED_ADMIN_FIRST_NAME ?? 'System',
-      lastName: process.env.SEED_ADMIN_LAST_NAME ?? 'Administrator',
+      firstName: fromEnvironment('SEED_ADMIN_FIRST_NAME') ?? 'System',
+      lastName: fromEnvironment('SEED_ADMIN_LAST_NAME') ?? 'Administrator',
       role: Role.ADMIN,
       passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
       departmentId: leadership?.id ?? null,
@@ -223,6 +246,7 @@ async function seedAdministrator(
   );
 
   console.log(`Created administrator ${email} (${employeeCode})`);
+  console.log('Sign in with that address; the password must be changed immediately.');
 
   if (!configuredPassword) {
     console.log(`Bootstrap password: ${password}`);
