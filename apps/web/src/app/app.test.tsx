@@ -88,9 +88,7 @@ describe('App', () => {
     mockApi({ user: null });
     renderApp('/dashboard');
 
-    expect(
-      await screen.findByRole('heading', { name: /^sign in$/i }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^sign in$/i })).toBeInTheDocument();
   });
 
   it('restores an existing session without signing in again', async () => {

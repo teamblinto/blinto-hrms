@@ -11,10 +11,16 @@ function Harness(): React.JSX.Element {
 
   return (
     <div>
-      <button type="button" onClick={() => toast.success('Leave approved', { description: 'Imran has been notified.' })}>
+      <button
+        type="button"
+        onClick={() => toast.success('Leave approved', { description: 'Imran has been notified.' })}
+      >
         raise success
       </button>
-      <button type="button" onClick={() => toast.error('That failed', { description: 'Try again.' })}>
+      <button
+        type="button"
+        onClick={() => toast.error('That failed', { description: 'Try again.' })}
+      >
         raise error
       </button>
       <button type="button" onClick={() => toast.info('Heads up')}>

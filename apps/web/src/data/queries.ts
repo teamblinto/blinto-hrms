@@ -231,9 +231,7 @@ export function useReviewLeaveRequest() {
 
   return useMutation({
     mutationFn: ({ comment, decision, id }: ReviewLeaveInput) =>
-      decision === 'approve'
-        ? leaveApi.approve(id, comment)
-        : leaveApi.reject(id, comment ?? ''),
+      decision === 'approve' ? leaveApi.approve(id, comment) : leaveApi.reject(id, comment ?? ''),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
       await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
@@ -451,9 +449,7 @@ export function useArchiveAnnouncement() {
  * Notifications
  * ------------------------------------------------------------------ */
 
-export function useNotifications(
-  category?: NotificationCategory,
-): UseQueryResult<Notification[]> {
+export function useNotifications(category?: NotificationCategory): UseQueryResult<Notification[]> {
   return useQuery({
     queryKey: [...queryKeys.notifications, 'list', category ?? 'all'],
     queryFn: () => notificationsApi.list(category ? { category } : {}),
@@ -603,8 +599,12 @@ export function useUpdateHoliday() {
     mutationFn: ({
       id,
       ...body
-    }: { id: string; name?: string; holidayDate?: string; isActive?: boolean }) =>
-      configurationApi.updateHoliday(id, body),
+    }: {
+      id: string;
+      name?: string;
+      holidayDate?: string;
+      isActive?: boolean;
+    }) => configurationApi.updateHoliday(id, body),
     onSuccess: invalidate,
   });
 }
@@ -613,8 +613,7 @@ export function useUpdateOrganizationSettings() {
   const invalidate = useConfigurationInvalidation();
 
   return useMutation({
-    mutationFn: (body: Partial<OrganizationSettings>) =>
-      configurationApi.updateOrganization(body),
+    mutationFn: (body: Partial<OrganizationSettings>) => configurationApi.updateOrganization(body),
     onSuccess: invalidate,
   });
 }

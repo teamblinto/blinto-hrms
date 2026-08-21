@@ -47,7 +47,9 @@ describe('attendance policy coherence', () => {
     // `'9:00' < '10:00'` is false as a string comparison, so an unpadded shift start would
     // pass a naive check and then classify the whole day wrongly.
     expect(() =>
-      assertCoherentDay(policy({ workStartTime: '9:00', workEndTime: '10:00', bufferUntil: '9:15' })),
+      assertCoherentDay(
+        policy({ workStartTime: '9:00', workEndTime: '10:00', bufferUntil: '9:15' }),
+      ),
     ).not.toThrow();
   });
 

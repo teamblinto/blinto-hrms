@@ -156,10 +156,9 @@ export class NotificationsService {
         .set({ readAt: now, seenAt: now })
         .where('user_id = :userId', { userId })
         .andWhere('read_at IS NULL')
-        .andWhere(
-          'notification_id IN (SELECT id FROM notifications WHERE category = :category)',
-          { category },
-        )
+        .andWhere('notification_id IN (SELECT id FROM notifications WHERE category = :category)', {
+          category,
+        })
         .execute();
 
       return;
@@ -169,10 +168,7 @@ export class NotificationsService {
       return;
     }
 
-    await this.recipients.update(
-      { userId, notificationId: In(ids) },
-      { readAt: now, seenAt: now },
-    );
+    await this.recipients.update({ userId, notificationId: In(ids) }, { readAt: now, seenAt: now });
   }
 
   /**

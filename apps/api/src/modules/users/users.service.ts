@@ -191,10 +191,7 @@ export class UsersService {
    * button without a separate linking step.
    */
   async linkGoogle(id: string, googleSub: string, avatarUrl: string | null): Promise<User> {
-    await this.users.update(
-      { id },
-      { googleSub, ...(avatarUrl ? { avatarUrl } : {}) },
-    );
+    await this.users.update({ id }, { googleSub, ...(avatarUrl ? { avatarUrl } : {}) });
 
     return this.getById(id);
   }

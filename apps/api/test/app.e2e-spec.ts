@@ -101,7 +101,9 @@ describe('API (e2e)', () => {
   });
 
   it('requires authentication to read the signup queue', async () => {
-    await request(app.getHttpServer() as Server).get('/api/v1/users/signups').expect(401);
+    await request(app.getHttpServer() as Server)
+      .get('/api/v1/users/signups')
+      .expect(401);
   });
 
   it('no longer exposes direct employee creation', async () => {

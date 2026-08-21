@@ -15,7 +15,10 @@ import { vi } from 'vitest';
  * the contract without the test suite noticing.
  */
 
-export function buildUser(role: Role, overrides: Partial<AuthenticatedUser> = {}): AuthenticatedUser {
+export function buildUser(
+  role: Role,
+  overrides: Partial<AuthenticatedUser> = {},
+): AuthenticatedUser {
   return {
     id: '11111111-1111-4111-8111-111111111111',
     employeeCode: 'BLT-0002',

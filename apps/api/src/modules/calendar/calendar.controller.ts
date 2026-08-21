@@ -29,11 +29,7 @@ import { Permissions } from '../../common/decorators/permissions.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { AudienceScope } from '../../database/enums';
 import { Permission } from '../rbac/permission';
-import {
-  CalendarService,
-  type CalendarReader,
-  type CompanyEventInput,
-} from './calendar.service';
+import { CalendarService, type CalendarReader, type CompanyEventInput } from './calendar.service';
 import {
   CalendarRangeDto,
   CreateCompanyEventDto,
@@ -61,7 +57,7 @@ export class CalendarController {
   @ApiOperation({
     summary: 'Everything on the calendar between two dates',
     description:
-      'Merges approved leave, holidays, company events, and work anniversaries. Non-managers see colleagues\' leave without the leave type, and only the events addressed to them.',
+      "Merges approved leave, holidays, company events, and work anniversaries. Non-managers see colleagues' leave without the leave type, and only the events addressed to them.",
   })
   entries(
     @Query() query: CalendarRangeDto,
@@ -86,13 +82,21 @@ export class CalendarController {
   ): Promise<string> {
     this.assertRange(query.from, query.to);
 
-    const entries = await this.calendar.entries(
-      { from: query.from, to: query.to },
-      readerOf(user),
-    );
+    const entries = await this.calendar.entries({ from: query.from, to: query.to }, readerOf(user));
 
     const csv = toCsv(
-      ['Start Date', 'End Date', 'Kind', 'Title', 'Person', 'Start Time', 'End Time', 'Location', 'Audience', 'Description'],
+      [
+        'Start Date',
+        'End Date',
+        'Kind',
+        'Title',
+        'Person',
+        'Start Time',
+        'End Time',
+        'Location',
+        'Audience',
+        'Description',
+      ],
       entries.map((entry) => [
         entry.startDate,
         entry.endDate,
@@ -177,7 +181,6 @@ export class CalendarController {
       );
     }
   }
-
 }
 
 function readerOf(user: RequestUser): CalendarReader {
@@ -205,8 +208,7 @@ function inputOf(dto: CreateCompanyEventDto): CompanyEventInput {
     endTime: dto.endTime ?? null,
     location: dto.location ?? null,
     visibilityScope,
-    departmentId:
-      visibilityScope === AudienceScope.DEPARTMENT ? (dto.departmentId ?? null) : null,
+    departmentId: visibilityScope === AudienceScope.DEPARTMENT ? (dto.departmentId ?? null) : null,
   };
 }
 

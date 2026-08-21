@@ -221,7 +221,6 @@ export class AnnouncementsService {
     });
   }
 
-
   /**
    * Tells the audience, or tells managers it is queued.
    *

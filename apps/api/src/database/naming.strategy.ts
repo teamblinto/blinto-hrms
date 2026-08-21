@@ -35,7 +35,9 @@ export class SnakeNamingStrategy extends DefaultNamingStrategy implements Naming
     secondTableName: string,
     firstPropertyName: string,
   ): string {
-    return snakeCase(`${firstTableName}_${firstPropertyName.replace(/\./gi, '_')}_${secondTableName}`);
+    return snakeCase(
+      `${firstTableName}_${firstPropertyName.replace(/\./gi, '_')}_${secondTableName}`,
+    );
   }
 
   override joinTableColumnName(

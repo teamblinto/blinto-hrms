@@ -13,23 +13,51 @@ export class Notifications1787113881601 implements MigrationInterface {
   name = 'Notifications1787113881601';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`CREATE TYPE "public"."notifications_category_enum" AS ENUM('LEAVE', 'ANNOUNCEMENT', 'CALENDAR', 'ATTENDANCE', 'WORKFORCE')`);
-    await queryRunner.query(`CREATE TYPE "public"."notifications_type_enum" AS ENUM('LEAVE_REQUESTED', 'LEAVE_APPROVED', 'LEAVE_REJECTED', 'LEAVE_CANCELLED', 'ANNOUNCEMENT_PUBLISHED', 'ANNOUNCEMENT_SCHEDULED', 'EVENT_CREATED', 'EVENT_CANCELLED', 'HOLIDAY_DECLARED', 'CLOCKED_IN', 'CLOCKED_OUT', 'ARRIVED_LATE', 'EMPLOYEE_JOINED')`);
-    await queryRunner.query(`CREATE TABLE "notifications" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "category" "public"."notifications_category_enum" NOT NULL, "type" "public"."notifications_type_enum" NOT NULL, "title" character varying(200) NOT NULL, "body" character varying(500), "entity_type" character varying(40), "entity_id" uuid, "actor_user_id" uuid, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "PK_6a72c3c0f683f6462415e653c3a" PRIMARY KEY ("id"))`);
-    await queryRunner.query(`CREATE INDEX "idx_notification_category_created" ON "notifications" ("category", "created_at") `);
-    await queryRunner.query(`CREATE INDEX "idx_notification_created_at" ON "notifications" ("created_at") `);
-    await queryRunner.query(`CREATE TABLE "notification_recipients" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "notification_id" uuid NOT NULL, "user_id" uuid NOT NULL, "seen_at" TIMESTAMP WITH TIME ZONE, "read_at" TIMESTAMP WITH TIME ZONE, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "uq_notification_recipient" UNIQUE ("notification_id", "user_id"), CONSTRAINT "PK_bd5b25c456987261a38c762b223" PRIMARY KEY ("id"))`);
-    await queryRunner.query(`CREATE INDEX "idx_notification_recipient_user" ON "notification_recipients" ("user_id", "created_at") `);
-    await queryRunner.query(`CREATE INDEX "idx_notification_recipient_unread" ON "notification_recipients" ("user_id") WHERE "read_at" IS NULL`);
-    await queryRunner.query(`ALTER TABLE "notifications" ADD CONSTRAINT "FK_d581f790e30865c8e3a385a7c19" FOREIGN KEY ("actor_user_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE NO ACTION`);
-    await queryRunner.query(`ALTER TABLE "notification_recipients" ADD CONSTRAINT "FK_021580b5aa0ee301ee359752b45" FOREIGN KEY ("notification_id") REFERENCES "notifications"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
-    await queryRunner.query(`ALTER TABLE "notification_recipients" ADD CONSTRAINT "FK_3c1147687827d3dd27ebfb4a4af" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
+    await queryRunner.query(
+      `CREATE TYPE "public"."notifications_category_enum" AS ENUM('LEAVE', 'ANNOUNCEMENT', 'CALENDAR', 'ATTENDANCE', 'WORKFORCE')`,
+    );
+    await queryRunner.query(
+      `CREATE TYPE "public"."notifications_type_enum" AS ENUM('LEAVE_REQUESTED', 'LEAVE_APPROVED', 'LEAVE_REJECTED', 'LEAVE_CANCELLED', 'ANNOUNCEMENT_PUBLISHED', 'ANNOUNCEMENT_SCHEDULED', 'EVENT_CREATED', 'EVENT_CANCELLED', 'HOLIDAY_DECLARED', 'CLOCKED_IN', 'CLOCKED_OUT', 'ARRIVED_LATE', 'EMPLOYEE_JOINED')`,
+    );
+    await queryRunner.query(
+      `CREATE TABLE "notifications" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "category" "public"."notifications_category_enum" NOT NULL, "type" "public"."notifications_type_enum" NOT NULL, "title" character varying(200) NOT NULL, "body" character varying(500), "entity_type" character varying(40), "entity_id" uuid, "actor_user_id" uuid, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "PK_6a72c3c0f683f6462415e653c3a" PRIMARY KEY ("id"))`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX "idx_notification_category_created" ON "notifications" ("category", "created_at") `,
+    );
+    await queryRunner.query(
+      `CREATE INDEX "idx_notification_created_at" ON "notifications" ("created_at") `,
+    );
+    await queryRunner.query(
+      `CREATE TABLE "notification_recipients" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "notification_id" uuid NOT NULL, "user_id" uuid NOT NULL, "seen_at" TIMESTAMP WITH TIME ZONE, "read_at" TIMESTAMP WITH TIME ZONE, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "uq_notification_recipient" UNIQUE ("notification_id", "user_id"), CONSTRAINT "PK_bd5b25c456987261a38c762b223" PRIMARY KEY ("id"))`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX "idx_notification_recipient_user" ON "notification_recipients" ("user_id", "created_at") `,
+    );
+    await queryRunner.query(
+      `CREATE INDEX "idx_notification_recipient_unread" ON "notification_recipients" ("user_id") WHERE "read_at" IS NULL`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "notifications" ADD CONSTRAINT "FK_d581f790e30865c8e3a385a7c19" FOREIGN KEY ("actor_user_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE NO ACTION`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "notification_recipients" ADD CONSTRAINT "FK_021580b5aa0ee301ee359752b45" FOREIGN KEY ("notification_id") REFERENCES "notifications"("id") ON DELETE CASCADE ON UPDATE NO ACTION`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "notification_recipients" ADD CONSTRAINT "FK_3c1147687827d3dd27ebfb4a4af" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION`,
+    );
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`ALTER TABLE "notification_recipients" DROP CONSTRAINT "FK_3c1147687827d3dd27ebfb4a4af"`);
-    await queryRunner.query(`ALTER TABLE "notification_recipients" DROP CONSTRAINT "FK_021580b5aa0ee301ee359752b45"`);
-    await queryRunner.query(`ALTER TABLE "notifications" DROP CONSTRAINT "FK_d581f790e30865c8e3a385a7c19"`);
+    await queryRunner.query(
+      `ALTER TABLE "notification_recipients" DROP CONSTRAINT "FK_3c1147687827d3dd27ebfb4a4af"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "notification_recipients" DROP CONSTRAINT "FK_021580b5aa0ee301ee359752b45"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "notifications" DROP CONSTRAINT "FK_d581f790e30865c8e3a385a7c19"`,
+    );
     await queryRunner.query(`DROP INDEX "public"."idx_notification_recipient_unread"`);
     await queryRunner.query(`DROP INDEX "public"."idx_notification_recipient_user"`);
     await queryRunner.query(`DROP TABLE "notification_recipients"`);
