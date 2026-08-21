@@ -143,6 +143,20 @@ export function GoogleSignInButton({
   }, [clientId]);
 
   if (!clientId) {
+    /*
+     * Nothing is rendered, but the reason is logged.
+     *
+     * `VITE_GOOGLE_CLIENT_ID` is baked in at build time, so a container built without it can
+     * never show this button however the server is configured afterwards. Returning `null`
+     * silently is what made that undiagnosable in production: the button was simply absent,
+     * with nothing anywhere to say why. The console line is for whoever is looking at a
+     * deployment that "lost" its Google sign-in.
+     */
+    console.warn(
+      'Google sign-in is hidden: VITE_GOOGLE_CLIENT_ID was empty when this build was made. ' +
+        'It is a build argument, not a runtime setting, so the web image has to be rebuilt with it.',
+    );
+
     return null;
   }
 
