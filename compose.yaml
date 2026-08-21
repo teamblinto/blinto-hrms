@@ -88,6 +88,13 @@ services:
       # for this stack without TLS. Keep this true everywhere else too.
       COOKIE_SECURE: 'true'
       COOKIE_SAME_SITE: strict
+      # One variable drives both halves of Google sign-in: the API reads it here at run
+      # time and the web image below is built from the same value, so the two cannot
+      # disagree. Blank is fine -- the API falls back to the client id committed in its
+      # configuration and the web build hides the button. To exercise the flow locally,
+      # set it to a client id whose authorised JavaScript origins include
+      # http://localhost:8080.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     expose:
       - '3000'
     healthcheck:
@@ -103,6 +110,11 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      # Vite inlines this at build time, so it belongs to the image rather than to the
+      # running container -- which is why it is a build argument and not an environment
+      # entry. Same variable as the API above.
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     depends_on:
       api:
         condition: service_healthy

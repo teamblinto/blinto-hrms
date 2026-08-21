@@ -164,21 +164,24 @@ services:
 
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-Blinto HRMS <onboarding@resend.dev>}
-      # Defaulted here rather than required from .env, and deliberately so.
+      # Blank on purpose, and blank is the normal state.
       #
-      # An OAuth *client id* is public: Vite compiles this exact string into the
-      # JavaScript bundle every visitor downloads, so committing it reveals
-      # nothing that is not already served to the internet. The client secret is
-      # the sensitive half, and this flow does not use one at all -- the browser
-      # gets a signed identity token and the API verifies it against Google's
-      # public keys, so there is no code to exchange.
+      # The working client id lives in the API image, as DEFAULT_GOOGLE_CLIENT_ID
+      # in src/config/environment.ts, and the image treats an absent or empty
+      # value here as "use it". Defaulting it in this file instead does not
+      # work, which is the trap this replaced: nothing in the pipeline can
+      # update this file. The stack directory is root-owned so the CI key may
+      # move image pointers and nothing else, so a default written here reaches
+      # production only when somebody re-provisions the host by hand -- exactly
+      # the step that had not happened while sign-in was answering "not
+      # configured on this server". The image is rebuilt and shipped every push.
       #
-      # The reason to default it is correctness, not convenience. The same value
-      # has to match in two places -- baked into the web image at build time, and
-      # read by the API at run time -- and two independently maintained copies of
-      # one value drift. This makes the repository the single definition, with
-      # .env still able to override it for a different Google project.
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-133864967467-5i7i6400kku0caigaqc8k488ba7cfqqu.apps.googleusercontent.com}
+      # Set it in .env only to point this host at a different Google project. It
+      # must then match the client id the web image was built with, because the
+      # API rejects a token minted for any other. It is a public identifier, not
+      # a secret: Vite compiles the same string into the bundle every visitor
+      # downloads, and this flow has no client secret at all.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     networks:
       - backend_net
       - proxy-network

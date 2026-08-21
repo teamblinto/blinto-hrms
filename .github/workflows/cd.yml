@@ -146,9 +146,22 @@ jobs:
       # configured later. Google sign-in is the only way anybody but the seeded
       # administrator gets an account, so shipping without it is a broken deployment --
       # and it used to ship green, because an empty build argument is not an error.
-      - name: Require the Google client id
+      #
+      # The second check is the one that closes the loop. The browser and the API hold
+      # this value independently -- the bundle from the variable below, the API from
+      # DEFAULT_GOOGLE_CLIENT_ID in its own configuration -- and if the two disagree,
+      # every genuine sign-in is refused for a wrong audience, which from the outside
+      # looks nothing like a misconfiguration. Comparing them here turns that into a
+      # build failure with both values printed.
+      - name: Require a Google client id the API agrees with
+        env:
+          # Through the environment rather than inline, so the value cannot be read as
+          # shell syntax.
+          WEB_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
         run: |
-          if [ -z "${{ vars.VITE_GOOGLE_CLIENT_ID }}" ]; then
+          set -euo pipefail
+
+          if [ -z "${WEB_CLIENT_ID}" ]; then
             echo "::error::VITE_GOOGLE_CLIENT_ID is empty."
             echo "Set it under Settings > Secrets and variables > Actions > Variables."
             echo "It is a public OAuth client identifier, not a secret, and it is baked"
@@ -156,6 +169,30 @@ jobs:
             echo "add it, so the image has to be rebuilt once the variable is set."
             exit 1
           fi
+
+          # Read out of the source with grep rather than by importing it: this job
+          # installs no toolchain, and a grep cannot be broken by a build failure.
+          api_client_id=$(grep -oE "[0-9]+-[a-z0-9]+[.]apps[.]googleusercontent[.]com" apps/api/src/config/environment.ts | head -1)
+
+          if [ -z "${api_client_id}" ]; then
+            echo "::error::Could not read a client id from"
+            echo "apps/api/src/config/environment.ts. If DEFAULT_GOOGLE_CLIENT_ID was"
+            echo "renamed or reformatted, update this step -- it is what keeps the two"
+            echo "halves of Google sign-in in agreement."
+            exit 1
+          fi
+
+          if [ "${WEB_CLIENT_ID}" != "${api_client_id}" ]; then
+            echo "::error::The web and API Google client ids disagree."
+            echo "  web bundle (vars.VITE_GOOGLE_CLIENT_ID): ${WEB_CLIENT_ID}"
+            echo "  API default (DEFAULT_GOOGLE_CLIENT_ID):  ${api_client_id}"
+            echo "The API only accepts a token minted for its own client id, so a"
+            echo "mismatch refuses every sign-in. Either make the Actions variable match"
+            echo "the committed default, or change the default and rebuild."
+            exit 1
+          fi
+
+          echo "Google client id agreed by both halves: ${api_client_id}"
 
       - name: Build and push web image
         id: web-build

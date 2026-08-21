@@ -112,6 +112,9 @@ SEED_ADMIN_LAST_NAME=Administrator
 
 RESEND_API_KEY=
 MAIL_FROM=Blinto HRMS <onboarding@resend.dev>
+# Blank is correct: the API image carries the project client id and treats an
+# empty value as "use it". Set this only for a different Google project, and it
+# must then match the web image's VITE_GOOGLE_CLIENT_ID build argument.
 GOOGLE_CLIENT_ID=
 ENVEOF
   echo "wrote ${STACK_DIR}/.env -- read SEED_ADMIN_PASSWORD from it once, then treat it as rotated"
