@@ -91,12 +91,12 @@ export function WorkforcePage(): React.JSX.Element {
           />
 
           <div className="flex w-full items-center gap-2 sm:w-auto">
-            <label
+            {/* <label
               htmlFor={departmentFilterId}
               className="shrink-0 text-sm font-medium text-ink-600"
             >
               Department
-            </label>
+            </label> */}
 
             <FilterSelect
               // No `label`: the word above is the name, and an `aria-label` here would

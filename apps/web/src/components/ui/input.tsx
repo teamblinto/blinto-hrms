@@ -118,7 +118,7 @@ export function SearchInput({
         aria-label={label}
         placeholder={placeholder}
         className={cn(
-          'w-full rounded-2xl border border-line-400 bg-white py-2 pr-4 pl-10 text-sm text-ink-800',
+          'w-full rounded-xl border border-line-400 bg-white py-2 pr-4 pl-10 text-sm text-ink-800',
           'transition-all duration-200 ease-out placeholder:text-ink-400',
           'hover:border-brand-200',
           'focus:border-brand-500 focus:shadow-[0_0_0_4px_rgb(0_102_255/0.1)] focus:outline-none',

@@ -77,7 +77,7 @@ export function FilterSelect({
   return (
     <div
       className={cn(
-        'group relative flex items-center rounded-2xl border transition-all duration-200 ease-out',
+        'group relative flex items-center rounded-xl border transition-all duration-200 ease-out',
         // `focus-within`, because the ring belongs to the whole control while the focus
         // itself lands on the select inside it.
         'focus-within:border-brand-500 focus-within:shadow-[0_0_0_4px_rgb(0_102_255/0.1)]',
