@@ -289,10 +289,27 @@ export class NotificationDispatcher {
  * feed, and it does mean titles written before this fix keep their wrong times.
  */
 export function formatOfficeTime(at: string, timezone: string): string {
-  return new Intl.DateTimeFormat('en-US', {
+  const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone,
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,
-  }).format(new Date(at));
+  }).formatToParts(new Date(at));
+
+  const part = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((candidate) => candidate.type === type)?.value ?? '';
+
+  /*
+   * Assembled from parts rather than tidied up afterwards.
+   *
+   * `format()` would give "10:32 AM", and the two things wrong with that in the middle of
+   * a sentence are the shouting and the line break -- a title ending "clocked in at" with
+   * the time alone underneath. Lower case matches how every other screen writes a time,
+   * and the joiner is a non-breaking space so the clock and the meridiem stay together.
+   *
+   * String surgery on the formatted result would be the obvious shortcut and a trap: what
+   * ICU puts before the meridiem in `en-US` is a narrow no-break space, not the plain space
+   * a `.replace(' AM', …)` looks for, and which one appears depends on the ICU build.
+   */
+  return `${part('hour')}:${part('minute')}\u00a0${part('dayPeriod').toLowerCase()}`;
 }

@@ -18,15 +18,17 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
  */
 const VARIANTS: Record<ButtonVariant, string> = {
   danger:
-    'border border-line-400 bg-white text-ink-800 shadow-card hover:border-danger-500 hover:bg-danger-50 hover:text-danger-700 hover:shadow-card-hover',
-  ghost: 'text-brand-500 hover:bg-brand-50 hover:text-brand-600',
-  onBrand: 'bg-white text-brand-500 shadow-card hover:bg-brand-50 hover:shadow-card-hover',
+    'border border-line-400 bg-white text-ink-800 shadow-card hover:border-danger-500 hover:bg-danger-50 hover:text-danger-700 hover:shadow-card-hover active:bg-danger-50 active:shadow-card',
+  ghost: 'text-brand-500 hover:bg-brand-50 hover:text-brand-600 active:bg-brand-100',
+  onBrand:
+    'bg-white text-brand-500 shadow-card hover:bg-brand-50 hover:shadow-card-hover active:bg-brand-100',
   primary:
-    'bg-brand-500 text-white shadow-brand hover:bg-brand-600 hover:shadow-panel active:bg-brand-700',
+    'bg-brand-500 text-white shadow-brand hover:bg-brand-600 hover:shadow-panel active:bg-brand-700 active:shadow-brand',
   secondary:
-    'border border-line-400 bg-white text-ink-800 shadow-card hover:border-brand-200 hover:bg-brand-50/40 hover:text-brand-700 hover:shadow-card-hover',
-  subtle: 'bg-surface-subtle text-ink-700 hover:bg-line-200 hover:text-ink-900',
-  success: 'bg-success-500 text-white shadow-card hover:bg-success-600 hover:shadow-card-hover',
+    'border border-line-400 bg-white text-ink-800 shadow-card hover:border-brand-200 hover:bg-brand-50/40 hover:text-brand-700 hover:shadow-card-hover active:bg-brand-50 active:shadow-card',
+  subtle: 'bg-surface-subtle text-ink-700 hover:bg-line-200 hover:text-ink-900 active:bg-line-300',
+  success:
+    'bg-success-500 text-white shadow-card hover:bg-success-600 hover:shadow-card-hover active:bg-success-600',
 };
 
 const SIZES: Record<ButtonSize, string> = {
@@ -63,8 +65,20 @@ export function Button({
         // lift travel together; without it the shadow snaps while the surface eases.
         'transition-all duration-200 ease-out',
         'hover:-translate-y-px active:translate-y-0 active:duration-75',
-        // A disabled button must not pretend to respond: no lift, no shadow change.
-        'disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none',
+        /*
+         * A disabled button must not pretend to respond, and must not look broken either.
+         *
+         * This was `opacity-50`, which on a solid variant produces a pale wash of its own
+         * colour -- a half-transparent blue Save reads as something that failed to render
+         * rather than as a control that is not ready yet. Stating the surface instead gives
+         * every variant the same unmistakably inert grey.
+         *
+         * The `disabled:` variants win over the base colours whatever the class order,
+         * because `:disabled` adds specificity -- which matters here, since `cn` is a plain
+         * joiner with no tailwind-merge to resolve conflicts.
+         */
+        'disabled:pointer-events-none disabled:cursor-not-allowed disabled:shadow-none',
+        'disabled:border-line-300 disabled:bg-surface-subtle disabled:text-ink-400',
         VARIANTS[variant],
         SIZES[size],
         fullWidth && 'w-full',

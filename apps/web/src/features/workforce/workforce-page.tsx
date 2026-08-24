@@ -4,9 +4,10 @@ import { Link } from 'react-router-dom';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { FilterSelect } from '@/components/ui/filter-select';
 import { EnumBadge } from '@/components/ui/enum-badge';
 import { PageHeader } from '@/components/ui/page-header';
-import { SearchInput, Select } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/input';
 import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { useDepartments, useEmployees } from '@/data/queries';
@@ -67,37 +68,43 @@ export function WorkforcePage(): React.JSX.Element {
       */}
       {showRemoved ? null : <SignupApprovals />}
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <SearchInput
-          label="Search the employee directory"
-          containerClassName="w-full sm:w-[228px]"
-          className="py-2.5"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setPage(1);
-          }}
-        />
-
-        <label className="flex items-center gap-2 text-lg text-ink-700">
-          Department:
-          <Select
-            aria-label="Filter by department"
-            options={[
-              { label: 'All Departments', value: '' },
-              ...(departments.data ?? []).map((option) => ({
-                label: option.name,
-                value: option.id,
-              })),
-            ]}
-            value={departmentId}
+      {/*
+        Two groups, not three peers. Searching and filtering both narrow the list below and
+        belong together on the left; the removed-employees link goes somewhere else entirely
+        and sits apart. With all three in one `justify-between` row the filter floated in the
+        middle, reading as unrelated to the search beside it.
+      */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
+          <SearchInput
+            label="Search the employee directory"
+            containerClassName="w-full sm:w-64"
+            // Matched to the filter beside it: same vertical padding, so the two controls
+            // share a baseline and a height instead of being a pixel or two apart.
+            className="py-2"
+            value={query}
             onChange={(event) => {
-              setDepartmentId(event.target.value);
+              setQuery(event.target.value);
               setPage(1);
             }}
-            className="border-0 py-1 font-display text-lg font-bold text-ink-900 shadow-none"
           />
-        </label>
+
+          <FilterSelect
+            label="Department"
+            allLabel="All departments"
+            options={(departments.data ?? []).map((option) => ({
+              label: option.name,
+              value: option.id,
+            }))}
+            value={departmentId}
+            onChange={(next) => {
+              setDepartmentId(next);
+              // Page 4 of everybody is not page 4 of one department.
+              setPage(1);
+            }}
+            className="w-full sm:w-56"
+          />
+        </div>
 
         {/*
           A link rather than a tab strip or a toggle switch. Former employees are looked at
