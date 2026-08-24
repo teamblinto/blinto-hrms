@@ -28,6 +28,8 @@ import type {
   WorkingDay,
 } from './types';
 
+import { formatClockTime, formatDurationFromSeconds, formatInstantTime } from '@/lib/format';
+
 /**
  * Translates API responses into the shapes the screens already render.
  *
@@ -44,23 +46,12 @@ export function toRole(role: ApiRole): Role {
 
 /** Formats an ISO instant as the local wall-clock time the designs show. */
 export function toClockTime(iso: string | null): string | null {
-  if (!iso) {
-    return null;
-  }
-
-  return new Date(iso).toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  });
+  return iso ? formatInstantTime(iso) : null;
 }
 
 /** `7h 23m`, matching the "Working Hours" line on the dashboard. */
 export function toDuration(seconds: number): string {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-
-  return `${String(hours)}h ${String(minutes)}m`;
+  return formatDurationFromSeconds(seconds);
 }
 
 export function toCurrentUser(user: AuthenticatedUser): CurrentUser {
@@ -87,16 +78,9 @@ export function toCurrentUser(user: AuthenticatedUser): CurrentUser {
 }
 
 function toShiftLabel(time: string | null): string {
-  if (!time) {
-    return '—';
-  }
-
-  const [hours = '0', minutes = '00'] = time.split(':');
-  const hour = Number(hours);
-  const suffix = hour < 12 ? 'am' : 'pm';
-  const display = hour % 12 === 0 ? 12 : hour % 12;
-
-  return `${String(display).padStart(2, '0')}:${minutes} ${suffix}`;
+  // Unpadded now: this was the one place that wrote `08:30 am` while the dialogs wrote
+  // `8:30 am` for the same kind of value.
+  return time ? formatClockTime(time) : '—';
 }
 
 export function toPerson(person: PersonSummary): Person {
@@ -211,16 +195,7 @@ export function toTeamLeaveRequest(request: ApiLeaveRequest): TeamLeaveRequest {
 
 /** `10:00 am` from a `HH:MM:SS` clock time, which is how the dialogs read a time range. */
 function toDisplayTime(clock: string | null): string | undefined {
-  if (!clock) {
-    return undefined;
-  }
-
-  const [hours = '0', minutes = '00'] = clock.split(':');
-  const hour = Number(hours);
-  const suffix = hour < 12 ? 'am' : 'pm';
-  const displayHour = hour % 12 === 0 ? 12 : hour % 12;
-
-  return `${String(displayHour)}:${minutes} ${suffix}`;
+  return clock ? formatClockTime(clock) : undefined;
 }
 
 const CALENDAR_KIND: Record<ApiCalendarEntry['kind'], CalendarEventKind> = {
@@ -228,6 +203,7 @@ const CALENDAR_KIND: Record<ApiCalendarEntry['kind'], CalendarEventKind> = {
   HOLIDAY: 'holiday',
   COMPANY_EVENT: 'company-event',
   ANNIVERSARY: 'anniversary',
+  WEEKEND: 'weekend',
 };
 
 /**

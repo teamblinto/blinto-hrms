@@ -5,6 +5,7 @@ import {
   ILike,
   IsNull,
   LessThanOrEqual,
+  MoreThan,
   Not,
   Or,
   Repository,
@@ -524,8 +525,21 @@ export class UsersService {
       where: {
         policyId,
         effectiveFrom: LessThanOrEqual(onDate),
-        // Open-ended, or not yet superseded on the date in question.
-        effectiveTo: Or(IsNull(), LessThanOrEqual(onDate)) as never,
+        /*
+         * Open-ended, or not yet superseded on the date in question.
+         *
+         * `MoreThan`, and the direction matters. When a new version is written, the
+         * outgoing one has its `effectiveTo` set to the newcomer's `effectiveFrom` -- so a
+         * version covers a date while `effectiveFrom <= date < effectiveTo`, and the
+         * boundary date itself belongs to the new version.
+         *
+         * This clause read `LessThanOrEqual` until the second version made it observable:
+         * that asks for versions which had already *ended* by the date, so a date before
+         * the current version began matched nothing at all. Attendance and leave then fell
+         * back to their hard-coded weekday defaults for every historical date, silently,
+         * which is precisely what versioning the policy exists to prevent.
+         */
+        effectiveTo: Or(IsNull(), MoreThan(onDate)) as never,
       },
       order: { effectiveFrom: 'DESC', version: 'DESC' },
     });

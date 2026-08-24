@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import {
+  AttendancePolicyEntity,
+  AttendancePolicyVersionEntity,
   CompanyEventEntity,
   DepartmentEntity,
   HolidayEntity,
@@ -20,6 +22,10 @@ import { CalendarService } from './calendar.service';
       HolidayEntity,
       UserEntity,
       DepartmentEntity,
+      // Read-only here: the calendar derives the weekend from the working days on the
+      // version in force, and the configuration module remains the only writer.
+      AttendancePolicyEntity,
+      AttendancePolicyVersionEntity,
     ]),
     SettingsModule,
   ],

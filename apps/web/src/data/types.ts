@@ -23,7 +23,18 @@ export type PayrollStatus = 'approved' | 'pending' | 'on-hold';
  * anyway. One `leave` kind carries the leave type's own colour instead, which keeps the
  * types visually distinct for the managers allowed to tell them apart.
  */
-export type CalendarEventKind = 'leave' | 'holiday' | 'company-event' | 'anniversary';
+export type CalendarEventKind =
+  | 'leave'
+  | 'holiday'
+  | 'company-event'
+  | 'anniversary'
+  /**
+   * A non-working day, derived from the working days on the attendance policy in force.
+   *
+   * Rendered as a shaded cell rather than a chip: it recurs every week, so a chip would
+   * crowd out the entries somebody is scanning the month for.
+   */
+  | 'weekend';
 
 export interface Person {
   id: string;

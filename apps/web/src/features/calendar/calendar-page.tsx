@@ -30,7 +30,15 @@ import { CreateEventDialog } from './create-event-dialog';
 import { EventDetailsDialog } from './event-details-dialog';
 import { MonthGrid } from './month-grid';
 
-const LEGEND_ORDER: CalendarEventKind[] = ['leave', 'company-event', 'holiday', 'anniversary'];
+const LEGEND_ORDER: CalendarEventKind[] = [
+  'leave',
+  'company-event',
+  'holiday',
+  'anniversary',
+  // Last: it is the only one drawn as a shaded cell rather than a chip, so it reads as the
+  // background the others sit on.
+  'weekend',
+];
 
 /** Opens on the current month: real data, so there is no sample month to pin to. */
 function currentMonth(): Date {

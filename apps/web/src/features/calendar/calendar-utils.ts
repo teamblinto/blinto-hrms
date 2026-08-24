@@ -22,6 +22,7 @@ export const EVENT_KIND_LABEL: Record<CalendarEventKind, string> = {
   'company-event': 'Company Event',
   holiday: 'Public Holiday',
   leave: 'Leave',
+  weekend: 'Weekly Day Off',
 };
 
 /**
@@ -36,7 +37,26 @@ export const EVENT_KIND_COLOR: Record<CalendarEventKind, string> = {
   'company-event': '#1a1a1a',
   holiday: '#e8590c',
   leave: 'var(--color-brand-700)',
+  weekend: '#94a3b8',
 };
+
+/**
+ * Splits a day's entries into the ones that get a chip and whether the day is worked.
+ *
+ * A weekend arrives as an ordinary entry -- the server has no opinion about how it is
+ * drawn -- and this is where that becomes a shaded cell instead of a chip. Doing it in one
+ * place means the month grid, and anything else that renders a day, cannot disagree about
+ * whether "Weekend" is a thing you can click.
+ */
+export function splitDayEntries(events: readonly CalendarEvent[]): {
+  chips: CalendarEvent[];
+  isNonWorkingDay: boolean;
+} {
+  return {
+    chips: events.filter((event) => event.kind !== 'weekend'),
+    isNonWorkingDay: events.some((event) => event.kind === 'weekend'),
+  };
+}
 
 /**
  * Whether a fill needs light or dark text.
