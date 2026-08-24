@@ -130,8 +130,10 @@ export function ShiftPolicySection({ canEdit }: ShiftPolicySectionProps): React.
       }
       action={
         canEdit && current && !form ? (
+          // Named for both halves of the panel. As "Change shift" it read as being about
+          // the hours, so the working week looked like something this screen only reported.
           <Button className="rounded-lg" onClick={() => setForm(formFrom(current))}>
-            Change shift
+            Change shift & working days
           </Button>
         ) : undefined
       }
@@ -247,14 +249,26 @@ export function ShiftPolicySection({ canEdit }: ShiftPolicySectionProps): React.
           </div>
         </form>
       ) : (
-        <CurrentPolicy policy={current} />
+        <CurrentPolicy
+          policy={current}
+          // Only for somebody who may act on it: the affordance and the permission are the
+          // same decision, so an editor gets clickable days and a reader gets plain ones.
+          onEdit={canEdit ? () => setForm(formFrom(current)) : undefined}
+        />
       )}
     </SettingsPanel>
   );
 }
 
 /** The rules as they stand, stated in prose rather than as a form nobody is filling in. */
-function CurrentPolicy({ policy }: { policy: AttendancePolicy }): React.JSX.Element {
+function CurrentPolicy({
+  onEdit,
+  policy,
+}: {
+  policy: AttendancePolicy;
+  /** Absent for a reader who may not change the policy, which is what hides the affordance. */
+  onEdit?: (() => void) | undefined;
+}): React.JSX.Element {
   return (
     <div className="flex flex-col gap-5">
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -272,22 +286,48 @@ function CurrentPolicy({ policy }: { policy: AttendancePolicy }): React.JSX.Elem
         <div className="mt-2 flex flex-wrap gap-2">
           {WEEKDAYS.map((day) => {
             const working = policy.workingDays.includes(day.iso);
+            const className = cn(
+              'rounded-lg px-3 py-1.5 text-xs font-bold ring-1',
+              working
+                ? 'bg-brand-50 text-brand-700 ring-brand-200'
+                : 'bg-surface-subtle text-ink-400 ring-line-300',
+            );
 
-            return (
-              <span
+            /*
+             * A button for somebody who may edit, and plain text for everybody else.
+             *
+             * These were spans for everyone, styled so closely to the editable pills that
+             * they invited a click and then did nothing -- which reads as a broken control
+             * rather than as a summary. Clicking one now opens the editor, where the day
+             * can actually be toggled. It deliberately does not toggle anything on the way
+             * in: a click that silently changed the working week would be worse than one
+             * that appeared to do nothing.
+             */
+            return onEdit ? (
+              <button
                 key={day.iso}
-                className={cn(
-                  'rounded-lg px-3 py-1.5 text-xs font-bold ring-1',
-                  working
-                    ? 'bg-brand-50 text-brand-700 ring-brand-200'
-                    : 'bg-surface-subtle text-ink-400 ring-line-300',
-                )}
+                type="button"
+                onClick={onEdit}
+                title="Change the working week"
+                className={cn(className, 'cursor-pointer transition-colors hover:ring-brand-500')}
               >
+                {day.short}
+              </button>
+            ) : (
+              <span key={day.iso} className={className}>
                 {day.short}
               </span>
             );
           })}
         </div>
+        {onEdit ? (
+          <p className="mt-2 text-xs text-ink-400">
+            Tick or untick a day under{' '}
+            <span className="font-medium">Change shift &amp; working days</span>. Whatever is left
+            unticked becomes the weekend, and the calendar follows it from the date the change takes
+            effect.
+          </p>
+        ) : null}
       </div>
 
       <div>
