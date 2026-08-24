@@ -4,8 +4,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { CalendarEntry, CompanyEvent } from '@repo/types';
 import { Repository } from 'typeorm';
 
-import { businessDate } from '../../common/time/business-date';
+import { businessDate, datesBetween, isoWeekday } from '../../common/time/business-date';
 import {
+  AttendancePolicyEntity,
+  AttendancePolicyVersionEntity,
   CompanyEventEntity,
   DepartmentEntity,
   HolidayEntity,
@@ -20,6 +22,15 @@ import { toPersonSummary } from '../users/user.mapper';
 
 /** Colours for the kinds that have no configurable colour of their own. */
 const HOLIDAY_COLOR = '#e8590c';
+/*
+ * Deliberately the quietest colour on the calendar.
+ *
+ * A weekend is the absence of work rather than an event, and it recurs every week -- so it
+ * has to be legible without competing with the holiday, leave, and event entries that
+ * somebody is actually looking for. The client renders it as a shaded cell rather than a
+ * chip for the same reason.
+ */
+const WEEKEND_COLOR = '#94a3b8';
 const COMPANY_EVENT_COLOR = '#1a1a1a';
 const ANNIVERSARY_COLOR = '#7048e8';
 
@@ -68,6 +79,10 @@ export class CalendarService {
     private readonly users: Repository<UserEntity>,
     @InjectRepository(DepartmentEntity)
     private readonly departments: Repository<DepartmentEntity>,
+    @InjectRepository(AttendancePolicyVersionEntity)
+    private readonly policyVersions: Repository<AttendancePolicyVersionEntity>,
+    @InjectRepository(AttendancePolicyEntity)
+    private readonly policies: Repository<AttendancePolicyEntity>,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
     private readonly bus: EventEmitter2,
@@ -75,14 +90,15 @@ export class CalendarService {
 
   /** Everything visible to this reader that overlaps the range, ordered by date. */
   async entries(range: CalendarRange, reader: CalendarReader): Promise<CalendarEntry[]> {
-    const [leave, holidays, events, anniversaries] = await Promise.all([
+    const [leave, holidays, events, anniversaries, weekends] = await Promise.all([
       this.leaveEntries(range, reader),
       this.holidayEntries(range),
       this.eventEntries(range, reader),
       this.anniversaryEntries(range),
+      this.weekendEntries(range),
     ]);
 
-    return [...leave, ...holidays, ...events, ...anniversaries].sort(byDateThenTitle);
+    return [...leave, ...holidays, ...events, ...anniversaries, ...weekends].sort(byDateThenTitle);
   }
 
   /** The next few entries from today onwards, for the dashboard feed. */
@@ -91,7 +107,14 @@ export class CalendarService {
     const horizon = addDays(today, 60);
     const entries = await this.entries({ from: today, to: horizon }, reader);
 
-    return entries.slice(0, limit);
+    return (
+      entries
+        // Weekends are excluded here and only here. Over a sixty-day horizon they are
+        // roughly seventeen entries, all of them predictable, and they would push the
+        // holidays and events this feed exists to surface off the end of a short list.
+        .filter((entry) => entry.kind !== 'WEEKEND')
+        .slice(0, limit)
+    );
   }
 
   /* ---------------------------------------------------------------- *
@@ -147,6 +170,60 @@ export class CalendarService {
         editable: false,
       };
     });
+  }
+
+  /**
+   * The non-working days in the range, one entry each.
+   *
+   * Derived rather than stored, from the working days on the attendance policy version in
+   * force on each individual date. That per-date resolution is the whole point: when the
+   * weekend moves from Saturday-Sunday to Friday-Saturday in July, June still shows
+   * Saturdays and Sundays off and August shows Fridays and Saturdays, because each date is
+   * answered by the rules that actually applied to it.
+   *
+   * The organisation's default policy, not each employee's. The calendar is a shared view,
+   * and a per-reader weekend would make one person's calendar disagree with another's about
+   * which days the office was open.
+   */
+  private async weekendEntries(range: CalendarRange): Promise<CalendarEntry[]> {
+    const policy = await this.policies.findOne({ where: { isDefault: true, isActive: true } });
+
+    if (!policy) {
+      // No policy at all means nothing is known about the working week, and inventing
+      // Monday-to-Friday here would put wrong days on the calendar with real confidence.
+      return [];
+    }
+
+    // Every version overlapping the range, in one query rather than one per date.
+    const versions = await this.policyVersions
+      .createQueryBuilder('version')
+      .where('version.policy_id = :policyId', { policyId: policy.id })
+      .andWhere('version.effective_from <= :to', { to: range.to })
+      .andWhere('(version.effective_to IS NULL OR version.effective_to > :from)', {
+        from: range.from,
+      })
+      .orderBy('version.effective_from', 'DESC')
+      .addOrderBy('version.version', 'DESC')
+      .getMany();
+
+    return nonWorkingDatesIn(range, versions).map(({ date, policyVersionId }) => ({
+      id: `weekend:${date}`,
+      // The version that decided it, following the convention the other derived kind
+      // uses: an anniversary names the employee it came from.
+      sourceId: policyVersionId,
+      kind: 'WEEKEND' as const,
+      title: 'Weekend',
+      description: null,
+      startDate: date,
+      endDate: date,
+      startTime: null,
+      endTime: null,
+      location: null,
+      person: null,
+      audienceLabel: null,
+      color: WEEKEND_COLOR,
+      editable: false,
+    }));
   }
 
   private async holidayEntries(range: CalendarRange): Promise<CalendarEntry[]> {
@@ -417,6 +494,56 @@ function byDateThenTitle(left: CalendarEntry, right: CalendarEntry): number {
 
 function yearOf(date: string): number {
   return Number(date.slice(0, 4));
+}
+
+/** Just enough of a policy version to decide which days it treats as working days. */
+export interface WorkingWeekWindow {
+  id: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  workingDays: number[];
+}
+
+/** A non-working date, and the policy version that made it one. */
+export interface NonWorkingDay {
+  date: string;
+  policyVersionId: string;
+}
+
+/**
+ * Which dates in the range are not working days.
+ *
+ * Kept pure and exported for the same reason as the anniversary helpers below: the rule is
+ * fiddly at the boundaries and a test should be able to state a policy change and a range
+ * without standing up a database.
+ *
+ * `windows` must be sorted with the latest `effectiveFrom` first, which is what the query
+ * asks for. The first window whose span contains a date wins, and a version covers a date
+ * while `effectiveFrom <= date < effectiveTo` -- so the changeover date itself belongs to
+ * the incoming version, matching how a new version records the outgoing one's end.
+ *
+ * A date no window covers yields nothing rather than a guess. Assuming Monday-to-Friday
+ * would draw a weekend the organisation never had.
+ */
+export function nonWorkingDatesIn(
+  range: { from: string; to: string },
+  windows: readonly WorkingWeekWindow[],
+): NonWorkingDay[] {
+  const days: NonWorkingDay[] = [];
+
+  for (const date of datesBetween(range.from, range.to)) {
+    const window = windows.find(
+      (candidate) =>
+        candidate.effectiveFrom <= date &&
+        (candidate.effectiveTo === null || candidate.effectiveTo > date),
+    );
+
+    if (window && !window.workingDays.includes(isoWeekday(date))) {
+      days.push({ date, policyVersionId: window.id });
+    }
+  }
+
+  return days;
 }
 
 function addDays(date: string, days: number): string {

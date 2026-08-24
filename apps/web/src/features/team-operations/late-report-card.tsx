@@ -4,6 +4,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
 import { SectionHeading } from '@/components/ui/page-header';
 import { useLateReport } from '@/data/queries';
+import { formatDuration } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
 /** The current month as `YYYY-MM`, which is what the report opens on. */
@@ -121,7 +122,7 @@ export function LateReportCard(): React.JSX.Element {
                   */}
                   {row.totalMinutesLate > 0 ? (
                     <span className="text-xs text-ink-400 tabular-nums">
-                      {`${String(row.totalMinutesLate)}m total`}
+                      {`${formatDuration(row.totalMinutesLate)} total`}
                     </span>
                   ) : null}
                   <span

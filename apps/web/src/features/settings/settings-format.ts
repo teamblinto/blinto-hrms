@@ -1,21 +1,15 @@
 /** Formatting and week-shape helpers shared by the settings sections. */
+import { formatClockTime } from '@/lib/format';
 
 /**
  * `13:00:00` → `1:00 pm`.
  *
- * The API returns PostgreSQL `time` values, which carry seconds nobody set and nobody wants
- * to read. Twelve-hour with a meridiem because that is how the rest of the interface states
- * a time of day, and a shift screen that said `13:00` while the dashboard said `1:00 pm`
- * would read as two different systems.
+ * Re-exported rather than reimplemented. The API returns PostgreSQL `time` values, which
+ * carry seconds nobody set and nobody wants to read, and a shift screen that said `13:00`
+ * while the dashboard said `1:00 pm` would read as two different systems -- which is what
+ * happened while each screen carried its own copy of this.
  */
-export function formatClock(time: string): string {
-  const [hours = '0', minutes = '00'] = time.split(':');
-  const hour = Number(hours);
-  const meridiem = hour < 12 ? 'am' : 'pm';
-  const display = hour % 12 === 0 ? 12 : hour % 12;
-
-  return `${String(display)}:${minutes} ${meridiem}`;
-}
+export const formatClock = formatClockTime;
 
 /** `13:00:00` → `13:00`, which is what `<input type="time">` accepts. */
 export function toTimeInput(time: string): string {

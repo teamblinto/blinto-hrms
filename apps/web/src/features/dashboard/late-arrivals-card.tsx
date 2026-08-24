@@ -1,6 +1,7 @@
 import type { LateArrivalsToday } from '@repo/types';
 
 import clockIcon from '@/assets/icons/clock.svg';
+import { formatDuration, formatInstantTime } from '@/lib/format';
 import { Avatar } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
@@ -9,15 +10,6 @@ import { cn } from '@/lib/cn';
 export interface LateArrivalsCardProps {
   lateToday: LateArrivalsToday;
   className?: string;
-}
-
-/** `2026-08-19T03:08:00Z` → `09:08`, in the reader's own timezone. */
-function clockTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
 }
 
 /**
@@ -111,13 +103,16 @@ export function LateArrivalsCard({
                     </p>
                     <p className="text-xs text-ink-400">
                       {/*
-                        The arrival time and how far past the threshold it was. The minutes
-                        matter more than the clock: "09:08" means nothing without knowing the
-                        shift, while "18m late" is the same fact for everybody, whatever
-                        their own hours are.
+                        The arrival time and how far past the threshold it was. The lateness
+                        matters more than the clock: "9:08 am" means nothing without knowing
+                        the shift, while "18m late" is the same fact for everybody, whatever
+                        their own hours are -- and past an hour it reads as "1h 20m late"
+                        rather than as a minute count nobody divides in their head.
                       */}
-                      {clockTime(late.clockInAt)}
-                      {late.minutesLate === null ? '' : ` · ${String(late.minutesLate)}m late`}
+                      {formatInstantTime(late.clockInAt)}
+                      {late.minutesLate === null
+                        ? ''
+                        : ` · ${formatDuration(late.minutesLate)} late`}
                     </p>
                   </div>
                   <span

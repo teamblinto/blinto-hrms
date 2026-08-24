@@ -326,7 +326,12 @@ export interface Announcement {
  * requests, `HOLIDAY` from the holiday table, and `ANNIVERSARY` is computed from each
  * employee's joining date, so none of them can fall out of step with its source.
  */
-export type CalendarEntryKind = 'LEAVE' | 'HOLIDAY' | 'COMPANY_EVENT' | 'ANNIVERSARY';
+/**
+ * `WEEKEND` is derived, not stored. It comes from the working days on the attendance
+ * policy version in force on that date, so a month either side of a policy change shows
+ * each week the weekend it actually had.
+ */
+export type CalendarEntryKind = 'LEAVE' | 'HOLIDAY' | 'COMPANY_EVENT' | 'ANNIVERSARY' | 'WEEKEND';
 
 /**
  * One row on the calendar, whatever produced it.
