@@ -143,7 +143,10 @@ export function toWorkingDay(day: AttendanceDay): WorkingDay {
 
   return {
     weekday: WEEKDAY.format(date),
-    date: DAY_MONTH.format(date),
+    dateLabel: DAY_MONTH.format(date),
+    // Carried through as well: a formatted label is a poor React key -- two months both
+    // have a "Jun 30"-shaped day -- and comparing days needs the real value.
+    isoDate: day.attendanceDate,
     clockIn: toClockTime(day.firstClockInAt) ?? '—',
     clockOut: toClockTime(day.lastClockOutAt) ?? '—',
     status:

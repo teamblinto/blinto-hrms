@@ -172,10 +172,10 @@ export function EmployeeDetailsPage(): React.JSX.Element {
               }
             >
               {days.map((day) => (
-                <TableRow key={day.date}>
+                <TableRow key={day.isoDate}>
                   <Td label="Date" className="pl-5 sm:pl-6">
                     <span className="block text-sm font-semibold text-ink-800">{day.weekday}</span>
-                    <span className="block text-xs text-ink-400">{day.date}</span>
+                    <span className="block text-xs text-ink-400">{day.dateLabel}</span>
                   </Td>
                   <Td label="Clock in" className="tabular-nums text-ink-700">
                     {day.clockIn}

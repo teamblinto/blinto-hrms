@@ -8,12 +8,21 @@ import { Select } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { SectionHeading } from '@/components/ui/page-header';
 import { useToast } from '@/components/ui/toast-context';
-import { useRemoveEmployee, useRestoreEmployee, useUpdateEmployeeRole } from '@/data/queries';
+import {
+  useRemoveEmployee,
+  useRestoreEmployee,
+  useUpdateEmployeeRole,
+  useUpdateEmployeeStatus,
+} from '@/data/queries';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
 import { formatMediumDate } from '@/lib/format';
 
-import { assignableAccessLevels, canManageAccessLevelOf } from './access-levels';
+import {
+  assignableAccessLevels,
+  canManageAccessLevelOf,
+  canManageAccountStateOf,
+} from './access-levels';
 
 /**
  * What one person may do here, and whether they still work here.
@@ -35,6 +44,7 @@ export function AccountAccessCard({
   const actor = useCurrentUser();
   const toast = useToast();
   const updateRole = useUpdateEmployeeRole();
+  const updateStatus = useUpdateEmployeeStatus();
   const remove = useRemoveEmployee();
   const restore = useRestoreEmployee();
 
@@ -47,20 +57,32 @@ export function AccountAccessCard({
   const removed = person.deletedAt !== null;
 
   /*
-   * Two questions, not one.
+   * Three capabilities, on two different rules, and they do not coincide.
    *
-   * Whether this caller grants levels at all, and whether they may touch *this* person's --
-   * because HR may grant HR yet must not be able to edit an administrator. Getting the
-   * second wrong would let HR demote an admin and then promote itself, so the server asks
-   * it too and this only decides what to draw.
+   * Levels and removal work at or below the caller's own level -- HR may make somebody HR,
+   * and may offboard them. Enabling and disabling works strictly below it, so HR may not
+   * switch off a colleague at its own level and no administrator may switch off another.
+   * An HR reader looking at another HR account therefore sees the level control and not the
+   * disable control, which is correct rather than an oversight.
+   *
+   * Each is also asked about *this* person, not just about the caller: the second half is
+   * what stops HR reaching an administrator's account at all.
    */
-  const mayManage = levels.length > 0 && canManageAccessLevelOf(actor.role, person.role) && !isSelf;
+  const mayManageLevel =
+    levels.length > 0 && canManageAccessLevelOf(actor.role, person.role) && !isSelf;
+  const mayManageState = canManageAccountStateOf(actor.role, person.role) && !isSelf;
 
-  if (!mayManage) {
+  if (!mayManageLevel && !mayManageState) {
     return null;
   }
 
-  const busy = updateRole.isPending || remove.isPending || restore.isPending;
+  // A pending signup has no account state to switch yet -- it is decided in the approvals
+  // queue -- so the control would be offering something that cannot apply.
+  const canToggleState = mayManageState && person.status !== 'PENDING';
+  const disabled = person.status === 'SUSPENDED';
+
+  const busy =
+    updateRole.isPending || updateStatus.isPending || remove.isPending || restore.isPending;
 
   async function run(action: () => Promise<unknown>, failure: string): Promise<void> {
     setError(null);
@@ -127,57 +149,110 @@ export function AccountAccessCard({
         </div>
       ) : (
         <div className="mt-5 flex flex-col gap-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="flex-1">
-              <Field
-                label="Access level"
-                hint={levels.find((option) => option.value === level)?.summary}
-              >
-                {(props) => (
-                  <Select
-                    {...props}
-                    value={level}
-                    onChange={(event) => setLevel(event.target.value as ApiRole)}
-                    options={levels.map(({ value, label }) => ({ value, label }))}
-                  />
-                )}
-              </Field>
-            </div>
-            <Button
-              size="sm"
-              // Nothing to save until it differs from what is stored, which also stops a
-              // stray click writing an audit entry for a change that was not one.
-              disabled={busy || level === person.role}
-              onClick={() =>
-                void run(async () => {
-                  await updateRole.mutateAsync({ id: person.id, role: level });
-                  toast.success('Access level updated', {
-                    description: `${person.fullName} is now ${level.toLowerCase()}.`,
-                  });
-                }, 'Could not change the access level')
-              }
-            >
-              {updateRole.isPending ? 'Saving…' : 'Save'}
-            </Button>
-          </div>
-
-          <div className="flex flex-col gap-2 border-t border-line-200 pt-5">
-            <p className="text-[13px] font-medium text-ink-700">Remove from the organisation</p>
-            <p className="text-xs leading-relaxed text-ink-500">
-              They stop appearing in the directory and can no longer sign in. Attendance and leave
-              history are kept, and this can be undone.
-            </p>
-            <div className="mt-1">
+          {canToggleState ? (
+            <div className="flex flex-col gap-2 rounded-xl bg-surface-subtle px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <div className="min-w-0">
+                <p className="text-[13px] font-medium text-ink-700">
+                  {disabled ? 'This account is switched off' : 'Account is active'}
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-ink-500">
+                  {disabled
+                    ? 'They cannot sign in. Everything else about the record is untouched, and switching it back on restores access immediately.'
+                    : 'Switching it off blocks sign-in and ends any session open at the time. They stay in the directory and keep every record.'}
+                </p>
+              </div>
               <Button
-                variant="danger"
+                variant={disabled ? 'secondary' : 'danger'}
                 size="sm"
+                className="shrink-0"
                 disabled={busy}
-                onClick={() => setConfirming(true)}
+                onClick={() =>
+                  void run(
+                    async () => {
+                      await updateStatus.mutateAsync({
+                        id: person.id,
+                        status: disabled ? 'ACTIVE' : 'SUSPENDED',
+                      });
+                      toast.success(
+                        disabled
+                          ? `${person.fullName} can sign in again`
+                          : `${person.fullName} has been switched off`,
+                        {
+                          description: disabled
+                            ? 'Their account is active.'
+                            : 'Any session they had open has ended.',
+                        },
+                      );
+                    },
+                    disabled ? 'Could not enable this account' : 'Could not disable this account',
+                  )
+                }
               >
-                Remove employee
+                {updateStatus.isPending
+                  ? 'Saving…'
+                  : disabled
+                    ? 'Enable account'
+                    : 'Disable account'}
               </Button>
             </div>
-          </div>
+          ) : null}
+
+          {mayManageLevel ? (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <Field
+                  label="Access level"
+                  hint={levels.find((option) => option.value === level)?.summary}
+                >
+                  {(props) => (
+                    <Select
+                      {...props}
+                      value={level}
+                      onChange={(event) => setLevel(event.target.value as ApiRole)}
+                      options={levels.map(({ value, label }) => ({ value, label }))}
+                    />
+                  )}
+                </Field>
+              </div>
+              <Button
+                size="sm"
+                // Nothing to save until it differs from what is stored, which also stops a
+                // stray click writing an audit entry for a change that was not one.
+                disabled={busy || level === person.role}
+                onClick={() =>
+                  void run(async () => {
+                    await updateRole.mutateAsync({ id: person.id, role: level });
+                    toast.success('Access level updated', {
+                      description: `${person.fullName} is now ${level.toLowerCase()}.`,
+                    });
+                  }, 'Could not change the access level')
+                }
+              >
+                {updateRole.isPending ? 'Saving…' : 'Save'}
+              </Button>
+            </div>
+          ) : null}
+
+          {mayManageLevel ? (
+            <div className="flex flex-col gap-2 border-t border-line-200 pt-5">
+              <p className="text-[13px] font-medium text-ink-700">Remove from the organisation</p>
+              <p className="text-xs leading-relaxed text-ink-500">
+                For somebody who has left. They disappear from the directory and cannot sign in;
+                attendance and leave history are kept, and this can be undone. To block access for a
+                while without saying they have gone, disable the account instead.
+              </p>
+              <div className="mt-1">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setConfirming(true)}
+                >
+                  Remove employee
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </div>
       )}
 

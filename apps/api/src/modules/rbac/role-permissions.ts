@@ -29,8 +29,8 @@ const SELF_PERMISSIONS: readonly Permission[] = [
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   [Role.ADMIN]: ALL_PERMISSIONS,
   // HR runs the day-to-day: the whole workforce, attendance corrections, leave
-  // decisions, and the configuration those depend on. What it deliberately lacks is
-  // suspension and the organisation's own structure, which stay with administrators.
+  // decisions, and the configuration those depend on. What it deliberately lacks is the
+  // organisation's own structure, which stays with administrators.
   //
   // Two account-shaped powers HR does hold, both bounded by ASSIGNABLE_ROLES below
   // rather than by the capability alone: granting access levels up to HR, and
@@ -48,6 +48,10 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.USER_MANAGE_ROLES,
     // Bounded the same way: HR may offboard an employee, not an HR or admin account.
     Permission.USER_DELETE,
+    // Bounded more tightly still. Switching an account off is governed by `outranks`,
+    // which requires a level strictly below the caller's -- so HR may disable an employee
+    // but not a colleague at its own level, and no administrator may disable another.
+    Permission.USER_MANAGE_STATUS,
     Permission.ATTENDANCE_BOARD,
     Permission.ATTENDANCE_READ_ANY,
     Permission.ATTENDANCE_CORRECT,
@@ -104,6 +108,39 @@ export function assignableRoles(actor: Role): readonly Role[] {
  */
 export function canAssignRole(actor: Role, role: Role): boolean {
   return assignableRoles(actor).includes(role);
+}
+
+/**
+ * Seniority, for the one rule that needs an ordering rather than a set.
+ *
+ * Everything else here asks "is this level in the set you may grant", which cannot express
+ * "strictly below yours". Kept as explicit numbers rather than the index of some array so
+ * that reordering a list somewhere cannot silently reshuffle authority.
+ */
+const ROLE_RANK: Record<Role, number> = {
+  [Role.ADMIN]: 3,
+  [Role.HR]: 2,
+  [Role.EMPLOYEE]: 1,
+};
+
+/**
+ * Whether `actor` sits strictly above `target` in seniority.
+ *
+ * The rule for switching an account off: an administrator may disable HR and employees,
+ * HR may disable employees, and nobody may disable a peer -- so two administrators cannot
+ * lock each other out, and HR cannot disable the colleague who would undo it.
+ *
+ * Deliberately stricter than {@link canAssignRole}, which allows acting at your own level
+ * because granting HR to somebody is a normal part of HR's job. Turning off an account at
+ * your own level is not: it is the move that wins an argument, and the two operations
+ * should not share a bound just because they sit on the same screen.
+ *
+ * The cost is worth stating: a rogue administrator cannot be disabled by another
+ * administrator directly. The path is to demote them first -- which peers *may* do -- and
+ * then disable the account, which by then sits below.
+ */
+export function outranks(actor: Role, target: Role): boolean {
+  return ROLE_RANK[actor] > ROLE_RANK[target];
 }
 
 export function permissionsForRole(role: Role): readonly Permission[] {

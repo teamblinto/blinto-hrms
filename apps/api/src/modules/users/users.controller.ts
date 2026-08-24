@@ -41,7 +41,7 @@ import { PasswordService } from '../auth/password.service';
 import { TokenService } from '../auth/token.service';
 import { NotificationEvent } from '../notifications/notification-events';
 import { Permission } from '../rbac/permission';
-import { canAssignRole, roleHasPermission } from '../rbac/role-permissions';
+import { canAssignRole, outranks, roleHasPermission } from '../rbac/role-permissions';
 import { ApproveSignupDto } from './dto/approve-signup.dto';
 import { ListEmployeesDto, UpdateEmployeeDto } from './dto/employee.dto';
 import { UpdateUserRoleDto, UpdateUserStatusDto } from './dto/update-user-role.dto';
@@ -347,8 +347,13 @@ export class UsersController {
 
   @Patch(':id/status')
   @Permissions(Permission.USER_MANAGE_STATUS)
-  @ApiOperation({ summary: 'Suspend or reactivate a user (Admin only)' })
+  @ApiOperation({
+    summary: 'Disable an account, or switch it back on (Admin, and HR for employees)',
+    description:
+      'A disabled account keeps its place in the directory and all of its history; it simply cannot sign in, and any session open at the time ends immediately. The caller must outrank the target: an administrator may disable HR and employees, HR may disable employees, and nobody may disable a peer.',
+  })
   @ApiOkResponse({ type: AuthenticatedUserDto })
+  @ApiForbiddenResponse({ description: 'The caller does not outrank the target.' })
   async updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateUserStatusDto,
@@ -358,11 +363,35 @@ export class UsersController {
       throw new BadRequestException('You cannot change your own status.');
     }
 
+    /*
+     * `PENDING` is not a state this route may set.
+     *
+     * It means "signed up, nobody has decided yet", and it is where the approvals queue
+     * gets its rows. Pushing an approved employee back into it would put a colleague of
+     * several years into a list of strangers waiting to be let in, and the account would
+     * lose its session with no obvious way to say what happened. Disabling is the action
+     * somebody actually wants here, and it is reversible in one click.
+     */
+    if (dto.status === UserStatus.PENDING) {
+      throw new BadRequestException(
+        'An approved account cannot be moved back to pending. Disable it instead.',
+      );
+    }
+
     const target = await this.users.getById(id);
 
     if (target.status === dto.status) {
       return toAuthenticatedUser(target);
     }
+
+    /*
+     * Strictly senior, both ways.
+     *
+     * Checked for enabling as well as disabling, because the pair has to be symmetrical:
+     * whoever may not switch an account off must not be able to switch it back on either,
+     * or the same rule would depend on which state the account happened to be in.
+     */
+    this.assertOutranks(actor, target.role);
 
     if (dto.status === UserStatus.SUSPENDED) {
       await this.assertNotLastAdministrator(target.role, true);
@@ -471,6 +500,28 @@ export class UsersController {
     });
 
     return toAuthenticatedUser(restored);
+  }
+
+  /**
+   * Refuses a target the caller does not outrank.
+   *
+   * Separate from {@link assertCanAssign} because the rule is different, not merely a
+   * different message: granting a level works at or below your own, while switching an
+   * account off works strictly below it. Sharing one helper would quietly make disabling a
+   * peer possible the first time somebody simplified the two into one.
+   */
+  private assertOutranks(actor: RequestUser, target: Role): void {
+    if (outranks(actor.role, target)) {
+      return;
+    }
+
+    throw new ForbiddenException({
+      code: 'INSUFFICIENT_PERMISSIONS',
+      message:
+        target === actor.role
+          ? 'You cannot enable or disable an account at your own access level.'
+          : `Your access level cannot enable or disable ${target} accounts.`,
+    });
   }
 
   /**

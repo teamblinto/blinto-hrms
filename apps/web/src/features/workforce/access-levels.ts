@@ -69,3 +69,23 @@ export function canAssignAccessLevel(actor: Role): boolean {
 export function canManageAccessLevelOf(actor: Role, target: ApiRole): boolean {
   return assignableAccessLevels(actor).some((level) => level.value === target);
 }
+
+/** Seniority, mirroring `ROLE_RANK` in the API's `role-permissions.ts`. */
+const RANK: Record<ApiRole, number> = { ADMIN: 3, HR: 2, EMPLOYEE: 1 };
+
+const ACTOR_RANK: Record<Role, number> = { admin: 3, hr: 2, employee: 1 };
+
+/**
+ * Whether `actor` may enable or disable an account currently at `target`.
+ *
+ * Stricter than {@link canManageAccessLevelOf}, and deliberately not the same function.
+ * Granting a level works at or below your own -- making somebody HR is a normal part of
+ * HR's job. Switching an account off works strictly below your own: two HR colleagues must
+ * not be able to lock each other out, and neither must two administrators.
+ *
+ * The server enforces it; this only decides whether to draw the control, so a mistake here
+ * shows a button that returns a refusal rather than letting anything through.
+ */
+export function canManageAccountStateOf(actor: Role, target: ApiRole): boolean {
+  return ACTOR_RANK[actor] > RANK[target];
+}

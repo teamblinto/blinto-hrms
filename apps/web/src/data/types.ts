@@ -90,9 +90,19 @@ export interface WorkforceMember extends Person {
   detail: string;
 }
 
+/**
+ * One row of the recent-attendance tables. Every field is display-ready.
+ *
+ * `dateLabel`, not `date`: these are formatted strings, not values to format again. The
+ * dashboard card ran a date formatter over the old `date` field and rendered "Invalid Date"
+ * for every row, which a name like this one makes obvious rather than plausible.
+ */
 export interface WorkingDay {
   weekday: string;
-  date: string;
+  /** Already formatted, e.g. "Jun 30". */
+  dateLabel: string;
+  /** The underlying `YYYY-MM-DD`, for keys and anything that needs to compare days. */
+  isoDate: string;
   clockIn: string;
   clockOut: string;
   status: 'Present' | 'Absent' | 'Leave';

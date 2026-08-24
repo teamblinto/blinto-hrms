@@ -110,11 +110,12 @@ describe('PermissionsGuard', () => {
   });
 
   it('requires every listed permission', () => {
-    // USER_MANAGE_STATUS rather than USER_MANAGE_ROLES: HR holds the latter now, bounded
-    // by which levels it may grant, so it no longer serves as "something HR cannot do".
+    // CONFIG_ORGANIZATION as the administrator-only half. The user-management
+    // capabilities are all HR's now -- each bounded by a level rule rather than by the
+    // capability itself -- so none of them serves as "something HR cannot do" any more.
     vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue([
       Permission.USER_LIST,
-      Permission.USER_MANAGE_STATUS,
+      Permission.CONFIG_ORGANIZATION,
     ]);
 
     expect(() => guard.canActivate(buildContext(buildUser(Role.HR)))).toThrow(ForbiddenException);

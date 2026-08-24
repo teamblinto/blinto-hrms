@@ -91,6 +91,7 @@ interface Harness {
     softDelete: ReturnType<typeof vi.fn>;
     restore: ReturnType<typeof vi.fn>;
     updateRole: ReturnType<typeof vi.fn>;
+    updateStatus: ReturnType<typeof vi.fn>;
     approveSignup: ReturnType<typeof vi.fn>;
     countByRole: ReturnType<typeof vi.fn>;
   };
@@ -104,6 +105,9 @@ function harness(target: Row, adminCount = 2): Harness {
     softDelete: vi.fn().mockResolvedValue(target),
     restore: vi.fn().mockResolvedValue(target),
     updateRole: vi.fn().mockImplementation((_id: string, role: Role) => ({ ...target, role })),
+    updateStatus: vi
+      .fn()
+      .mockImplementation((_id: string, status: UserStatus) => ({ ...target, status })),
     approveSignup: vi.fn().mockResolvedValue({ ...target, status: UserStatus.ACTIVE }),
     // Guards the "last administrator" rule; two by default so it never fires by accident.
     countByRole: vi.fn().mockResolvedValue(adminCount),
@@ -320,5 +324,140 @@ describe('UsersController access levels', () => {
       expect(users.softDelete).toHaveBeenCalledWith('target-id');
       expect(audit.record).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('UsersController account state', () => {
+  it('lets an administrator disable an HR account', async () => {
+    const { controller, users, tokens } = harness(buildRow({ role: Role.HR }));
+
+    await controller.updateStatus(
+      'target-id',
+      { status: UserStatus.SUSPENDED },
+      buildActor(Role.ADMIN),
+    );
+
+    expect(users.updateStatus).toHaveBeenCalledWith('target-id', UserStatus.SUSPENDED);
+    // A disabled account has to stop working now, not when its access token expires.
+    expect(tokens.revokeAllForUser).toHaveBeenCalledWith('target-id');
+  });
+
+  it('lets HR disable an employee', async () => {
+    const { controller, users } = harness(buildRow({ role: Role.EMPLOYEE }));
+
+    await controller.updateStatus(
+      'target-id',
+      { status: UserStatus.SUSPENDED },
+      buildActor(Role.HR),
+    );
+
+    expect(users.updateStatus).toHaveBeenCalledWith('target-id', UserStatus.SUSPENDED);
+  });
+
+  it('refuses HR disabling another HR account', async () => {
+    /*
+     * The rule that separates this from an access-level change.
+     *
+     * HR *may* grant HR, so a check borrowed from `canAssignRole` would allow this -- and
+     * then either of two HR colleagues could switch the other off mid-disagreement. The
+     * bound here is strictly-below, not at-or-below.
+     */
+    const { controller, users, tokens } = harness(buildRow({ role: Role.HR }));
+
+    await expect(
+      controller.updateStatus('target-id', { status: UserStatus.SUSPENDED }, buildActor(Role.HR)),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(users.updateStatus).not.toHaveBeenCalled();
+    expect(tokens.revokeAllForUser).not.toHaveBeenCalled();
+  });
+
+  it('refuses one administrator disabling another', async () => {
+    const { controller, users } = harness(buildRow({ role: Role.ADMIN }));
+
+    await expect(
+      controller.updateStatus(
+        'target-id',
+        { status: UserStatus.SUSPENDED },
+        buildActor(Role.ADMIN),
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(users.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('refuses enabling an account it could not have disabled', async () => {
+    // Symmetry. If the pair were not checked the same way, HR could switch an HR account
+    // back on but not off, and the rule would depend on where the account already stood.
+    const { controller, users } = harness(
+      buildRow({ role: Role.HR, status: UserStatus.SUSPENDED }),
+    );
+
+    await expect(
+      controller.updateStatus('target-id', { status: UserStatus.ACTIVE }, buildActor(Role.HR)),
+    ).rejects.toThrow(ForbiddenException);
+    expect(users.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('re-enables an account without restoring its sessions', async () => {
+    const { controller, users, tokens, audit } = harness(
+      buildRow({ role: Role.EMPLOYEE, status: UserStatus.SUSPENDED }),
+    );
+
+    await controller.updateStatus('target-id', { status: UserStatus.ACTIVE }, buildActor(Role.HR));
+
+    expect(users.updateStatus).toHaveBeenCalledWith('target-id', UserStatus.ACTIVE);
+    // Only disabling revokes. Enabling lets them sign in again; it does not resurrect the
+    // session they had when they were switched off.
+    expect(tokens.revokeAllForUser).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'EMPLOYEE_STATUS_CHANGED' }),
+    );
+  });
+
+  it('refuses changing your own state', async () => {
+    const { controller, users } = harness(buildRow({ id: 'actor-id', role: Role.ADMIN }));
+
+    await expect(
+      controller.updateStatus('actor-id', { status: UserStatus.SUSPENDED }, buildActor(Role.ADMIN)),
+    ).rejects.toThrow(BadRequestException);
+    expect(users.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('refuses pushing an approved account back to pending', async () => {
+    // `PENDING` is where the approvals queue gets its rows. A colleague of several years
+    // does not belong in a list of strangers waiting to be let in.
+    const { controller, users } = harness(buildRow({ role: Role.EMPLOYEE }));
+
+    await expect(
+      controller.updateStatus('target-id', { status: UserStatus.PENDING }, buildActor(Role.ADMIN)),
+    ).rejects.toThrow(BadRequestException);
+    expect(users.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the state already matches', async () => {
+    const { controller, users, audit } = harness(
+      buildRow({ role: Role.EMPLOYEE, status: UserStatus.ACTIVE }),
+    );
+
+    await controller.updateStatus('target-id', { status: UserStatus.ACTIVE }, buildActor(Role.HR));
+
+    // No write and no audit entry for a change that was not one.
+    expect(users.updateStatus).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('refuses disabling the last administrator', async () => {
+    // Unreachable through the seniority rule today, since no administrator may disable a
+    // peer. Asserted anyway: the guard is what protects the case where that rule changes.
+    const { controller, users } = harness(buildRow({ role: Role.ADMIN }), 1);
+
+    await expect(
+      controller.updateStatus(
+        'target-id',
+        { status: UserStatus.SUSPENDED },
+        buildActor(Role.ADMIN),
+      ),
+    ).rejects.toThrow();
+    expect(users.updateStatus).not.toHaveBeenCalled();
   });
 });
