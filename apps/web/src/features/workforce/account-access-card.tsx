@@ -1,5 +1,5 @@
 import type { AuthenticatedUser, Role as ApiRole } from '@repo/types';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -48,6 +48,7 @@ export function AccountAccessCard({
   const remove = useRemoveEmployee();
   const restore = useRestoreEmployee();
 
+  const hintId = useId();
   const [level, setLevel] = useState<ApiRole>(person.role);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -198,38 +199,57 @@ export function AccountAccessCard({
           ) : null}
 
           {mayManageLevel ? (
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-              <div className="flex-1">
-                <Field
-                  label="Access level"
-                  hint={levels.find((option) => option.value === level)?.summary}
-                >
+            <div className="flex flex-col gap-2">
+              {/*
+                The hint is deliberately outside this row.
+                *
+                `items-end` aligns to each child's bottom edge, and a `Field` carrying a
+                hint ends at the hint -- so Save used to sit level with the explanatory
+                text rather than with the control it applies to. Lifting the hint out of
+                the row makes the select's own bottom edge the thing Save aligns to, and
+                `size="md"` gives the button the same vertical padding as the select, so
+                the two match in height rather than merely sharing a baseline.
+              */}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                {/*
+                  A bounded width. It held `flex-1` and stretched the whole width of a
+                  full-page card for the sake of three short phrases, which reads as a
+                  text field waiting for a sentence rather than as a choice between three
+                  things.
+                */}
+                <Field label="Access level" className="w-full sm:w-80">
                   {(props) => (
                     <Select
                       {...props}
+                      // Field only wires up its own hint, and this one lives outside it, so
+                      // the association is made here rather than lost.
+                      aria-describedby={hintId}
                       value={level}
                       onChange={(event) => setLevel(event.target.value as ApiRole)}
                       options={levels.map(({ value, label }) => ({ value, label }))}
                     />
                   )}
                 </Field>
+                <Button
+                  // Nothing to save until it differs from what is stored, which also stops
+                  // a stray click writing an audit entry for a change that was not one.
+                  disabled={busy || level === person.role}
+                  className="w-full sm:w-auto"
+                  onClick={() =>
+                    void run(async () => {
+                      await updateRole.mutateAsync({ id: person.id, role: level });
+                      toast.success('Access level updated', {
+                        description: `${person.fullName} is now ${level.toLowerCase()}.`,
+                      });
+                    }, 'Could not change the access level')
+                  }
+                >
+                  {updateRole.isPending ? 'Saving…' : 'Save'}
+                </Button>
               </div>
-              <Button
-                size="sm"
-                // Nothing to save until it differs from what is stored, which also stops a
-                // stray click writing an audit entry for a change that was not one.
-                disabled={busy || level === person.role}
-                onClick={() =>
-                  void run(async () => {
-                    await updateRole.mutateAsync({ id: person.id, role: level });
-                    toast.success('Access level updated', {
-                      description: `${person.fullName} is now ${level.toLowerCase()}.`,
-                    });
-                  }, 'Could not change the access level')
-                }
-              >
-                {updateRole.isPending ? 'Saving…' : 'Save'}
-              </Button>
+              <p id={hintId} className="text-xs leading-relaxed text-ink-500">
+                {levels.find((option) => option.value === level)?.summary}
+              </p>
             </div>
           ) : null}
 
