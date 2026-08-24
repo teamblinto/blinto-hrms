@@ -16,6 +16,7 @@ import {
   NotificationEvent,
 } from './notification-events';
 import { NotificationStreamService } from './notification-stream.service';
+import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { NotificationsService } from './notifications.service';
 
 /** `1 day` / `3 days`, so the wording reads naturally in a one-line notification. */
@@ -47,7 +48,13 @@ export class NotificationDispatcher {
     private readonly notifications: NotificationsService,
     private readonly audience: NotificationAudienceService,
     private readonly stream: NotificationStreamService,
+    private readonly settings: OrganizationSettingsService,
   ) {}
+
+  /** An instant, as the office reads it. See {@link formatOfficeTime}. */
+  private async officeTime(at: string): Promise<string> {
+    return formatOfficeTime(at, await this.settings.timezone());
+  }
 
   @OnEvent(NotificationEvent.LEAVE_REQUESTED)
   async onLeaveRequested(event: LeaveRequestedEvent): Promise<void> {
@@ -191,10 +198,7 @@ export class NotificationDispatcher {
 
   @OnEvent(NotificationEvent.ATTENDANCE_CLOCKED)
   async onAttendanceClocked(event: AttendanceClockedEvent): Promise<void> {
-    const time = new Date(event.at).toLocaleTimeString('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    const time = await this.officeTime(event.at);
 
     // Pushed first and never stored: the workforce board shows current state, so this
     // redraws it and is then gone. It is what lets clock-ins reach everyone without
@@ -265,4 +269,30 @@ export class NotificationDispatcher {
       recipientIds: await this.audience.managers(event.userId),
     });
   }
+}
+
+/**
+ * An instant as a wall-clock time in a named timezone: `2026-08-24T04:01:00Z` in
+ * `Asia/Dhaka` is `10:01 AM`.
+ *
+ * The timezone is a required argument, and that is the whole point. This was
+ * `toLocaleTimeString` with no timezone at all, which silently uses the one belonging to
+ * the *process* -- UTC in a container -- so a 10:01 arrival in Dhaka was announced to the
+ * entire company as "04:00". A default parameter would leave the same trap open, so there
+ * is none: a caller has to say which office it is talking about.
+ *
+ * Twelve-hour with a meridiem, matching the rest of the interface. The old form did not say
+ * which half of the day it meant even on the occasions the hour was right.
+ *
+ * The result is baked into a notification title and stored, so it is the reading at the
+ * moment the event happened and never re-renders. That is deliberate for an audit-shaped
+ * feed, and it does mean titles written before this fix keep their wrong times.
+ */
+export function formatOfficeTime(at: string, timezone: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(new Date(at));
 }

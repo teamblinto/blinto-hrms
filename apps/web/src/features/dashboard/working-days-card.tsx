@@ -2,7 +2,6 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardHeader } from '@/components/ui/card';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import type { WorkingDay } from '@/data/types';
-import { formatShortDate } from '@/lib/format';
 
 export interface WorkingDaysCardProps {
   days: WorkingDay[];
@@ -31,10 +30,10 @@ export function WorkingDaysCard({ className, days }: WorkingDaysCardProps): Reac
           }
         >
           {days.map((day) => (
-            <TableRow key={day.weekday} className="border-b-0">
+            <TableRow key={day.isoDate} className="border-b-0">
               <Td label="Day" className="px-0">
                 <span className="block font-semibold text-ink-800">{day.weekday}</span>
-                <span className="block text-sm text-ink-400">{formatShortDate(day.date)}</span>
+                <span className="block text-sm text-ink-400">{day.dateLabel}</span>
               </Td>
               <Td label="Clock in">{day.clockIn}</Td>
               <Td label="Clock out">{day.clockOut}</Td>

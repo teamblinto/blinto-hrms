@@ -36,7 +36,17 @@ export const Permission = {
    * The capability alone would be the whole store, so never check it without the bound.
    */
   USER_MANAGE_ROLES: 'user:manage:roles',
-  /** Suspend or reactivate an account. */
+  /**
+   * Disable an account, or switch it back on.
+   *
+   * Held by HR as well as administrators, and bounded by `outranks` rather than by the
+   * capability: the target's level must sit strictly below the caller's. So HR may disable
+   * an employee but not another HR account, and no administrator may disable another.
+   *
+   * Distinct from offboarding. A disabled account is still an employee who cannot sign in
+   * right now; a removed one has left. Keeping them apart is what lets somebody come back
+   * from leave without their history being restored from a deletion.
+   */
   USER_MANAGE_STATUS: 'user:manage:status',
   /**
    * Offboard an employee, and restore one who was offboarded by mistake.

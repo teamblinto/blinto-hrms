@@ -3,6 +3,7 @@ import { ALL_PERMISSIONS, Permission } from './permission';
 import {
   assignableRoles,
   canAssignRole,
+  outranks,
   roleHasEveryPermission,
   roleHasPermission,
   ROLE_PERMISSIONS,
@@ -25,10 +26,11 @@ describe('role permissions registry', () => {
     }
   });
 
-  it('withholds suspension from HR', () => {
-    // Role management is now HR's too, but bounded -- see the assignable-role tests
-    // below. Suspension is not, and stays with administrators.
-    expect(roleHasPermission(Role.HR, Permission.USER_MANAGE_STATUS)).toBe(false);
+  it('withholds the organisation structure from HR', () => {
+    // People management is HR's -- admitting, levelling, disabling, offboarding -- each
+    // bounded by the level rules tested below. Departments and designations are not:
+    // those are the shape of the organisation rather than the people in it.
+    expect(roleHasPermission(Role.HR, Permission.CONFIG_ORGANIZATION)).toBe(false);
   });
 
   it('confines an employee to their own record', () => {
@@ -50,14 +52,14 @@ describe('role permissions registry', () => {
     expect(roleHasPermission(Role.HR, Permission.SIGNUP_APPROVE)).toBe(true);
     expect(roleHasPermission(Role.HR, Permission.USER_MANAGE_ROLES)).toBe(true);
     expect(roleHasPermission(Role.HR, Permission.USER_DELETE)).toBe(true);
+    expect(roleHasPermission(Role.HR, Permission.USER_MANAGE_STATUS)).toBe(true);
 
-    expect(roleHasPermission(Role.HR, Permission.USER_MANAGE_STATUS)).toBe(false);
     expect(roleHasPermission(Role.HR, Permission.CONFIG_ORGANIZATION)).toBe(false);
   });
 
   it('requires all listed permissions, not merely one', () => {
     expect(
-      roleHasEveryPermission(Role.HR, [Permission.USER_LIST, Permission.USER_MANAGE_STATUS]),
+      roleHasEveryPermission(Role.HR, [Permission.USER_LIST, Permission.CONFIG_ORGANIZATION]),
     ).toBe(false);
     expect(roleHasEveryPermission(Role.HR, [Permission.USER_LIST, Permission.USER_READ_ANY])).toBe(
       true,
@@ -112,6 +114,52 @@ describe('role permissions registry', () => {
           expect(rank[granted]).toBeLessThanOrEqual(rank[actor]);
         }
       }
+    });
+  });
+
+  describe('seniority, for enabling and disabling', () => {
+    it('lets an administrator act on HR and employees', () => {
+      expect(outranks(Role.ADMIN, Role.HR)).toBe(true);
+      expect(outranks(Role.ADMIN, Role.EMPLOYEE)).toBe(true);
+    });
+
+    it('lets HR act on employees only', () => {
+      expect(outranks(Role.HR, Role.EMPLOYEE)).toBe(true);
+      expect(outranks(Role.HR, Role.ADMIN)).toBe(false);
+    });
+
+    it('never lets anybody act on a peer', () => {
+      // The difference from `canAssignRole`, which deliberately does allow acting at your
+      // own level. Switching off an account at your own level is the move that wins an
+      // argument, so two administrators cannot lock each other out and HR cannot disable
+      // the colleague who would undo it.
+      for (const role of Object.values(Role)) {
+        expect(outranks(role, role)).toBe(false);
+      }
+    });
+
+    it('gives an employee no one to act on', () => {
+      for (const role of Object.values(Role)) {
+        expect(outranks(Role.EMPLOYEE, role)).toBe(false);
+      }
+    });
+
+    it('is strictly stronger than being able to grant the level', () => {
+      /*
+       * Stated as a property, because the two rules are one refactor away from being
+       * merged. Anything you may disable, you may also grant -- but not the reverse: HR
+       * may grant HR without being able to disable one.
+       */
+      for (const actor of Object.values(Role)) {
+        for (const target of Object.values(Role)) {
+          if (outranks(actor, target)) {
+            expect(canAssignRole(actor, target)).toBe(true);
+          }
+        }
+      }
+
+      expect(canAssignRole(Role.HR, Role.HR)).toBe(true);
+      expect(outranks(Role.HR, Role.HR)).toBe(false);
     });
   });
 });

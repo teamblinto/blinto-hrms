@@ -25,6 +25,7 @@ import type {
   Role,
   TeamDashboard,
   TodayAttendance,
+  UserStatus,
   WorkforceStatus,
 } from '@repo/types';
 
@@ -218,6 +219,17 @@ export const employeesApi = {
    */
   updateRole: (id: string, role: Role): Promise<AuthenticatedUser> =>
     apiRequest(`/users/${id}/role`, { method: 'PATCH', body: { role } }),
+
+  /**
+   * Disables an account, or switches it back on.
+   *
+   * Not the same as removal. A disabled account is still an employee -- still in the
+   * directory, still holding every record -- who cannot sign in at the moment. The server
+   * requires the caller to outrank the target, so HR can disable an employee but not
+   * another HR account.
+   */
+  updateStatus: (id: string, status: UserStatus): Promise<AuthenticatedUser> =>
+    apiRequest(`/users/${id}/status`, { method: 'PATCH', body: { status } }),
 
   /**
    * Offboards an employee. A soft delete: history survives and this is reversible.

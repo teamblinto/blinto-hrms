@@ -31,7 +31,16 @@ const OVERRIDES: Record<string, string> = {
 
   PENDING: 'Pending',
   ACTIVE: 'Active',
-  SUSPENDED: 'Suspended',
+  /*
+   * "Inactive", though the value stored is still `SUSPENDED`.
+   *
+   * The word people use for this is inactive -- an account that has been switched off --
+   * while "suspended" suggests a disciplinary step that this feature is not. The persisted
+   * value is left alone on purpose: renaming it would mean a migration on the PostgreSQL
+   * enum and would rewrite the meaning of every historical audit entry that recorded the
+   * old word.
+   */
+  SUSPENDED: 'Inactive',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
   CANCELLED: 'Cancelled',

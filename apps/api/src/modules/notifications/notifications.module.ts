@@ -11,6 +11,7 @@ import { NotificationAudienceService } from './notification-audience.service';
 import { NotificationDispatcher } from './notification-dispatcher.service';
 import { NotificationScheduler } from './notification-scheduler.service';
 import { NotificationStreamService } from './notification-stream.service';
+import { SettingsModule } from '../settings/settings.module';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
 
@@ -30,6 +31,9 @@ import { NotificationsService } from './notifications.service';
       UserEntity,
       AnnouncementEntity,
     ]),
+    // For the organisation's timezone. A notification that names a time has to name it in
+    // the timezone the office keeps, not in whatever the server happens to be set to.
+    SettingsModule,
   ],
   controllers: [NotificationsController],
   providers: [

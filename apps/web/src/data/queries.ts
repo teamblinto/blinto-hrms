@@ -1,19 +1,21 @@
 import {
+  type UseMutationResult,
+  type UseQueryResult,
   useMutation,
   useQuery,
   useQueryClient,
-  type UseMutationResult,
-  type UseQueryResult,
 } from '@tanstack/react-query';
+
 import type {
   ApproveSignupInput,
   EmployeeDashboard,
-  OrganizationSettings,
   Notification,
   NotificationCategory,
   NotificationCounts,
+  OrganizationSettings,
   Role,
   TeamDashboard,
+  UserStatus,
 } from '@repo/types';
 
 import { toAnnouncement, toCalendarEvent, toUpcomingEvent } from './adapters';
@@ -311,6 +313,28 @@ export function useUpdateEmployeeRole() {
     mutationFn: ({ id, role }: { id: string; role: Role }) => employeesApi.updateRole(id, role),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.employees });
+      await queryClient.invalidateQueries({ queryKey: ['session'] });
+    },
+  });
+}
+
+/**
+ * Disables an account or switches it back on.
+ *
+ * Invalidates the session alongside the directory for the same reason a level change does:
+ * the person may be using the application right now, and disabling ends their session
+ * server-side at once. Refetching is what turns that into a return to the login screen
+ * rather than a page of requests that have quietly started failing.
+ */
+export function useUpdateEmployeeStatus() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, status }: { id: string; status: UserStatus }) =>
+      employeesApi.updateStatus(id, status),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.employees });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
       await queryClient.invalidateQueries({ queryKey: ['session'] });
     },
   });
