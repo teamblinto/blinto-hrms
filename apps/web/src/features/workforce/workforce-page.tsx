@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Avatar } from '@/components/ui/avatar';
@@ -34,6 +34,7 @@ export function WorkforcePage(): React.JSX.Element {
    * somewhere to be found, which is what makes restoring one possible at all.
    */
   const [showRemoved, setShowRemoved] = useState(false);
+  const departmentFilterId = useId();
 
   const departments = useDepartments();
   // Filtering and paging happen on the server, so the table shows the whole workforce
@@ -89,21 +90,31 @@ export function WorkforcePage(): React.JSX.Element {
             }}
           />
 
-          <FilterSelect
-            label="Department"
-            allLabel="All departments"
-            options={(departments.data ?? []).map((option) => ({
-              label: option.name,
-              value: option.id,
-            }))}
-            value={departmentId}
-            onChange={(next) => {
-              setDepartmentId(next);
-              // Page 4 of everybody is not page 4 of one department.
-              setPage(1);
-            }}
-            className="w-full sm:w-56"
-          />
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            {/* <label
+              htmlFor={departmentFilterId}
+              className="shrink-0 text-sm font-medium text-ink-600"
+            >
+              Department
+            </label> */}
+
+            <FilterSelect
+              // No `label`: the word above is the name, and an `aria-label` here would
+              // override what a sighted reader can see rather than agree with it.
+              id={departmentFilterId}
+              allLabel="All departments"
+              options={(departments.data ?? []).map((option) => ({
+                label: option.name,
+                value: option.id,
+              }))}
+              value={departmentId}
+              onChange={(next) => {
+                setDepartmentId(next);
+                setPage(1);
+              }}
+              className="w-full sm:w-64"
+            />
+          </div>
         </div>
 
         {/*

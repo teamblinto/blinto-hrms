@@ -77,3 +77,40 @@ describe('FilterSelect', () => {
     expect(screen.getByLabelText('Department')).toHaveValue('dept-2');
   });
 });
+
+describe('FilterSelect naming', () => {
+  it('takes its name from a visible label the caller wires up', () => {
+    // The arrangement the workforce toolbar uses: the word printed beside the control
+    // rather than inside it, pointed at the field with `htmlFor`.
+    render(
+      <>
+        <label htmlFor="dept-filter">Department</label>
+        <FilterSelect id="dept-filter" value="" onChange={vi.fn()} options={OPTIONS} />
+      </>,
+    );
+
+    expect(screen.getByLabelText('Department')).toBeInstanceOf(HTMLSelectElement);
+  });
+
+  it('is never left nameless by an empty label', () => {
+    /*
+     * `aria-label=""` silences an element rather than naming it, so a caller passing an
+     * empty string -- believing they had turned the label off -- would leave the control
+     * anonymous to a screen reader. Anything blank is treated as "no aria-label", which
+     * lets a visible one supply the name instead.
+     */
+    const { container } = render(
+      <FilterSelect label="   " value="" onChange={vi.fn()} options={OPTIONS} />,
+    );
+
+    expect(container.querySelector('select')).not.toHaveAttribute('aria-label');
+  });
+
+  it('still names its clear button when it has no name of its own', () => {
+    render(<FilterSelect id="x" value="dept-1" onChange={vi.fn()} options={OPTIONS} />);
+
+    // "Clear the  filter", with a hole where the name should be, is worse than the plain
+    // form -- so the plain form is what an unnamed filter gets.
+    expect(screen.getByRole('button', { name: 'Clear the filter' })).toBeInTheDocument();
+  });
+});
