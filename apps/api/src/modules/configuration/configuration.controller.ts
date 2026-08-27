@@ -113,6 +113,9 @@ export class ConfigurationController {
           ? {}
           : { requiresAttachment: dto.requiresAttachment }),
         ...(dto.displayOrder === undefined ? {} : { displayOrder: dto.displayOrder }),
+        ...(dto.accrualWorkingDays === undefined
+          ? {}
+          : { accrualWorkingDays: dto.accrualWorkingDays }),
       },
       actorUserId,
     );

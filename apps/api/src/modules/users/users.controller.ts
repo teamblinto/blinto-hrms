@@ -137,7 +137,7 @@ export class UsersController {
       role,
       departmentId: dto.departmentId ?? null,
       designationId: dto.designationId ?? null,
-      joinedOn: dto.joinedOn ?? null,
+      joinedOn: dto.joinedOn,
       approvedById: actor.id,
     });
 

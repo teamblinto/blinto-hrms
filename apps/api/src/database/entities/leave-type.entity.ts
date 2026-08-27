@@ -52,6 +52,23 @@ export class LeaveTypeEntity {
   @Column({ type: 'int', default: 0 })
   displayOrder!: number;
 
+  /**
+   * Office working days that must elapse before one day of this type is earned.
+   *
+   * Null -- the default, and what every type had before earned leave existed -- means the
+   * type is granted flat: {@link defaultDays} for the leave year, the same for everybody,
+   * from the moment the balance is read. A number turns the type into an earned one:
+   * nobody starts with anything and {@link LeaveAccrualProgressEntity} counts the office's
+   * working days until the next one is credited.
+   *
+   * A column on the leave type rather than an organisation-wide setting, for the reason
+   * stated at the top of this file: nothing should have to test `code` to know how a leave
+   * type behaves. "Annual Leave accrues, Sick Leave does not" is then two rows, not a
+   * branch in the service.
+   */
+  @Column({ type: 'int', nullable: true })
+  accrualWorkingDays!: number | null;
+
   @Column({ type: 'boolean', default: true })
   isActive!: boolean;
 

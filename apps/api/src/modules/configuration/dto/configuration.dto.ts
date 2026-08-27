@@ -17,6 +17,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -72,12 +73,27 @@ export class CreateLeaveTypeDto {
   @MaxLength(100)
   name!: string;
 
-  @ApiPropertyOptional({ example: 15, description: 'Days granted per leave year.' })
+  @ApiPropertyOptional({
+    example: 15,
+    description:
+      'Days granted per leave year, the same for everybody. Ignored when accrualWorkingDays is set.',
+  })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(365)
   defaultDays?: number;
+
+  @ApiPropertyOptional({
+    example: 18,
+    description:
+      'Turns the type into an earned one: one day is credited for every this-many office working days that elapse, counted from the joining date. Omit for a flat grant.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  accrualWorkingDays?: number;
 
   @ApiPropertyOptional({ example: '#0048b5' })
   @IsOptional()
@@ -135,6 +151,26 @@ export class UpdateLeaveTypeDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  /**
+   * Null switches earning off and returns the type to a flat grant.
+   *
+   * Which is why this is not `@IsOptional()`: that helper skips null as well as undefined,
+   * so there would be no way to clear the value once set. `@ValidateIf` lets null through to
+   * be stored and validates anything else.
+   */
+  @ApiPropertyOptional({
+    example: 18,
+    nullable: true,
+    description:
+      'Office working days that earn one day. Null returns the type to a flat defaultDays grant. Changing it only affects days not yet earned.',
+  })
+  @ValidateIf((dto: UpdateLeaveTypeDto) => dto.accrualWorkingDays !== null)
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  accrualWorkingDays?: number | null;
 }
 
 export class CreateHolidayDto {

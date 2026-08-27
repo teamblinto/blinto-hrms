@@ -280,6 +280,14 @@ export interface LeaveTypeBody {
   color?: string;
   isPaid?: boolean;
   displayOrder?: number;
+  /**
+   * Office working days that earn one day of this type.
+   *
+   * Null turns earning off and returns the type to a flat allocation, which is why it is
+   * nullable rather than merely optional: omitting the field changes nothing, sending null
+   * clears it.
+   */
+  accrualWorkingDays?: number | null;
 }
 
 export interface AttendancePolicyBody {

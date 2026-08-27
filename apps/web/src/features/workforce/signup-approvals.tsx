@@ -156,11 +156,13 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
       await approve.mutateAsync({
         id: signup.id,
         // An empty select means "not decided yet" rather than "cleared". The account works
-        // without any of these; they can be filled in from the directory afterwards.
+        // without a department or a job title; both can be filled in from the directory
+        // afterwards. The joining date is the exception -- earned leave counts from it, so the
+        // field is required and the server refuses an approval without one.
         role: (read('role') || 'EMPLOYEE') as 'ADMIN' | 'HR' | 'EMPLOYEE',
         departmentId: read('departmentId') || null,
         designationId: read('designationId') || null,
-        joinedOn: read('joinedOn') || null,
+        joinedOn: read('joinedOn'),
       });
       onClose();
       // The row leaves the queue on success, which alone does not say whether the account was
@@ -240,8 +242,12 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
           </Field>
         </div>
 
-        <Field label="Joining Date" hint="Leave blank to set it later.">
-          {(props) => <Input {...props} name="joinedOn" type="date" />}
+        <Field
+          label="Joining Date"
+          required
+          hint="Earned leave is counted from this date, so it cannot be left for later."
+        >
+          {(props) => <Input {...props} required name="joinedOn" type="date" />}
         </Field>
 
         <div className="flex flex-wrap justify-end gap-4">

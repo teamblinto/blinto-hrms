@@ -36,11 +36,14 @@ export interface LeaveTypesSectionProps {
 }
 
 /**
- * Leave types and the days each one grants.
+ * Leave types, and how each one reaches an employee's balance.
  *
- * The allocation applies to everybody: a balance is opened per employee per leave year from
- * this number, which is why the panel says so rather than leaving the reader to wonder
- * whether it is a per-person default.
+ * Two kinds, and the difference is worth stating plainly because it decides what the numbers
+ * on this panel mean. A *granted* type gives everybody the same allocation for the leave
+ * year, however long they have worked here. An *earned* type gives nobody anything to begin
+ * with and credits one day for every so many office working days that pass, counted from the
+ * joining date -- so somebody who joins in December ends the year with a fortnight's worth
+ * less than a colleague who was here all along, which is the point of it.
  */
 export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JSX.Element {
   // Retired types included: reinstating one is impossible if it cannot be seen, and a
@@ -77,7 +80,7 @@ export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JS
   return (
     <SettingsPanel
       title="Leave Types"
-      description="Each type grants the same number of days to every employee, once per leave year. Days already taken are charged against it."
+      description="A granted type gives every employee the same allocation each leave year. An earned type starts at nothing and credits a day for every so many office working days worked through, counted from each person's joining date."
       readOnlyNote={
         canEdit
           ? undefined
@@ -132,8 +135,15 @@ export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JS
                 <p className="mt-0.5 truncate text-xs text-ink-400">{type.code}</p>
               </div>
 
+              {/*
+                An earned type has no fixed allocation to show, so the rule is shown instead.
+                Printing "0 days" beside Annual Leave would read as a misconfiguration when it
+                is in fact working exactly as intended.
+              */}
               <span className="shrink-0 rounded-full bg-brand-50 px-3 py-1 text-sm font-bold text-brand-700 tabular-nums">
-                {`${String(type.defaultDays)} day${type.defaultDays === 1 ? '' : 's'}`}
+                {type.accrualWorkingDays
+                  ? `1 day / ${String(type.accrualWorkingDays)} working days`
+                  : `${String(type.defaultDays)} day${type.defaultDays === 1 ? '' : 's'}`}
               </span>
 
               {canEdit ? (
@@ -196,18 +206,31 @@ function LeaveTypeDialog({
   const [days, setDays] = useState(String(existing?.defaultDays ?? 0));
   const [color, setColor] = useState(existing?.color ?? '#0048b5');
   const [isPaid, setIsPaid] = useState(existing?.isPaid ?? true);
+  const [earned, setEarned] = useState(Boolean(existing?.accrualWorkingDays));
+  // Eighteen is the figure in the Labour Act, and the one an organisation is most likely to
+  // want, so it is the value offered rather than a blank field.
+  const [rateDays, setRateDays] = useState(String(existing?.accrualWorkingDays ?? 18));
   const [error, setError] = useState<string | null>(null);
 
   const saving = create.isPending || update.isPending;
   const defaultDays = Number(days);
-  const valid = name.trim().length > 0 && Number.isFinite(defaultDays) && defaultDays >= 0;
+  const accrualWorkingDays = Number(rateDays);
+  // Only the field that is actually in use has to be valid: the other one is not sent.
+  const amountValid = earned
+    ? Number.isInteger(accrualWorkingDays) && accrualWorkingDays >= 1 && accrualWorkingDays <= 365
+    : Number.isFinite(defaultDays) && defaultDays >= 0;
+  const valid = name.trim().length > 0 && amountValid;
 
   function submit(event: React.FormEvent): void {
     event.preventDefault();
     setError(null);
 
     if (!valid) {
-      setError('A name and a whole or half number of days are required.');
+      setError(
+        earned
+          ? 'A name and a whole number of working days between 1 and 365 are required.'
+          : 'A name and a whole or half number of days are required.',
+      );
 
       return;
     }
@@ -221,18 +244,38 @@ function LeaveTypeDialog({
     const onSuccess = (): void => {
       onClose();
       toast.success(existing ? `${name.trim()} updated` : `${name.trim()} added`, {
-        description: `${String(defaultDays)} day(s) per leave year, ${isPaid ? 'paid' : 'unpaid'}.`,
+        description: earned
+          ? `Earned: 1 day per ${String(accrualWorkingDays)} office working days, ${isPaid ? 'paid' : 'unpaid'}.`
+          : `${String(defaultDays)} day(s) per leave year, ${isPaid ? 'paid' : 'unpaid'}.`,
       });
     };
 
+    /*
+     * The allocation is zeroed on an earned type rather than left at whatever it was.
+     *
+     * Nothing reads it once accrual is on, and leaving a stale 15 behind would sit in the
+     * database looking like an entitlement -- the next person to read the row, or to switch
+     * earning back off, would find days nobody granted.
+     */
+    const amount = earned ? { defaultDays: 0, accrualWorkingDays } : { defaultDays };
+
     if (existing) {
       update.mutate(
-        { id: existing.id, name: name.trim(), defaultDays, color, isPaid },
+        {
+          id: existing.id,
+          name: name.trim(),
+          color,
+          isPaid,
+          ...amount,
+          // Explicitly null when switching earning off, because omitting the field would
+          // leave the old rate in place and the type would carry on accruing.
+          ...(earned ? {} : { accrualWorkingDays: null }),
+        },
         { onError, onSuccess },
       );
     } else {
       create.mutate(
-        { code: codeFrom(name), name: name.trim(), defaultDays, color, isPaid },
+        { code: codeFrom(name), name: name.trim(), color, isPaid, ...amount },
         { onError, onSuccess },
       );
     }
@@ -245,9 +288,11 @@ function LeaveTypeDialog({
       size="sm"
       title={existing ? `Edit ${existing.name}` : 'Add leave type'}
       description={
-        existing
-          ? 'Changing the allocation applies to balances from the next leave year; days already granted stay as they are.'
-          : 'Every employee is granted this allocation each leave year.'
+        earned
+          ? 'Nobody starts with any of this type. A day is credited each time the set number of office working days has passed, counted from the joining date. Changing the rate only affects days not yet earned.'
+          : existing
+            ? 'Changing the allocation applies to balances from the next leave year; days already granted stay as they are.'
+            : 'Every employee is granted this allocation each leave year.'
       }
       footer={
         <span className="flex flex-wrap justify-end gap-3">
@@ -283,20 +328,56 @@ function LeaveTypeDialog({
           )}
         </Field>
 
+        {/*
+          Which of the two kinds this is, and it sits above the amount deliberately: it decides
+          what the amount below even means. Asking for "days per year" first and only then
+          revealing that the number is ignored would be the wrong way round.
+        */}
+        <label className="flex items-center justify-between gap-4 rounded-xl border border-line-300 px-4 py-3">
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-ink-700">Earned over time</span>
+            <span className="block text-xs text-ink-400">
+              Employees start at zero and earn days as office working days pass, counted from their
+              joining date. Off grants everybody the same allocation each leave year.
+            </span>
+          </span>
+          <Toggle checked={earned} onChange={setEarned} label="Earned over time" />
+        </label>
+
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Days per year" required hint="Half days are allowed, e.g. 12.5.">
-            {(props) => (
-              <Input
-                {...props}
-                type="number"
-                min={0}
-                max={365}
-                step={0.5}
-                value={days}
-                onChange={(event) => setDays(event.target.value)}
-              />
-            )}
-          </Field>
+          {earned ? (
+            <Field
+              label="Working days per earned day"
+              required
+              hint="18 earns one day of leave for every 18 days the office is open."
+            >
+              {(props) => (
+                <Input
+                  {...props}
+                  type="number"
+                  min={1}
+                  max={365}
+                  step={1}
+                  value={rateDays}
+                  onChange={(event) => setRateDays(event.target.value)}
+                />
+              )}
+            </Field>
+          ) : (
+            <Field label="Days per year" required hint="Half days are allowed, e.g. 12.5.">
+              {(props) => (
+                <Input
+                  {...props}
+                  type="number"
+                  min={0}
+                  max={365}
+                  step={0.5}
+                  value={days}
+                  onChange={(event) => setDays(event.target.value)}
+                />
+              )}
+            </Field>
+          )}
 
           <Field label="Colour" hint="Used by the balance bars and calendar chips.">
             {(props) => (
