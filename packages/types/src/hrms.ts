@@ -270,6 +270,23 @@ export interface LeaveBalance {
   accrual: LeaveAccrual | null;
 }
 
+/**
+ * What an accrual run counted and credited.
+ *
+ * Returned by the "apply now" endpoint so the caller can say what happened rather than
+ * claiming success and leaving the reader to go and look.
+ */
+export interface AccrualRunSummary {
+  /** Employee leave-years whose count moved forward. */
+  advanced: number;
+  /** Whole days credited across everybody. */
+  credited: number;
+  /** Employees earning nothing because they have no joining date to count from. */
+  missingJoinedOn: number;
+  /** Employees whose count could not be advanced; the next run retries them. */
+  failed: number;
+}
+
 export interface LeaveRequestDay {
   leaveDate: string;
   dayFraction: number;

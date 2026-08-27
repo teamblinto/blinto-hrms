@@ -754,6 +754,26 @@ export class LeaveService {
   ): Promise<LeaveBalance[]> {
     const leaveYear = await this.currentLeaveYear();
 
+    /*
+     * An earned type's figure belongs to the system, not to a person.
+     *
+     * The whole point of earning is that the number follows from the days the office was open
+     * and the date somebody joined -- so an adjustment here would be exactly the thing it
+     * replaces: a manager typing in how much leave a colleague has. It is refused for HR and
+     * administrators alike, because both were named as unable to set it.
+     *
+     * The correction path is the input, not the output. Nearly every real error here is a
+     * wrong joining date, and fixing that resets the count and recounts from the right day.
+     */
+    const leaveType = await this.leaveTypes.findOne({ where: { id: leaveTypeId } });
+
+    if (leaveType?.accrualWorkingDays !== null && leaveType?.accrualWorkingDays !== undefined) {
+      throw new ForbiddenException({
+        code: 'LEAVE_TYPE_IS_EARNED',
+        message: `${leaveType.name} is earned from office working days, so its balance cannot be set by hand. Correct the employee's joining date, or change the rate in Settings.`,
+      });
+    }
+
     // A negative adjustment must not take the entitlement below zero.
     //
     // Nothing downstream reads a negative balance as meaningful: requests are refused against

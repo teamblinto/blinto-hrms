@@ -37,6 +37,7 @@ import {
   ListLeaveRequestsDto,
   ReviewLeaveRequestDto,
 } from './dto/leave.dto';
+import { LeaveAccrualService, type AccrualRunSummary } from './leave-accrual.service';
 import { LeaveService } from './leave.service';
 
 /**
@@ -49,7 +50,10 @@ import { LeaveService } from './leave.service';
 @ApiTags('leave')
 @Controller({ path: 'leave', version: '1' })
 export class LeaveController {
-  constructor(private readonly leave: LeaveService) {}
+  constructor(
+    private readonly leave: LeaveService,
+    private readonly accrual: LeaveAccrualService,
+  ) {}
 
   @Get('balances/me')
   @Permissions(Permission.LEAVE_SELF)
@@ -273,6 +277,19 @@ export class LeaveController {
     @CurrentUser('id') userId: string,
   ): Promise<LeaveRequest> {
     return this.leave.cancel(id, userId);
+  }
+
+  @Post('accrual/run')
+  @Permissions(Permission.CONFIG_LEAVE_TYPES)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Apply earned leave now, without waiting for the nightly job (HR and Admin)',
+    description:
+      'The job is idempotent, so this credits only what has actually been earned since it last ran and can be pressed safely at any time. Needed because switching a type to earned, or correcting a joining date, otherwise shows nothing until the small hours.',
+  })
+  @ApiOkResponse({ description: 'What the run counted and credited.' })
+  runAccrual(): Promise<AccrualRunSummary> {
+    return this.accrual.run();
   }
 
   @Post('balances/:userId/adjust')

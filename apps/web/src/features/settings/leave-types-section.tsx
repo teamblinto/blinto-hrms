@@ -6,7 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input, Toggle } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { useCreateLeaveType, useLeaveTypes, useUpdateLeaveType } from '@/data/queries';
+import {
+  useCreateLeaveType,
+  useLeaveTypes,
+  useRunAccrual,
+  useUpdateLeaveType,
+} from '@/data/queries';
 import { useToast } from '@/components/ui/toast-context';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
@@ -50,11 +55,39 @@ export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JS
   // retired type is still the label on every request ever filed under it.
   const leaveTypes = useLeaveTypes(true);
   const update = useUpdateLeaveType();
+  const runAccrual = useRunAccrual();
   const toast = useToast();
   const [editing, setEditing] = useState<LeaveType | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const items = leaveTypes.data ?? [];
+  // Offered only when something actually earns, so the control does not sit there inviting a
+  // press that could do nothing.
+  const hasEarnedType = items.some((type) => type.isActive && type.accrualWorkingDays);
+
+  function applyAccrual(): void {
+    setError(null);
+    runAccrual.mutate(undefined, {
+      onSuccess: (summary) => {
+        toast.success(
+          summary.credited > 0
+            ? `${String(summary.credited)} day(s) credited`
+            : 'Nothing new to credit',
+          {
+            description:
+              summary.missingJoinedOn > 0
+                ? `${String(summary.missingJoinedOn)} employee(s) have no joining date and earn nothing until one is set.`
+                : 'Balances are up to date as of yesterday.',
+          },
+        );
+      },
+      onError: (cause) => {
+        const message = cause instanceof ApiError ? cause.message : 'Could not apply earned leave.';
+        setError(message);
+        toast.error('Not applied', { description: message });
+      },
+    });
+  }
 
   function retire(type: LeaveType, isActive: boolean): void {
     setError(null);
@@ -88,9 +121,27 @@ export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JS
       }
       action={
         canEdit ? (
-          <Button className="rounded-lg" onClick={() => setEditing('new')}>
-            Add leave type
-          </Button>
+          <span className="flex flex-wrap items-center gap-3">
+            {/*
+              Earned leave is credited by a nightly job, so switching a type to earned -- or
+              correcting a joining date -- otherwise shows nothing at all until the small
+              hours, which reads as a broken feature. The run is idempotent, so this is safe
+              to press at any time and as often as you like.
+            */}
+            {hasEarnedType ? (
+              <Button
+                variant="secondary"
+                className="rounded-lg"
+                disabled={runAccrual.isPending}
+                onClick={applyAccrual}
+              >
+                {runAccrual.isPending ? 'Applying…' : 'Apply earned leave now'}
+              </Button>
+            ) : null}
+            <Button className="rounded-lg" onClick={() => setEditing('new')}>
+              Add leave type
+            </Button>
+          </span>
         ) : undefined
       }
     >
@@ -251,13 +302,14 @@ function LeaveTypeDialog({
     };
 
     /*
-     * The allocation is zeroed on an earned type rather than left at whatever it was.
+     * The flat allocation is left untouched on an earned type rather than zeroed.
      *
-     * Nothing reads it once accrual is on, and leaving a stale 15 behind would sit in the
-     * database looking like an entitlement -- the next person to read the row, or to switch
-     * earning back off, would find days nobody granted.
+     * Nothing reads it while the type earns, so clearing it would gain nothing -- and it is
+     * what should come back if earning is ever switched off again. Zeroing would silently
+     * turn "15 days a year" into "no days a year" the moment somebody flipped the switch
+     * twice.
      */
-    const amount = earned ? { defaultDays: 0, accrualWorkingDays } : { defaultDays };
+    const amount = earned ? { accrualWorkingDays } : { defaultDays };
 
     if (existing) {
       update.mutate(

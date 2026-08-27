@@ -1,4 +1,5 @@
 import type {
+  AccrualRunSummary,
   Announcement,
   ApproveSignupInput,
   AttendanceDay,
@@ -148,6 +149,15 @@ export const leaveApi = {
   reject: (id: string, comment: string): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}/reject`, { method: 'POST', body: { comment } }),
 
+  /**
+   * Applies earned leave now rather than waiting for the nightly job.
+   *
+   * Idempotent, so pressing it twice credits nothing twice -- which is what makes it safe to
+   * offer as a button rather than hiding it behind a warning.
+   */
+  runAccrual: (): Promise<AccrualRunSummary> =>
+    apiRequest('/leave/accrual/run', { method: 'POST' }),
+
   cancel: (id: string): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}/cancel`, { method: 'POST' }),
 };
@@ -276,7 +286,14 @@ export const exportsApi = {
 export interface LeaveTypeBody {
   code: string;
   name: string;
-  defaultDays: number;
+  /**
+   * The flat allocation, for a granted type.
+   *
+   * Optional because an earned type has no flat allocation to state: the number that matters
+   * there is {@link accrualWorkingDays}, and sending a days figure alongside it would imply
+   * the two combine, which they do not.
+   */
+  defaultDays?: number;
   color?: string;
   isPaid?: boolean;
   displayOrder?: number;

@@ -21,21 +21,13 @@ import {
   UserEntity,
 } from '../../database/entities';
 import { LeaveTransactionType, UserStatus } from '../../database/enums';
+import type { AccrualRunSummary } from '@repo/types';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 
 /** Applied when no attendance policy exists at all, matching the rest of the codebase. */
 const FALLBACK_WORKING_DAYS = [1, 2, 3, 4, 5];
 
-export interface AccrualRunSummary {
-  /** Employee leave-years whose count moved forward. */
-  advanced: number;
-  /** Whole days credited across everybody. */
-  credited: number;
-  /** Employees skipped because they have no joining date to count from. */
-  missingJoinedOn: number;
-  /** Employees whose count could not be advanced, and will be retried tomorrow. */
-  failed: number;
-}
+export type { AccrualRunSummary } from '@repo/types';
 
 interface AdvanceInput {
   employee: Pick<UserEntity, 'id' | 'joinedOn' | 'status' | 'attendancePolicyId'>;
