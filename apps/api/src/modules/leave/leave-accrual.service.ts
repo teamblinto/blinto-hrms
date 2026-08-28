@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
@@ -20,6 +21,7 @@ import {
   LeaveTypeEntity,
   UserEntity,
 } from '../../database/entities';
+import type { Environment } from '../../config/environment';
 import { LeaveTransactionType, UserStatus } from '../../database/enums';
 import type { AccrualRunSummary } from '@repo/types';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
@@ -60,8 +62,9 @@ interface AdvanceInput {
  *   already holds, still less one they have already booked leave against.
  */
 @Injectable()
-export class LeaveAccrualService {
+export class LeaveAccrualService implements OnApplicationBootstrap {
   private readonly logger = new Logger(LeaveAccrualService.name);
+  private readonly isTest: boolean;
 
   constructor(
     @InjectRepository(LeaveAccrualProgressEntity)
@@ -78,14 +81,62 @@ export class LeaveAccrualService {
     private readonly policyVersions: Repository<AttendancePolicyVersionEntity>,
     private readonly settings: OrganizationSettingsService,
     private readonly dataSource: DataSource,
-  ) {}
+    config: ConfigService<Environment, true>,
+  ) {
+    this.isTest = config.get('NODE_ENV', { infer: true }) === 'test';
+  }
 
   /**
-   * Nightly, and the hour barely matters because the job is idempotent and self-healing.
+   * Brings earned leave up to date as soon as the application is up.
    *
-   * 01:00 UTC is chosen only so "yesterday" in the organisation's timezone is a day that has
+   * The nightly cron alone is not enough, and the gap is not theoretical: a server that was
+   * not running at one in the morning simply never accrues, which on a development machine
+   * means never at all. Switching a leave type to earned, correcting a joining date, or
+   * deploying at midday would all leave balances visibly wrong until the small hours.
+   *
+   * Safe to run on every boot precisely because the job is idempotent -- it credits only what
+   * has not been credited yet, so restarting the API ten times in a row credits nothing ten
+   * times. Deliberately not awaited by startup: accrual is not a reason for the API to be slow
+   * to accept traffic, and a failure here must never stop it booting.
+   */
+  onApplicationBootstrap(): void {
+    // The suite stubs the data source, so there are no real repositories to query and the
+    // attempt would only log a failure that means nothing.
+    if (this.isTest) {
+      return;
+    }
+
+    void this.run()
+      .then((summary) => {
+        if (summary.credited > 0) {
+          this.logger.log(
+            `Startup accrual credited ${String(summary.credited)} day(s) across ${String(summary.advanced)} employee-year(s)`,
+          );
+        }
+
+        if (summary.missingJoinedOn > 0) {
+          this.logger.warn(
+            `${String(summary.missingJoinedOn)} employee(s) have no joining date and are accruing nothing`,
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        // Logged rather than thrown: the nightly run and the next restart both retry, so a
+        // transient failure here costs nothing but a line in the log.
+        this.logger.error(
+          'Startup accrual failed; the nightly run will retry',
+          error instanceof Error ? error.stack : String(error),
+        );
+      });
+  }
+
+  /**
+   * The daily pass, for a server that stays up.
+   *
+   * 01:00 UTC is chosen so "yesterday" in the organisation's timezone is a day that has
    * definitely finished: it is already mid-morning in Dhaka by then, so there is no chance of
-   * counting a day still in progress.
+   * counting a day still in progress. The exact hour matters little in any case -- the job is
+   * idempotent and self-healing, and {@link onApplicationBootstrap} covers the restarts.
    */
   @Cron(CronExpression.EVERY_DAY_AT_1AM)
   async runScheduled(): Promise<void> {
