@@ -1,8 +1,29 @@
 const LOCALE = 'en-US';
 
+/**
+ * Parses either a date-only string or a full ISO instant.
+ *
+ * A bare `2026-08-03` has to be read as local midnight: parsed as it stands the runtime
+ * treats it as UTC, and every reader west of Greenwich sees the previous day. Appending a
+ * time is what fixes that, and every date formatter below used to do it inline.
+ *
+ * Which quietly broke the moment one of them was handed a timestamp. `2026-08-27T09:15:42Z`
+ * plus `T00:00:00` is `2026-08-27T09:15:42ZT00:00:00`, which is not a date at all -- so
+ * `toLocaleDateString` returned the string "Invalid Date" and the employee page displayed it
+ * verbatim under "Last signed in". No error, no warning, just a plausible-looking label that
+ * happened to be wrong.
+ *
+ * An instant already carries its own offset, so it is parsed untouched. Doing the check here
+ * rather than at each call site means the whole class of mistake is gone rather than fixed
+ * once.
+ */
+function parseDateLike(iso: string): Date {
+  return new Date(iso.includes('T') ? iso : `${iso}T00:00:00`);
+}
+
 /** `June 25, 2026` */
 export function formatLongDate(iso: string): string {
-  return new Date(`${iso}T00:00:00`).toLocaleDateString(LOCALE, {
+  return parseDateLike(iso).toLocaleDateString(LOCALE, {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -19,7 +40,7 @@ const ORDINAL_SUFFIX: Record<string, string> = {
 
 /** `1st January 2025` — the leave-approval screen writes dates this way. */
 export function formatOrdinalDate(iso: string): string {
-  const date = new Date(`${iso}T00:00:00`);
+  const date = parseDateLike(iso);
   const day = date.getDate();
   const suffix = ORDINAL_SUFFIX[ORDINAL_RULES.select(day)] ?? 'th';
   const monthYear = date.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' });
@@ -29,7 +50,7 @@ export function formatOrdinalDate(iso: string): string {
 
 /** `July 01` — the zero-padded long form used inside leave durations. */
 export function formatDayInMonth(iso: string): string {
-  return new Date(`${iso}T00:00:00`).toLocaleDateString(LOCALE, {
+  return parseDateLike(iso).toLocaleDateString(LOCALE, {
     day: '2-digit',
     month: 'long',
   });
@@ -37,19 +58,31 @@ export function formatDayInMonth(iso: string): string {
 
 /** `Jun 30` */
 export function formatShortDate(iso: string): string {
-  return new Date(`${iso}T00:00:00`).toLocaleDateString(LOCALE, {
+  return parseDateLike(iso).toLocaleDateString(LOCALE, {
     day: 'numeric',
     month: 'short',
   });
 }
 
-/** `Oct 31, 2023` */
+/** `Oct 31, 2023`. Accepts a date-only string or an instant. */
 export function formatMediumDate(iso: string): string {
-  return new Date(`${iso}T00:00:00`).toLocaleDateString(LOCALE, {
+  return parseDateLike(iso).toLocaleDateString(LOCALE, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
   });
+}
+
+/**
+ * `Aug 27, 2026 at 3:15 pm` -- an instant, with the time it happened.
+ *
+ * For a moment rather than a day. "Last signed in: Aug 27, 2026" invites the question the
+ * reader actually has, which is whether it was this morning or a fortnight ago; the time is
+ * the whole reason anybody looks at that field. Rendered in the reader's own timezone,
+ * because a sign-in is being judged against when *they* are reading it.
+ */
+export function formatInstantDateTime(iso: string): string {
+  return `${formatMediumDate(iso)} at ${formatInstantTime(iso)}`;
 }
 
 /** `June 2026` */
@@ -85,13 +118,27 @@ export function formatClockTime(time: string): string {
   return `${String(display)}:${minutes} ${meridiem}`;
 }
 
-/** An ISO instant as a twelve-hour wall-clock time in the reader's own timezone. */
+/**
+ * An ISO instant as a twelve-hour wall-clock time in the reader's own timezone.
+ *
+ * Lower-cased to match {@link formatClockTime}, which is the other converter in this file and
+ * writes "8:30 am". The two disagreed -- this one returned "3:15 PM" -- so a screen showing a
+ * shift time beside a clock-in time showed two different conventions, which is the exact
+ * complaint that collapsed three earlier time formatters into one.
+ *
+ * The whole string is lower-cased rather than the meridiem replaced, because what ICU puts
+ * before it in `en-US` is a narrow no-break space rather than a plain one, and a
+ * `.replace(' PM', …)` looks right and silently does nothing depending on the ICU build.
+ * There are no other letters in the output for this to damage.
+ */
 export function formatInstantTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(LOCALE, {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
+  return new Date(iso)
+    .toLocaleTimeString(LOCALE, {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+    .toLowerCase();
 }
 
 /**

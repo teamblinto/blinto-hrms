@@ -34,6 +34,7 @@ import {
   type AttendancePolicyBody,
   type CompanyEventBody,
   type CreateLeaveRequestBody,
+  type EmployeeEmploymentBody,
   type EmployeeFilters,
   type LeaveTypeBody,
   type UpdateLeaveRequestBody,
@@ -328,6 +329,30 @@ export function useRejectSignup() {
  * they may open are all read from the cached session, and the server has already started
  * answering according to the new level.
  */
+/**
+ * Updates the employment facts HR owns: employee ID, department, job title, joining date.
+ *
+ * Leave is invalidated alongside the directory because the joining date is where earned
+ * leave starts counting. The figure itself is not recalculated by this request -- the accrual
+ * job notices the changed start date and recounts on its next run, which is the next API
+ * start, the nightly pass, or the button in Settings.
+ */
+export function useUpdateEmployeeDetails() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string } & EmployeeEmploymentBody) =>
+      employeesApi.update(id, body),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.employees }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.leave }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
+      ]);
+    },
+  });
+}
+
 export function useUpdateEmployeeRole() {
   const queryClient = useQueryClient();
 
