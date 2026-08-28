@@ -36,35 +36,45 @@ The product should make routine people operations self-service where appropriate
 ## 4. Primary Users
 
 ### Employee
+
 Needs a simple place to see and manage their own people-related information: attendance, leave, calendar, notices, profile, performance and required actions.
 
 ### Manager / Team Lead
+
 Needs visibility into the people they are responsible for, relevant requests and performance information without receiving unrestricted HR access.
 
 ### HR / People Operations
+
 Needs operational control over employee records, attendance, leave, policies as implemented in workflows, employee lifecycle processes, notices and reporting.
 
 ### Admin / Leadership
+
 Needs appropriate company-level visibility, configuration, governance and decision support while respecting access boundaries for sensitive employee data.
 
 ## 5. Product Pillars
 
 ### People
+
 Employee directory and profiles, organizational information, roles, departments, reporting relationships and employment lifecycle records.
 
 ### Time & Availability
+
 Attendance, working schedules, late/absence handling, corrections, leave, leave balances, holidays and calendar.
 
 ### Performance & Growth
+
 KPI records, monthly reviews, role expectations, growth and development, career levels, review history and progression.
 
 ### Communication
+
 Company notices, announcements, notifications, important dates and employee actions requiring attention.
 
 ### People Operations
+
 Onboarding, probation/confirmation, employment changes, documents, approvals, offboarding and HR administration.
 
 ### Employee Home
+
 A useful daily dashboard that surfaces the employee's current status, attendance, leave, notices, calendar, performance and pending actions.
 
 ## 6. System Boundaries
@@ -74,9 +84,11 @@ Blinto HRMS must remain focused on **people, time, performance and employee oper
 It should integrate with or reference other Blinto systems rather than absorbing their responsibilities.
 
 ### Blinto OS
+
 Blinto OS is the umbrella operating system for the company. HRMS is one system within Blinto OS.
 
 ### SOP Library
+
 The SOP Library owns Blinto's approved SOPs, policies, frameworks, templates, checklists and execution knowledge.
 
 HRMS may surface or link to relevant policies and SOPs and must implement approved business rules where applicable, but HRMS is **not the canonical authoring repository for the SOP Library**.
@@ -84,11 +96,13 @@ HRMS may surface or link to relevant policies and SOPs and must implement approv
 Principle: **Policies define the rules; HRMS implements the applicable rules.**
 
 ### ClickUp
+
 ClickUp remains the system for project/task execution, assignments and delivery workflows.
 
 HRMS should not become a general task-management product. Where useful, HRMS can receive outcomes or references from ClickUp, particularly for performance processes.
 
 ### Project Documentation / Blinto AI Framework
+
 Project-specific product and engineering documentation belongs with the relevant project's repository under the Blinto AI Framework. HRMS itself follows this framework through its `/docs` product documentation.
 
 ## 7. Product Principles
