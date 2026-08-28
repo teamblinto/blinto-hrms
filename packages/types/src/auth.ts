@@ -115,6 +115,29 @@ export interface PendingSignup {
   createdAt: string;
 }
 
+/**
+ * Onboarding somebody from the HR portal, before they have ever signed in.
+ *
+ * The other way an account appears is {@link ApproveSignupInput}, where the person arrives
+ * first and is admitted. Here it is the reverse: the record exists first and the Google
+ * identity attaches on first sign-in, matched on `email` -- so the address has to be the one
+ * their Google account actually uses.
+ *
+ * No password and no avatar. Google supplies the credential and the photo, and neither is
+ * anything for HR to type.
+ */
+export interface CreateEmployeeInput {
+  firstName: string;
+  lastName: string;
+  email: string;
+  /** Required: earned leave counts office working days from this date. */
+  joinedOn: string;
+  role?: Role;
+  phone?: string;
+  departmentId?: string;
+  designationId?: string;
+}
+
 /** The decision an approver makes, which is also where the account is configured. */
 export interface ApproveSignupInput {
   role: Role;

@@ -106,13 +106,27 @@ describe('API (e2e)', () => {
       .expect(401);
   });
 
-  it('no longer exposes direct employee creation', async () => {
-    // People arrive by signing up with Google and being approved, so there is no route
-    // that could put an account into the directory without a decision.
+  it('refuses anonymous employee creation', async () => {
+    /*
+     * There are two ways into the directory -- approving a Google signup, and HR onboarding
+     * somebody directly -- and both are decisions taken by somebody holding a capability.
+     * This route used to answer 404 because it did not exist; it now exists and answers 401,
+     * which guards the same property: no account reaches the directory without a decision by
+     * a person entitled to make it.
+     *
+     * The access level in the body is the part worth checking. An anonymous caller asking for
+     * ADMIN must be refused by authentication before anything looks at the role at all.
+     */
     await request(app.getHttpServer() as Server)
       .post('/api/v1/users')
-      .send({ firstName: 'By', lastName: 'Pass', email: 'bypass@example.com' })
-      .expect(404);
+      .send({
+        firstName: 'By',
+        lastName: 'Pass',
+        email: 'bypass@example.com',
+        joinedOn: '2026-08-03',
+        role: 'ADMIN',
+      })
+      .expect(401);
   });
 
   it('refuses a Google token that is not one', async () => {

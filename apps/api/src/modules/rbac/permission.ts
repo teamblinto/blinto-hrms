@@ -26,6 +26,18 @@ export const Permission = {
    * employee or as HR, but not as an administrator.
    */
   SIGNUP_APPROVE: 'signup:approve',
+  /**
+   * Create an employee outright, without waiting for them to sign up.
+   *
+   * The other way in is {@link SIGNUP_APPROVE}, where somebody presents a Google identity
+   * and is admitted. This is the reverse order: HR enters the person first and their Google
+   * account attaches itself on their first sign-in, matched on the address.
+   *
+   * Held by HR as well as administrators, and bounded the same way every account-shaped
+   * power here is -- by `assignableRoles`, so HR can create an employee or another HR user
+   * but not an administrator. Without that bound this capability would be a way to mint one.
+   */
+  USER_CREATE: 'user:create',
   /** Change another user's profile fields. */
   USER_UPDATE_ANY: 'user:update:any',
   /**

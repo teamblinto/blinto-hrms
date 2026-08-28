@@ -93,6 +93,9 @@ interface Harness {
     updateRole: ReturnType<typeof vi.fn>;
     updateStatus: ReturnType<typeof vi.fn>;
     approveSignup: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+    findByEmail: ReturnType<typeof vi.fn>;
+    findRemovedByEmail: ReturnType<typeof vi.fn>;
     countByRole: ReturnType<typeof vi.fn>;
   };
   tokens: { revokeAllForUser: ReturnType<typeof vi.fn> };
@@ -109,6 +112,13 @@ function harness(target: Row, adminCount = 2): Harness {
       .fn()
       .mockImplementation((_id: string, status: UserStatus) => ({ ...target, status })),
     approveSignup: vi.fn().mockResolvedValue({ ...target, status: UserStatus.ACTIVE }),
+    create: vi.fn().mockImplementation((input: { role?: Role }) => ({
+      ...target,
+      role: input.role ?? Role.EMPLOYEE,
+    })),
+    // The address is free unless a test says otherwise.
+    findByEmail: vi.fn().mockResolvedValue(null),
+    findRemovedByEmail: vi.fn().mockResolvedValue(null),
     // Guards the "last administrator" rule; two by default so it never fires by accident.
     countByRole: vi.fn().mockResolvedValue(adminCount),
   };
@@ -192,6 +202,89 @@ describe('UsersController access levels', () => {
         'target-id',
         expect.objectContaining({ role: Role.EMPLOYEE }),
       );
+    });
+  });
+
+  describe('onboarding an employee directly', () => {
+    /** The minimum a creation needs; individual tests vary only what they are about. */
+    const details = {
+      firstName: 'New',
+      lastName: 'Joiner',
+      email: 'new.joiner@blinto.co',
+      joinedOn: JOINED_ON,
+    };
+
+    it('lets an administrator onboard at any level', async () => {
+      const { controller, users } = harness(buildRow());
+
+      await controller.create({ ...details, role: Role.ADMIN }, buildActor(Role.ADMIN));
+
+      expect(users.create).toHaveBeenCalledWith(
+        expect.objectContaining({ role: Role.ADMIN, email: details.email }),
+      );
+    });
+
+    it('creates the account with no password at all', async () => {
+      // Google is the credential. A password nobody chose would only be one more thing to
+      // hand over and to leak, and the account can sign in without one.
+      const { controller, users } = harness(buildRow());
+
+      await controller.create(details, buildActor(Role.HR));
+
+      expect(users.create).toHaveBeenCalledWith(expect.objectContaining({ passwordHash: null }));
+    });
+
+    it('records the creator, who stands in for the approver', async () => {
+      const { controller, users } = harness(buildRow());
+
+      await controller.create(details, buildActor(Role.HR, 'hr-user-id'));
+
+      expect(users.create).toHaveBeenCalledWith(
+        expect.objectContaining({ approvedById: 'hr-user-id' }),
+      );
+    });
+
+    it('defaults to employee when no level is named', async () => {
+      const { controller, users } = harness(buildRow());
+
+      await controller.create(details, buildActor(Role.HR));
+
+      expect(users.create).toHaveBeenCalledWith(expect.objectContaining({ role: Role.EMPLOYEE }));
+    });
+
+    it('refuses HR minting an administrator, and writes nothing', async () => {
+      // The bound that matters. Without it this capability would be HR's route to admin.
+      const { controller, users, audit } = harness(buildRow());
+
+      await expect(
+        controller.create({ ...details, role: Role.ADMIN }, buildActor(Role.HR)),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(users.create).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('refuses an address a removed employee still holds', async () => {
+      // Answering "already exists" would be true and useless: the way out is to restore
+      // them, which brings their attendance and leave history back with them.
+      const { controller, users } = harness(buildRow());
+      users.findRemovedByEmail.mockResolvedValue(buildRow({ deletedAt: new Date() }));
+
+      await expect(controller.create(details, buildActor(Role.ADMIN))).rejects.toThrow(
+        ConflictException,
+      );
+      expect(users.create).not.toHaveBeenCalled();
+    });
+
+    it('sends somebody already in the approvals queue back to it', async () => {
+      // Creating a second row would strand the Google identity already linked to the first.
+      const { controller, users } = harness(buildRow());
+      users.findByEmail.mockResolvedValue(buildRow({ status: UserStatus.PENDING }));
+
+      await expect(controller.create(details, buildActor(Role.ADMIN))).rejects.toThrow(
+        ConflictException,
+      );
+      expect(users.create).not.toHaveBeenCalled();
     });
   });
 

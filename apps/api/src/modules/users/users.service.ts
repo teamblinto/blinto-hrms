@@ -26,7 +26,12 @@ import { AuthErrorCode } from '../auth/auth.constants';
 
 export interface CreateUserInput {
   email: string;
-  passwordHash: string;
+  /**
+   * Null for an employee onboarded from the HR portal, who signs in with Google and has no
+   * password to be given. The seeded administrator is the only account created with one,
+   * because there is nobody to admit the first administrator and no Google link yet.
+   */
+  passwordHash?: string | null;
   firstName: string;
   lastName: string;
   role?: Role;
@@ -35,6 +40,8 @@ export interface CreateUserInput {
   designationId?: string | null;
   joinedOn?: string | null;
   mustChangePassword?: boolean;
+  /** Who created the account. Recorded in the same columns an approval uses. */
+  approvedById?: string | null;
 }
 
 /** A verified Google identity, as it arrives from a signup. */
@@ -103,11 +110,16 @@ export class UsersService {
   ) {}
 
   /**
-   * Creates an active account outright, with a password and an employee code.
+   * Creates an active account outright, with an employee code and no approval step.
    *
-   * Only seeding uses this now -- everybody else arrives through {@link createPendingFromGoogle}
-   * and gets their code at approval. It stays because the very first administrator cannot
-   * be approved by anyone.
+   * Two callers. The seed uses it for the first administrator, who cannot be admitted by
+   * anybody because nobody exists yet. HR uses it to onboard somebody directly, entering the
+   * person before they have ever signed in -- their Google identity attaches itself on first
+   * sign-in, matched on the address.
+   *
+   * The account is `ACTIVE` immediately, by the entity's own default. That is the point of
+   * the path: an account HR created needs no second decision, so there is nothing to approve
+   * and nobody waiting in a queue.
    */
   async create(input: CreateUserInput): Promise<User> {
     try {
@@ -116,7 +128,7 @@ export class UsersService {
         const user = repository.create({
           employeeCode: await nextEmployeeCode(manager),
           email: input.email,
-          passwordHash: input.passwordHash,
+          passwordHash: input.passwordHash ?? null,
           firstName: input.firstName,
           lastName: input.lastName,
           phone: input.phone ?? null,
@@ -125,6 +137,10 @@ export class UsersService {
           joinedOn: input.joinedOn ?? null,
           role: input.role ?? Role.EMPLOYEE,
           mustChangePassword: input.mustChangePassword ?? false,
+          // Whoever created the account stands in for the approver: they made the same
+          // decision, just without a queue.
+          approvedById: input.approvedById ?? null,
+          approvedAt: input.approvedById ? new Date() : null,
         });
 
         const saved = await repository.save(user);
@@ -150,6 +166,20 @@ export class UsersService {
 
   findByEmail(email: string): Promise<User | null> {
     return this.users.findOne({ where: { email }, relations: PROFILE_RELATIONS });
+  }
+
+  /**
+   * An offboarded account holding this address, if there is one.
+   *
+   * The email index covers removed rows too, so creating an employee at an address a former
+   * colleague still owns fails on a unique constraint -- a database error where the truthful
+   * answer is "that person was removed; restore them". This exists to produce that answer.
+   */
+  findRemovedByEmail(email: string): Promise<User | null> {
+    return this.users.findOne({
+      where: { email, deletedAt: Not(IsNull()) },
+      withDeleted: true,
+    });
   }
 
   findByGoogleSub(googleSub: string): Promise<User | null> {

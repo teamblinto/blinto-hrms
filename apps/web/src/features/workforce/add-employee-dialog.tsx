@@ -1,0 +1,202 @@
+import { type FormEvent, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
+import { Input, Select } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast-context';
+import { useCreateEmployee, useDepartments, useDesignations } from '@/data/queries';
+import { useCurrentUser } from '@/features/auth/session-context';
+import { ApiError } from '@/lib/api-client';
+
+import { assignableAccessLevels } from './access-levels';
+
+export interface AddEmployeeDialogProps {
+  onClose: () => void;
+}
+
+/**
+ * Onboards somebody who has not signed up yet.
+ *
+ * The mirror of the approvals queue. There, a person arrives with a Google identity and HR
+ * decides whether to admit them; here HR enters the person first and the Google identity
+ * attaches itself when they sign in, matched on the address. Both end at the same place: an
+ * active account with an employee code.
+ *
+ * Which is why the address is the one field that has to be exactly right, and the form says
+ * so. Everything else can be corrected from the directory afterwards; an address that is not
+ * the one their Google account uses means the sign-in creates a *second*, pending account
+ * instead of finding this one.
+ *
+ * There is no password field and no photo upload, because neither exists in this product:
+ * Google supplies the credential and the picture, and both arrive on that first sign-in.
+ */
+export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JSX.Element {
+  const currentUser = useCurrentUser();
+  const create = useCreateEmployee();
+  const departments = useDepartments();
+  const designations = useDesignations();
+  const toast = useToast();
+  const [error, setError] = useState<string | null>(null);
+
+  const accessLevels = assignableAccessLevels(currentUser.role);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const read = (name: string): string => {
+      const value = form.get(name);
+
+      return typeof value === 'string' ? value.trim() : '';
+    };
+
+    setError(null);
+
+    try {
+      const employee = await create.mutateAsync({
+        firstName: read('firstName'),
+        lastName: read('lastName'),
+        email: read('email').toLowerCase(),
+        joinedOn: read('joinedOn'),
+        role: (read('role') || 'EMPLOYEE') as 'ADMIN' | 'HR' | 'EMPLOYEE',
+        // Omitted rather than sent empty: the API treats an absent field as "not decided
+        // yet", and these three genuinely can be filled in from the directory later.
+        ...(read('phone') ? { phone: read('phone') } : {}),
+        ...(read('departmentId') ? { departmentId: read('departmentId') } : {}),
+        ...(read('designationId') ? { designationId: read('designationId') } : {}),
+      });
+
+      onClose();
+      toast.success(`${employee.fullName} onboarded`, {
+        description: `${employee.employeeCode ?? 'Employee'} — they can sign in with Google using ${employee.email} now.`,
+      });
+    } catch (cause) {
+      const message =
+        cause instanceof ApiError ? cause.message : 'Could not onboard this employee.';
+      setError(message);
+      toast.error('Not onboarded', { description: message });
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Onboard an employee"
+      description="Creates the account now. They sign in with Google — no password is set, and their photo arrives on first sign-in."
+      size="md"
+    >
+      <form
+        onSubmit={(event) => void handleSubmit(event)}
+        className="flex flex-col gap-6 p-4 sm:p-6"
+      >
+        {error ? (
+          <p role="alert" className="rounded-lg bg-danger-50 px-4 py-3 text-base text-danger-700">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <Field label="First name" required>
+            {(props) => (
+              <Input {...props} required name="firstName" maxLength={100} placeholder="Imran" />
+            )}
+          </Field>
+          <Field label="Last name" required>
+            {(props) => (
+              <Input {...props} required name="lastName" maxLength={100} placeholder="Hossain" />
+            )}
+          </Field>
+        </div>
+
+        <Field
+          label="Work email"
+          required
+          hint="Must be the address their Google account uses — that is what links the two on first sign-in."
+        >
+          {(props) => (
+            <Input
+              {...props}
+              required
+              name="email"
+              type="email"
+              maxLength={255}
+              placeholder="imran.hossain@blinto.co"
+            />
+          )}
+        </Field>
+
+        <Field
+          label="Access level"
+          hint={
+            accessLevels.length > 1
+              ? 'What the account may do. Not the job title — that is the field below.'
+              : 'What the account may do.'
+          }
+        >
+          {(props) => (
+            <Select
+              {...props}
+              name="role"
+              options={accessLevels.map(({ value, label }) => ({ value, label }))}
+              defaultValue="EMPLOYEE"
+            />
+          )}
+        </Field>
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <Field label="Department">
+            {(props) => (
+              <Select
+                {...props}
+                name="departmentId"
+                options={(departments.data ?? []).map((option) => ({
+                  label: option.name,
+                  value: option.id,
+                }))}
+                placeholder="Select department"
+              />
+            )}
+          </Field>
+          <Field label="Job Title">
+            {(props) => (
+              <Select
+                {...props}
+                name="designationId"
+                options={(designations.data ?? []).map((option) => ({
+                  label: option.name,
+                  value: option.id,
+                }))}
+                placeholder="Select job title"
+              />
+            )}
+          </Field>
+        </div>
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <Field
+            label="Joining Date"
+            required
+            hint="Earned leave is counted from this date, so it cannot be left for later."
+          >
+            {(props) => <Input {...props} required name="joinedOn" type="date" />}
+          </Field>
+          <Field label="Phone">
+            {(props) => (
+              <Input {...props} name="phone" maxLength={30} placeholder="+880 1700 000001" />
+            )}
+          </Field>
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-4">
+          <Button variant="secondary" onClick={onClose} disabled={create.isPending}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={create.isPending}>
+            {create.isPending ? 'Onboarding…' : 'Onboard employee'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

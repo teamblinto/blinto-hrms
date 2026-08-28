@@ -23,13 +23,18 @@ const trimmed = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
 /**
- * Inviting an employee.
+ * Onboarding an employee from the HR portal, rather than waiting for them to sign up.
  *
- * There is no password field. One is generated and shown to the administrator once, to
- * hand over directly; it is never emailed, so taking the account needs both the mailbox
- * and the handover. No `users` row exists until the address is verified.
+ * There is no password field, and that is the whole design: the account is created with no
+ * credential at all, and the person signs in with Google. Their identity attaches itself on
+ * that first sign-in, matched on this address -- which is why the address has to be the one
+ * their Google account actually uses, and why nothing here needs to be handed over in
+ * person.
+ *
+ * The avatar is absent for the same reason. There is no upload anywhere in the product, so
+ * the photo arrives from Google when they first sign in and not before.
  */
-export class InviteEmployeeDto {
+export class CreateEmployeeDto {
   @ApiProperty({ example: 'Imran', maxLength: 100 })
   @IsString()
   @MinLength(1)
@@ -69,10 +74,20 @@ export class InviteEmployeeDto {
   @IsUUID()
   designationId?: string;
 
-  @ApiPropertyOptional({ format: 'date', example: '2024-03-30' })
-  @IsOptional()
+  /**
+   * Required, unlike the department and the job title.
+   *
+   * Earned leave counts office working days from this date, so an employee onboarded without
+   * one accrues nothing at all -- silently, looking like a broken feature rather than a
+   * missing field.
+   */
+  @ApiProperty({
+    format: 'date',
+    example: '2026-08-03',
+    description: 'Required. Earned leave is counted from this date.',
+  })
   @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
-  joinedOn?: string;
+  joinedOn!: string;
 
   @ApiPropertyOptional({
     enum: [Role.ADMIN, Role.HR, Role.EMPLOYEE],

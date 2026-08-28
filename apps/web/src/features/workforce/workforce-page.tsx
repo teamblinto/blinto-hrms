@@ -13,6 +13,7 @@ import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table
 import { useDepartments, useEmployees } from '@/data/queries';
 import { useClearSection } from '@/features/notifications/use-clear-section';
 
+import { AddEmployeeDialog } from './add-employee-dialog';
 import { SignupApprovals } from './signup-approvals';
 
 const PAGE_SIZE = 10;
@@ -34,6 +35,7 @@ export function WorkforcePage(): React.JSX.Element {
    * somewhere to be found, which is what makes restoring one possible at all.
    */
   const [showRemoved, setShowRemoved] = useState(false);
+  const [onboarding, setOnboarding] = useState(false);
   const departmentFilterId = useId();
 
   const departments = useDepartments();
@@ -60,7 +62,19 @@ export function WorkforcePage(): React.JSX.Element {
             ? 'People who have been removed. Their attendance and leave history are kept.'
             : 'Everyone with an account, and anyone waiting for one.'
         }
+        actions={
+          /*
+            Hidden on the removed view, where it would be beside the point: that list is for
+            bringing somebody back, and a new account is the one thing it must not offer as
+            the answer to finding a former colleague there.
+          */
+          showRemoved ? undefined : (
+            <Button onClick={() => setOnboarding(true)}>Onboard employee</Button>
+          )
+        }
       />
+
+      {onboarding ? <AddEmployeeDialog onClose={() => setOnboarding(false)} /> : null}
 
       {/*
         People arrive by signing up with Google, so the queue sits above the directory:

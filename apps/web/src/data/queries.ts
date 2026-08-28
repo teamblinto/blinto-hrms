@@ -8,6 +8,7 @@ import {
 
 import type {
   ApproveSignupInput,
+  CreateEmployeeInput,
   EmployeeDashboard,
   Notification,
   NotificationCategory,
@@ -263,6 +264,27 @@ export function useUpdateLeaveRequest() {
  * The signup queue. Polled as well as invalidated: a signup arrives without any action on
  * this browser's part, and the approver is often sitting on this page waiting for one.
  */
+/**
+ * Onboards an employee from the HR portal.
+ *
+ * Invalidates the directory and both dashboards: a new colleague changes the head count and
+ * appears on the workforce board straight away.
+ */
+export function useCreateEmployee() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: CreateEmployeeInput) => employeesApi.create(body),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.employees }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.attendance }),
+      ]);
+    },
+  });
+}
+
 export function usePendingSignups(enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.employees, 'signups'],
