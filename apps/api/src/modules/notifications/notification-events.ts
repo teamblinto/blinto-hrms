@@ -109,7 +109,13 @@ export interface SignupRequestedEvent {
 export interface EmployeeJoinedEvent {
   userId: string;
   employeeName: string;
-  employeeCode: string;
+  /**
+   * The company's own identifier, which is what the notification shows.
+   *
+   * Empty string when the account has none -- only possible for the seeded administrator,
+   * which nobody is notified about anyway.
+   */
+  employeeId: string;
 }
 
 /** What a resolved notification looks like by the time it is written. */

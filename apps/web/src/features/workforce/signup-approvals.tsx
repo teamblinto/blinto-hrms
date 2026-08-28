@@ -159,6 +159,7 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
         // without a department or a job title; both can be filled in from the directory
         // afterwards. The joining date is the exception -- earned leave counts from it, so the
         // field is required and the server refuses an approval without one.
+        employeeId: read('employeeId'),
         role: (read('role') || 'EMPLOYEE') as 'ADMIN' | 'HR' | 'EMPLOYEE',
         departmentId: read('departmentId') || null,
         designationId: read('designationId') || null,
@@ -194,6 +195,16 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
             {error}
           </p>
         ) : null}
+
+        <Field
+          label="Employee ID"
+          required
+          hint="The company's own ID for this person. Shown everywhere in the app, and it has to be unique."
+        >
+          {(props) => (
+            <Input {...props} required name="employeeId" maxLength={30} placeholder="EMP-1042" />
+          )}
+        </Field>
 
         <Field
           label="Access level"

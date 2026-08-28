@@ -54,6 +54,7 @@ export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JS
 
     try {
       const employee = await create.mutateAsync({
+        employeeId: read('employeeId'),
         firstName: read('firstName'),
         lastName: read('lastName'),
         email: read('email').toLowerCase(),
@@ -68,7 +69,7 @@ export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JS
 
       onClose();
       toast.success(`${employee.fullName} onboarded`, {
-        description: `${employee.employeeCode ?? 'Employee'} — they can sign in with Google using ${employee.email} now.`,
+        description: `${employee.employeeId ?? 'Employee'} — they can sign in with Google using ${employee.email} now.`,
       });
     } catch (cause) {
       const message =
@@ -95,6 +96,16 @@ export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JS
             {error}
           </p>
         ) : null}
+
+        <Field
+          label="Employee ID"
+          required
+          hint="The company's own ID for this person. Shown everywhere in the app, and it has to be unique."
+        >
+          {(props) => (
+            <Input {...props} required name="employeeId" maxLength={30} placeholder="EMP-1042" />
+          )}
+        </Field>
 
         <div className="grid gap-6 md:grid-cols-2">
           <Field label="First name" required>

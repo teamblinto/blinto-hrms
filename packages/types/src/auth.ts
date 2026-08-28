@@ -29,6 +29,19 @@ export type UserStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED';
 export interface PersonSummary {
   id: string;
   /** Null while a signup is pending: the number is issued on approval, not on arrival. */
+  /**
+   * The company's own identifier for this person, entered by HR. What screens display.
+   *
+   * Null on an account created before the field existed, and on a signup nobody has approved
+   * yet. A screen shows a dash rather than falling back to {@link employeeCode}: a generated
+   * number presented as the company's own is worse than a visible gap.
+   */
+  employeeId: string | null;
+  /**
+   * Generated from a sequence (`BLT-0007`). Retained because it is guaranteed present and
+   * unique for every approved account, and referenced by audit and offboarding records -- but
+   * deliberately not displayed. Use {@link employeeId} for anything a person reads.
+   */
   employeeCode: string | null;
   firstName: string;
   lastName: string;
@@ -130,6 +143,8 @@ export interface CreateEmployeeInput {
   firstName: string;
   lastName: string;
   email: string;
+  /** The company's own identifier for this person. Required, and unique across staff. */
+  employeeId: string;
   /** Required: earned leave counts office working days from this date. */
   joinedOn: string;
   role?: Role;
@@ -140,6 +155,8 @@ export interface CreateEmployeeInput {
 
 /** The decision an approver makes, which is also where the account is configured. */
 export interface ApproveSignupInput {
+  /** The company's own identifier for this person. Required, and unique across staff. */
+  employeeId: string;
   role: Role;
   departmentId: string | null;
   designationId: string | null;

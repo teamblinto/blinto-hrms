@@ -109,7 +109,7 @@ export function EmployeeDetailsPage(): React.JSX.Element {
           </div>
 
           <dl className="grid flex-1 gap-x-8 gap-y-4 border-t border-line-200 pt-5 sm:grid-cols-2 sm:border-t-0 sm:border-l sm:border-line-300 sm:pt-0 sm:pl-6">
-            <Fact label="Employee ID" value={person.employeeCode ?? '—'} />
+            <Fact label="Employee ID" value={person.employeeId ?? '—'} />
             <Fact label="Department" value={person.department ?? '—'} />
             <Fact label="Phone" value={person.phone ?? '—'} />
             <Fact

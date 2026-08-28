@@ -181,9 +181,7 @@ export function WorkforcePage(): React.JSX.Element {
                     <span className="block text-sm font-bold text-ink-800">
                       {employee.fullName}
                     </span>
-                    <span className="block text-xs text-ink-400">
-                      {employee.employeeCode ? `#${employee.employeeCode}` : '—'}
-                    </span>
+                    <span className="block text-xs text-ink-400">{employee.employeeId ?? '—'}</span>
                   </span>
                 </Link>
               </Td>

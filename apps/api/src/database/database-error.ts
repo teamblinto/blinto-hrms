@@ -32,3 +32,18 @@ export function databaseErrorCode(error: unknown): string | undefined {
 
   return (error.driverError as { code?: string } | undefined)?.code;
 }
+
+/**
+ * Which constraint or unique index a failed query violated.
+ *
+ * Needed as soon as one table has more than one unique column: `users` is now unique on both
+ * the email address and the company's employee identifier, and reporting "already exists"
+ * without saying which of the two would leave the caller guessing at what to change.
+ */
+export function databaseErrorConstraint(error: unknown): string | undefined {
+  if (!isQueryFailedError(error)) {
+    return undefined;
+  }
+
+  return (error.driverError as { constraint?: string } | undefined)?.constraint;
+}

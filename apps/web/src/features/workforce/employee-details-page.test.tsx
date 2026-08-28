@@ -12,6 +12,9 @@ const TARGET_ID = '99999999-9999-4999-8999-999999999999';
 /** The employee being looked at — deliberately not the signed-in user. */
 const TARGET = buildUser('EMPLOYEE', {
   id: TARGET_ID,
+  // Both identifiers, because the point of several assertions below is that only one of
+  // them ever reaches the screen.
+  employeeId: 'EMP-0042',
   employeeCode: 'BLT-0042',
   firstName: 'Mukta',
   lastName: 'Rahman',
@@ -60,6 +63,7 @@ const LEAVE_HISTORY = {
       employee: {
         id: TARGET_ID,
         fullName: 'Mukta Rahman',
+        employeeId: 'EMP-0042',
         employeeCode: 'BLT-0042',
         avatarUrl: null,
         designation: 'Backend Engineer',
@@ -131,10 +135,26 @@ describe('employee details', () => {
     renderDetails();
 
     expect(await screen.findByRole('heading', { name: 'Mukta Rahman' })).toBeInTheDocument();
-    expect(screen.getByText('BLT-0042')).toBeInTheDocument();
+    expect(screen.getByText('EMP-0042')).toBeInTheDocument();
     expect(screen.getByText('mukta.rahman@blinto.co')).toBeInTheDocument();
     expect(screen.getByText('Engineering')).toBeInTheDocument();
     expect(screen.getByText('+880 1900 123456')).toBeInTheDocument();
+  });
+
+  it("shows the company's employee ID and never the generated code", async () => {
+    /*
+     * The identifier a person reads is the one HR entered, not the `BLT-0042` this
+     * application generated for itself.
+     *
+     * Asserting the absence as well as the presence, because the two are easy to confuse in a
+     * mapper and the wrong one looks perfectly plausible on screen -- both are short strings
+     * with a prefix and a number, and nobody reviewing a screenshot would catch it.
+     */
+    renderDetails();
+
+    expect(await screen.findByText('EMP-0042')).toBeInTheDocument();
+    expect(screen.queryByText('BLT-0042')).not.toBeInTheDocument();
+    expect(screen.queryByText('#BLT-0042')).not.toBeInTheDocument();
   });
 
   it('shows their real leave balances and leave history', async () => {
@@ -168,7 +188,7 @@ describe('employee details', () => {
 
     // The rest of the record survived.
     expect(screen.getByRole('heading', { name: /leave balances/i })).toBeInTheDocument();
-    expect(screen.getByText('BLT-0042')).toBeInTheDocument();
+    expect(screen.getByText('EMP-0042')).toBeInTheDocument();
   });
 
   it('reports a missing employee rather than rendering an empty shell', async () => {

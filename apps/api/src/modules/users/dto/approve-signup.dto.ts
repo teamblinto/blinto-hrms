@@ -1,5 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsEnum, IsOptional, IsUUID } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsDateString,
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 
 import { Role } from '../../../database/enums';
 
@@ -16,6 +25,19 @@ import { Role } from '../../../database/enums';
  * field. Asking for it once, here, is the cheapest place to get it right.
  */
 export class ApproveSignupDto {
+  /**
+   * The company's own identifier for this person, as HR knows them.
+   *
+   * Required here as well as on direct onboarding: an approved account is a real employee, and
+   * every screen shows this rather than the generated code.
+   */
+  @ApiProperty({ example: 'EMP-1042', maxLength: 30 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(30)
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  employeeId!: string;
+
   @ApiPropertyOptional({ enum: ['ADMIN', 'HR', 'EMPLOYEE'], default: 'EMPLOYEE' })
   @IsOptional()
   @IsEnum(Role)

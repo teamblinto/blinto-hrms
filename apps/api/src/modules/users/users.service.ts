@@ -13,7 +13,11 @@ import {
   type FindOptionsWhere,
 } from 'typeorm';
 
-import { databaseErrorCode, PostgresErrorCode } from '../../database/database-error';
+import {
+  databaseErrorCode,
+  databaseErrorConstraint,
+  PostgresErrorCode,
+} from '../../database/database-error';
 import { nextEmployeeCode } from '../../database/employee-code';
 import {
   AttendancePolicyEntity,
@@ -26,6 +30,8 @@ import { AuthErrorCode } from '../auth/auth.constants';
 
 export interface CreateUserInput {
   email: string;
+  /** The company's own identifier. Null only for the seeded administrator. */
+  employeeId?: string | null;
   /**
    * Null for an employee onboarded from the HR portal, who signs in with Google and has no
    * password to be given. The seeded administrator is the only account created with one,
@@ -55,6 +61,8 @@ export interface GoogleSignupInput {
 
 /** What an approver decides. Everything here is unset while the signup is pending. */
 export interface ApproveSignupInput {
+  /** The company's own identifier, entered by the approver. */
+  employeeId: string;
   role: Role;
   departmentId: string | null;
   designationId: string | null;
@@ -64,6 +72,8 @@ export interface ApproveSignupInput {
 }
 
 export interface UpdateUserInput {
+  /** HR may correct it, and must be able to: existing accounts have none. */
+  employeeId?: string;
   firstName?: string;
   lastName?: string;
   phone?: string | null;
@@ -128,6 +138,7 @@ export class UsersService {
         const user = repository.create({
           employeeCode: await nextEmployeeCode(manager),
           email: input.email,
+          employeeId: input.employeeId ?? null,
           passwordHash: input.passwordHash ?? null,
           firstName: input.firstName,
           lastName: input.lastName,
@@ -151,13 +162,12 @@ export class UsersService {
         });
       });
     } catch (error) {
-      // A unique violation here can only be the email index: the employee code comes
-      // from a sequence that never repeats.
+      // Two unique columns can fail here now -- the email address and the company's employee
+      // identifier -- and the caller has to be told which, because they change different
+      // fields to fix it. The generated employee code cannot be the culprit: it comes from a
+      // sequence that never repeats.
       if (databaseErrorCode(error) === PostgresErrorCode.UNIQUE_VIOLATION) {
-        throw new ConflictException({
-          code: AuthErrorCode.EMAIL_ALREADY_REGISTERED,
-          message: 'An account with this email already exists.',
-        });
+        throw duplicateIdentifier(error);
       }
 
       throw error;
@@ -325,6 +335,7 @@ export class UsersService {
           departmentId: input.departmentId,
           designationId: input.designationId,
           joinedOn: input.joinedOn,
+          employeeId: input.employeeId,
           employeeCode: await nextEmployeeCode(manager),
           approvedById: input.approvedById,
           approvedAt: new Date(),
@@ -413,10 +424,14 @@ export class UsersService {
     // A search spans several columns, so it becomes one OR-ed clause per column rather
     // than a single object. `ILike` keeps the match case-insensitive in PostgreSQL.
     const where: FindOptionsWhere<UserEntity>[] = options.search
-      ? (['email', 'firstName', 'lastName', 'employeeCode'] as const).map((column) => ({
-          ...base,
-          [column]: ILike(`%${options.search}%`),
-        }))
+      ? // The company's identifier is searchable because it is the one people know each
+        // other by; the generated code stays searchable so an old record can still be found.
+        (['email', 'firstName', 'lastName', 'employeeId', 'employeeCode'] as const).map(
+          (column) => ({
+            ...base,
+            [column]: ILike(`%${options.search}%`),
+          }),
+        )
       : [base];
 
     const [items, total] = await this.users.findAndCount({
@@ -442,6 +457,18 @@ export class UsersService {
   }
 
   async update(id: string, input: UpdateUserInput): Promise<User> {
+    try {
+      return await this.applyUpdate(id, input);
+    } catch (error) {
+      if (databaseErrorCode(error) === PostgresErrorCode.UNIQUE_VIOLATION) {
+        throw duplicateIdentifier(error);
+      }
+
+      throw error;
+    }
+  }
+
+  private async applyUpdate(id: string, input: UpdateUserInput): Promise<User> {
     await this.users.update({ id }, input);
 
     return this.getById(id);
@@ -615,6 +642,29 @@ export class UsersService {
 
     return this.getById(id);
   }
+}
+
+/**
+ * Names the duplicated identifier, rather than reporting that something already exists.
+ *
+ * `users` is unique on the email address and on the company's employee identifier, and the
+ * caller changes a different field depending on which one collided -- so a single "already
+ * registered" message would send them to the wrong one half the time. The index name is the
+ * only thing PostgreSQL gives us to tell them apart, which is why the entity names it
+ * explicitly instead of letting TypeORM derive one.
+ */
+function duplicateIdentifier(error: unknown): ConflictException {
+  if (databaseErrorConstraint(error) === 'uq_users_employee_id') {
+    return new ConflictException({
+      code: 'EMPLOYEE_ID_ALREADY_USED',
+      message: 'Another employee already has this employee ID. Every ID has to be unique.',
+    });
+  }
+
+  return new ConflictException({
+    code: AuthErrorCode.EMAIL_ALREADY_REGISTERED,
+    message: 'An account with this email already exists.',
+  });
 }
 
 /**

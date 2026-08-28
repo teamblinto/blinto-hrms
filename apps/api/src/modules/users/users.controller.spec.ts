@@ -31,6 +31,7 @@ import type { UsersService } from './users.service';
  */
 interface Row {
   id: string;
+  employeeId: string | null;
   role: Role;
   status: UserStatus;
   email: string;
@@ -55,6 +56,7 @@ interface Row {
 function buildRow(overrides: Partial<Row> = {}): Row {
   return {
     id: 'target-id',
+    employeeId: 'EMP-0009',
     role: Role.EMPLOYEE,
     status: UserStatus.ACTIVE,
     email: 'target@blinto.co',
@@ -144,6 +146,14 @@ function harness(target: Row, adminCount = 2): Harness {
  */
 const JOINED_ON = '2026-08-19';
 
+/**
+ * The company's own identifier, now required on both routes in.
+ *
+ * A constant for the same reason as the joining date above: these tests are about access
+ * levels, and the value is only here because the endpoint will not accept a body without one.
+ */
+const EMPLOYEE_ID = 'EMP-1042';
+
 describe('UsersController access levels', () => {
   describe('approving a signup', () => {
     it('lets an administrator grant admin', async () => {
@@ -151,7 +161,7 @@ describe('UsersController access levels', () => {
 
       await controller.approveSignup(
         'target-id',
-        { role: Role.ADMIN, joinedOn: JOINED_ON },
+        { role: Role.ADMIN, joinedOn: JOINED_ON, employeeId: EMPLOYEE_ID },
         buildActor(Role.ADMIN),
       );
 
@@ -167,7 +177,7 @@ describe('UsersController access levels', () => {
 
       await controller.approveSignup(
         'target-id',
-        { role: Role.HR, joinedOn: JOINED_ON },
+        { role: Role.HR, joinedOn: JOINED_ON, employeeId: EMPLOYEE_ID },
         buildActor(Role.HR),
       );
 
@@ -183,7 +193,7 @@ describe('UsersController access levels', () => {
       await expect(
         controller.approveSignup(
           'target-id',
-          { role: Role.ADMIN, joinedOn: JOINED_ON },
+          { role: Role.ADMIN, joinedOn: JOINED_ON, employeeId: EMPLOYEE_ID },
           buildActor(Role.HR),
         ),
       ).rejects.toThrow(ForbiddenException);
@@ -196,7 +206,11 @@ describe('UsersController access levels', () => {
     it('defaults to employee when no level is named', async () => {
       const { controller, users } = harness(buildRow({ status: UserStatus.PENDING }));
 
-      await controller.approveSignup('target-id', { joinedOn: JOINED_ON }, buildActor(Role.HR));
+      await controller.approveSignup(
+        'target-id',
+        { joinedOn: JOINED_ON, employeeId: EMPLOYEE_ID },
+        buildActor(Role.HR),
+      );
 
       expect(users.approveSignup).toHaveBeenCalledWith(
         'target-id',
@@ -212,6 +226,7 @@ describe('UsersController access levels', () => {
       lastName: 'Joiner',
       email: 'new.joiner@blinto.co',
       joinedOn: JOINED_ON,
+      employeeId: EMPLOYEE_ID,
     };
 
     it('lets an administrator onboard at any level', async () => {

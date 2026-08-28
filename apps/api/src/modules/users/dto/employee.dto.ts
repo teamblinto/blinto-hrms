@@ -35,6 +35,21 @@ const trimmed = ({ value }: { value: unknown }): unknown =>
  * the photo arrives from Google when they first sign in and not before.
  */
 export class CreateEmployeeDto {
+  /**
+   * The company's own identifier for this person, as HR knows them.
+   *
+   * Required on both routes in, because it is what every screen shows and an account without
+   * one displays a dash. Free text within reason rather than a pattern: how a company numbers
+   * its staff is its own business, and a format assumed here would be a migration the first
+   * time somebody joined from an acquisition.
+   */
+  @ApiProperty({ example: 'EMP-1042', maxLength: 30 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(30)
+  @Transform(trimmed)
+  employeeId!: string;
+
   @ApiProperty({ example: 'Imran', maxLength: 100 })
   @IsString()
   @MinLength(1)
@@ -101,6 +116,20 @@ export class CreateEmployeeDto {
 
 /** Fields an employee may change on their own profile, and HR on anyone's. */
 export class UpdateEmployeeDto {
+  /**
+   * HR only, and the controller refuses it on the self-service route.
+   *
+   * Editable at all because every account created before the field existed has none, and
+   * somebody has to be able to fill those in without recreating the person.
+   */
+  @ApiPropertyOptional({ example: 'EMP-1042', maxLength: 30 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(30)
+  @Transform(trimmed)
+  employeeId?: string;
+
   @ApiPropertyOptional({ maxLength: 100 })
   @IsOptional()
   @IsString()

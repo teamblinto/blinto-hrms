@@ -262,7 +262,7 @@ export class NotificationDispatcher {
       category: NotificationCategory.WORKFORCE,
       type: NotificationType.EMPLOYEE_JOINED,
       title: `${event.employeeName} joined`,
-      body: event.employeeCode,
+      body: event.employeeId,
       entityType: 'user',
       entityId: event.userId,
       actorUserId: event.userId,

@@ -130,7 +130,7 @@ export class LeaveController {
 
     const csv = toCsv(
       [
-        'Employee Code',
+        'Employee ID',
         'Employee',
         'Leave Type',
         'Start Date',
@@ -145,7 +145,7 @@ export class LeaveController {
         'Review Comment',
       ],
       items.map((request) => [
-        request.employee.employeeCode,
+        request.employee.employeeId,
         request.employee.fullName,
         request.leaveTypeName,
         request.startDate,

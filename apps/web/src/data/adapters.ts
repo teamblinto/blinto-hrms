@@ -63,9 +63,19 @@ export function toCurrentUser(user: AuthenticatedUser): CurrentUser {
     title: user.designation ?? '',
     ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
     role: toRole(user.role),
-    // Pending accounts have no code, but they also never reach a signed-in screen, so
-    // the dash is a safety net rather than something anybody should see.
-    employeeId: user.employeeCode ? `#${user.employeeCode}` : '—',
+    /*
+     * The company's own identifier, as HR entered it -- not the generated `BLT-0007` code,
+     * which is retained in the database and deliberately never shown.
+     *
+     * No `#` prefix any more. The old value was a code this application invented and the
+     * prefix marked it as one; this is the number the company already uses, and decorating
+     * it would misquote it.
+     *
+     * A dash means nobody has entered one. That happens on an account created before the
+     * field existed, and falling back to the generated code would be worse than the gap: it
+     * would present a number nobody chose as though it were the company's own.
+     */
+    employeeId: user.employeeId ?? '—',
     email: user.email,
     phone: user.phone ?? '',
     department: user.department ?? '',

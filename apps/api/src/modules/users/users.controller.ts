@@ -116,6 +116,7 @@ export class UsersController {
 
     const user = await this.users.create({
       email: dto.email,
+      employeeId: dto.employeeId,
       firstName: dto.firstName,
       lastName: dto.lastName,
       role,
@@ -142,7 +143,7 @@ export class UsersController {
     this.bus.emit(NotificationEvent.EMPLOYEE_JOINED, {
       userId: user.id,
       employeeName: `${user.firstName} ${user.lastName}`.trim(),
-      employeeCode: user.employeeCode ?? '',
+      employeeId: user.employeeId ?? '',
     });
 
     return toAuthenticatedUser(user);
@@ -192,6 +193,7 @@ export class UsersController {
     this.assertCanAssign(actor, role);
 
     const user = await this.users.approveSignup(id, {
+      employeeId: dto.employeeId,
       role,
       departmentId: dto.departmentId ?? null,
       designationId: dto.designationId ?? null,
@@ -212,7 +214,7 @@ export class UsersController {
     this.bus.emit(NotificationEvent.EMPLOYEE_JOINED, {
       userId: user.id,
       employeeName: `${user.firstName} ${user.lastName}`.trim(),
-      employeeCode: user.employeeCode ?? '',
+      employeeId: user.employeeId ?? '',
     });
 
     return toAuthenticatedUser(user);
@@ -258,15 +260,18 @@ export class UsersController {
     @Body() dto: UpdateEmployeeDto,
     @CurrentUser() actor: RequestUser,
   ): Promise<AuthenticatedUser> {
-    // Department, designation, and joining date describe the employment, not the person,
-    // so they stay with HR even though the rest of the profile is self-service.
+    // Department, designation, joining date, and the employee ID describe the employment
+    // rather than the person, so they stay with HR even though the rest of the profile is
+    // self-service. The ID especially: it is what every screen identifies somebody by, and an
+    // employee editing their own would be editing the company's record of who they are.
     if (
       dto.departmentId !== undefined ||
       dto.designationId !== undefined ||
-      dto.joinedOn !== undefined
+      dto.joinedOn !== undefined ||
+      dto.employeeId !== undefined
     ) {
       throw new ForbiddenException(
-        'Department, job title, and joining date can only be changed by HR.',
+        'Department, job title, joining date, and employee ID can only be changed by HR.',
       );
     }
 
@@ -515,6 +520,7 @@ export class UsersController {
         email: removed.email,
         role: removed.role,
         status: removed.status,
+        employeeId: removed.employeeId,
         employeeCode: removed.employeeCode,
       },
     });
