@@ -66,6 +66,26 @@ export interface CurrentUser extends Person {
   hasGoogle: boolean;
 }
 
+/**
+ * Progress toward the next earned day, for a leave type that accrues rather than being
+ * granted outright.
+ *
+ * The figures come from the server and are nobody's to set: HR chooses how many office
+ * working days earn a day, and the count is what has actually elapsed since the employee
+ * joined. Present so a total that grows on its own can be shown as "12 / 18 working days"
+ * instead of appearing to change for no reason.
+ */
+export interface LeaveAccrualProgress {
+  /** Office working days that earn one day. */
+  perDays: number;
+  /** Working days into the current cycle: 0 up to `perDays - 1`. */
+  progress: number;
+  /** Working days still to elapse before the next day is credited. */
+  untilNext: number;
+  /** Days earned so far this leave year. */
+  earned: number;
+}
+
 export interface LeaveBalance {
   kind: LeaveKind;
   label: string;
@@ -82,6 +102,8 @@ export interface LeaveBalance {
   total: number;
   /** Colour for the progress bar fill, supplied by the leave type. */
   accent: string;
+  /** Set only when the type is earned rather than granted. */
+  accrual?: LeaveAccrualProgress | null;
 }
 
 export interface WorkforceMember extends Person {

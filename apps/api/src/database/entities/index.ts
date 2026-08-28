@@ -9,6 +9,7 @@ import { CompanyEventEntity } from './company-event.entity';
 import { DepartmentEntity } from './department.entity';
 import { DesignationEntity } from './designation.entity';
 import { HolidayEntity } from './holiday.entity';
+import { LeaveAccrualProgressEntity } from './leave-accrual-progress.entity';
 import { LeaveBalanceTransactionEntity } from './leave-balance-transaction.entity';
 import { LeaveBalanceEntity } from './leave-balance.entity';
 import { LeaveRequestDayEntity } from './leave-request-day.entity';
@@ -31,6 +32,7 @@ export { CompanyEventEntity } from './company-event.entity';
 export { DepartmentEntity } from './department.entity';
 export { DesignationEntity } from './designation.entity';
 export { HolidayEntity } from './holiday.entity';
+export { LeaveAccrualProgressEntity } from './leave-accrual-progress.entity';
 export { LeaveBalanceTransactionEntity } from './leave-balance-transaction.entity';
 export { LeaveBalanceEntity } from './leave-balance.entity';
 export { LeaveRequestDayEntity } from './leave-request-day.entity';
@@ -77,6 +79,7 @@ export const ENTITIES = [
   DepartmentEntity,
   DesignationEntity,
   HolidayEntity,
+  LeaveAccrualProgressEntity,
   LeaveBalanceEntity,
   LeaveBalanceTransactionEntity,
   LeaveRequestEntity,

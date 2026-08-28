@@ -448,6 +448,7 @@ function toLeaveType(row: LeaveTypeEntity): LeaveType {
     color: row.color,
     displayOrder: row.displayOrder,
     isActive: row.isActive,
+    accrualWorkingDays: row.accrualWorkingDays,
   };
 }
 

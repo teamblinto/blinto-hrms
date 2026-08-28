@@ -51,7 +51,8 @@ export interface ApproveSignupInput {
   role: Role;
   departmentId: string | null;
   designationId: string | null;
-  joinedOn: string | null;
+  /** Required: earned leave counts office working days from this date. */
+  joinedOn: string;
   approvedById: string;
 }
 

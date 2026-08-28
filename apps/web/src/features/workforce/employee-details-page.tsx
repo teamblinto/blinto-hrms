@@ -196,7 +196,7 @@ export function EmployeeDetailsPage(): React.JSX.Element {
           <Card className="p-5 sm:p-6">
             <SectionHeading
               title="Leave Balances"
-              description="Allocations for the current leave year."
+              description="The current leave year. An earned type shows how far through the next day this person is."
             />
 
             {balances.isPending ? (
@@ -227,6 +227,17 @@ export function EmployeeDetailsPage(): React.JSX.Element {
                     {balance.pending ? (
                       <span className="text-xs font-semibold text-warning-600">
                         {`${String(balance.pending)} day(s) awaiting a decision`}
+                      </span>
+                    ) : null}
+                    {/*
+                      Shown for an earned type only, and it is the answer to the question this
+                      panel otherwise invites: why is the total what it is, and when does it
+                      change? Nobody sets these numbers -- they are counted from the office's
+                      working days since this person joined.
+                    */}
+                    {balance.accrual ? (
+                      <span className="text-xs text-ink-400 tabular-nums">
+                        {`Earned ${String(balance.accrual.earned)} day(s) so far · ${String(balance.accrual.progress)} / ${String(balance.accrual.perDays)} working days toward the next`}
                       </span>
                     ) : null}
                   </li>

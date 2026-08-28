@@ -120,7 +120,14 @@ export interface ApproveSignupInput {
   role: Role;
   departmentId: string | null;
   designationId: string | null;
-  joinedOn: string | null;
+  /**
+   * Required, unlike the two fields above.
+   *
+   * Earned leave is counted from this date, so an account approved without one would accrue
+   * nothing and look broken rather than look unconfigured. It is the one thing an approver
+   * cannot postpone.
+   */
+  joinedOn: string;
 }
 
 /**

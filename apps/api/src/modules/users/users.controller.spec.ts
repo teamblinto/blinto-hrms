@@ -127,12 +127,23 @@ function harness(target: Row, adminCount = 2): Harness {
   return { controller, users, tokens, audit };
 }
 
+/**
+ * A joining date, which approval now requires because earned leave counts from it. The
+ * value is immaterial to these tests -- they are about access levels -- so one constant
+ * keeps it out of the way.
+ */
+const JOINED_ON = '2026-08-19';
+
 describe('UsersController access levels', () => {
   describe('approving a signup', () => {
     it('lets an administrator grant admin', async () => {
       const { controller, users } = harness(buildRow({ status: UserStatus.PENDING }));
 
-      await controller.approveSignup('target-id', { role: Role.ADMIN }, buildActor(Role.ADMIN));
+      await controller.approveSignup(
+        'target-id',
+        { role: Role.ADMIN, joinedOn: JOINED_ON },
+        buildActor(Role.ADMIN),
+      );
 
       expect(users.approveSignup).toHaveBeenCalledWith(
         'target-id',
@@ -144,7 +155,11 @@ describe('UsersController access levels', () => {
       // The rule the organisation asked for: HR administers people up to its own level.
       const { controller, users } = harness(buildRow({ status: UserStatus.PENDING }));
 
-      await controller.approveSignup('target-id', { role: Role.HR }, buildActor(Role.HR));
+      await controller.approveSignup(
+        'target-id',
+        { role: Role.HR, joinedOn: JOINED_ON },
+        buildActor(Role.HR),
+      );
 
       expect(users.approveSignup).toHaveBeenCalledWith(
         'target-id',
@@ -156,7 +171,11 @@ describe('UsersController access levels', () => {
       const { controller, users, audit } = harness(buildRow({ status: UserStatus.PENDING }));
 
       await expect(
-        controller.approveSignup('target-id', { role: Role.ADMIN }, buildActor(Role.HR)),
+        controller.approveSignup(
+          'target-id',
+          { role: Role.ADMIN, joinedOn: JOINED_ON },
+          buildActor(Role.HR),
+        ),
       ).rejects.toThrow(ForbiddenException);
 
       // The refusal has to come before the write, not alongside it.
@@ -167,7 +186,7 @@ describe('UsersController access levels', () => {
     it('defaults to employee when no level is named', async () => {
       const { controller, users } = harness(buildRow({ status: UserStatus.PENDING }));
 
-      await controller.approveSignup('target-id', {}, buildActor(Role.HR));
+      await controller.approveSignup('target-id', { joinedOn: JOINED_ON }, buildActor(Role.HR));
 
       expect(users.approveSignup).toHaveBeenCalledWith(
         'target-id',

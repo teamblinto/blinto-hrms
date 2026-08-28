@@ -14,6 +14,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 import { Role, UserStatus } from '../../../database/enums';
@@ -135,8 +136,16 @@ export class UpdateEmployeeDto {
   @IsUUID()
   designationId?: string;
 
-  @ApiPropertyOptional({ format: 'date' })
-  @IsOptional()
+  /**
+   * Changeable, but not clearable.
+   *
+   * `@IsOptional()` alone would skip null as well as undefined, so a client could blank the
+   * joining date -- and earned leave counts from it, so blanking it silently stops somebody
+   * accruing. `@ValidateIf` sends an explicit null to the date validator instead, which
+   * refuses it, while leaving "field absent, change nothing" working as before.
+   */
+  @ApiPropertyOptional({ format: 'date', description: 'Cannot be cleared once set.' })
+  @ValidateIf((dto: UpdateEmployeeDto) => dto.joinedOn !== undefined)
   @IsDateString({ strict: false })
   joinedOn?: string;
 }

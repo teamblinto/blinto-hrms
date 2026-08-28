@@ -59,6 +59,7 @@ export const LEAVE_TYPES: LeaveType[] = [
     color: '#0048b5',
     displayOrder: 1,
     isActive: true,
+    accrualWorkingDays: null,
   },
 ];
 
@@ -87,6 +88,9 @@ export function buildDashboard(): EmployeeDashboard {
         reserved: 0,
         adjustments: 0,
         remaining: 13,
+        // A granted type, matching the leave type above. The earned variant is exercised by
+        // the accrual service's own tests.
+        accrual: null,
       },
     ],
     lastWorkingDays: [

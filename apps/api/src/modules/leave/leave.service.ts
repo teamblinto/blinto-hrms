@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { LeaveBalance, LeaveRequest as LeaveRequestResponse } from '@repo/types';
+import type { LeaveAccrual, LeaveBalance, LeaveRequest as LeaveRequestResponse } from '@repo/types';
 import {
   DataSource,
   In,
@@ -25,6 +25,7 @@ import {
 } from '../../common/time/business-date';
 import {
   HolidayEntity,
+  LeaveAccrualProgressEntity,
   LeaveBalanceEntity,
   LeaveBalanceTransactionEntity,
   LeaveRequestDayEntity,
@@ -102,6 +103,8 @@ export class LeaveService {
     private readonly leaveTypes: Repository<LeaveTypeEntity>,
     @InjectRepository(HolidayEntity)
     private readonly holidays: Repository<HolidayEntity>,
+    @InjectRepository(LeaveAccrualProgressEntity)
+    private readonly accrualProgress: Repository<LeaveAccrualProgressEntity>,
     private readonly users: UsersService,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
@@ -135,12 +138,29 @@ export class LeaveService {
     const adjustments = await this.ledger.find({
       where: { userId, leaveYear: year, transactionType: LeaveTransactionType.ADJUSTMENT },
     });
+    // How far the accrual job has counted, for the types that earn rather than being granted.
+    // Read here so one balance request answers both "how many days" and "how close to the
+    // next one", which is what stops a number that grows on its own looking arbitrary.
+    const accrualRows = await this.accrualProgress.find({ where: { userId, leaveYear: year } });
 
     const storedByType = new Map(stored.map((balance) => [balance.leaveTypeId, balance]));
+    const accrualByType = new Map(accrualRows.map((row) => [row.leaveTypeId, row]));
 
     return types.map((type) => {
       const balance = storedByType.get(type.id);
-      const allocated = Number(balance?.allocatedDays ?? type.defaultDays);
+      const accrualRate = type.accrualWorkingDays;
+      const accrues = accrualRate !== null && accrualRate > 0;
+      /*
+       * An earned type has no flat grant to fall back on, and that is the whole point.
+       *
+       * Falling back to defaultDays is what used to hand everybody the same entitlement the
+       * instant a balance was read, however long they had worked here -- so somebody who
+       * joined in December held a full year of leave on their first day. For an earned type
+       * the figure starts at nothing and is whatever the accrual job has credited.
+       */
+      const allocated = accrues
+        ? Number(balance?.allocatedDays ?? 0)
+        : Number(balance?.allocatedDays ?? type.defaultDays);
       const carriedForward = Number(balance?.carriedForwardDays ?? 0);
 
       const daysWith = (status: LeaveRequestStatus): number =>
@@ -169,6 +189,7 @@ export class LeaveService {
         // separately in `reserved` so a screen can show them, but a request that may yet
         // be refused must not read as though it had already been taken.
         remaining: allocated + carriedForward + adjustment - used,
+        accrual: accrues ? toAccrual(accrualRate, accrualByType.get(type.id) ?? null) : null,
       };
     });
   }
@@ -733,6 +754,26 @@ export class LeaveService {
   ): Promise<LeaveBalance[]> {
     const leaveYear = await this.currentLeaveYear();
 
+    /*
+     * An earned type's figure belongs to the system, not to a person.
+     *
+     * The whole point of earning is that the number follows from the days the office was open
+     * and the date somebody joined -- so an adjustment here would be exactly the thing it
+     * replaces: a manager typing in how much leave a colleague has. It is refused for HR and
+     * administrators alike, because both were named as unable to set it.
+     *
+     * The correction path is the input, not the output. Nearly every real error here is a
+     * wrong joining date, and fixing that resets the count and recounts from the right day.
+     */
+    const leaveType = await this.leaveTypes.findOne({ where: { id: leaveTypeId } });
+
+    if (leaveType?.accrualWorkingDays !== null && leaveType?.accrualWorkingDays !== undefined) {
+      throw new ForbiddenException({
+        code: 'LEAVE_TYPE_IS_EARNED',
+        message: `${leaveType.name} is earned from office working days, so its balance cannot be set by hand. Correct the employee's joining date, or change the rate in Settings.`,
+      });
+    }
+
     // A negative adjustment must not take the entitlement below zero.
     //
     // Nothing downstream reads a negative balance as meaningful: requests are refused against
@@ -993,6 +1034,29 @@ export class LeaveService {
       }),
     );
   }
+}
+
+/**
+ * Progress toward the next earned day.
+ *
+ * An absent progress row is not an error: it simply means the accrual job has not looked at
+ * this employee yet, so nothing has been counted and nothing earned.
+ */
+function toAccrual(rate: number, progress: LeaveAccrualProgressEntity | null): LeaveAccrual {
+  const countedWorkingDays = progress?.countedWorkingDays ?? 0;
+  // Where in the current cycle they are. The remainder, not the total, is what a progress
+  // indicator has to show once more than one day has been earned.
+  const progressWorkingDays = countedWorkingDays % rate;
+
+  return {
+    workingDaysPerDay: rate,
+    countedWorkingDays,
+    progressWorkingDays,
+    workingDaysUntilNext: rate - progressWorkingDays,
+    earnedDays: progress?.creditedDays ?? 0,
+    countingFrom: progress?.countingFrom ?? null,
+    countedThrough: progress?.lastCountedDate ?? null,
+  };
 }
 
 function toLeaveRequestResponse(request: LeaveRequestEntity): LeaveRequestResponse {

@@ -27,6 +27,20 @@ export interface LeaveType extends NamedOption {
   /** Hex colour for progress bars and calendar chips. */
   color: string;
   displayOrder: number;
+  /**
+   * Office working days that must pass before one day of this type is earned.
+   *
+   * `null` -- the default, and what every existing type has -- means the type is granted
+   * flat: everybody receives `defaultDays` for the whole leave year however long they have
+   * worked here. A number turns the type into an earned one: nobody starts with anything,
+   * and the system credits one day for every this-many office working days that elapse.
+   * `defaultDays` is then unused and reads 0.
+   *
+   * Held per leave type rather than as one organisation-wide setting so that "Annual Leave
+   * accrues, Sick Leave does not" needs no code, and so nothing has to test a leave type's
+   * `code` to decide how it behaves.
+   */
+  accrualWorkingDays: number | null;
 }
 
 export interface Holiday {
@@ -198,6 +212,41 @@ export type LeaveUrgency = 'REGULAR' | 'EMERGENCY';
  * been taken. Submitting is nevertheless refused when it would exceed
  * `remaining - reserved`, so the two cannot drift apart in practice.
  */
+/**
+ * Progress toward the next earned day, for a leave type that accrues.
+ *
+ * Present so the HR panel can say "12 / 18 working days" rather than leaving a balance that
+ * grows on its own looking arbitrary. Every figure is counted from office working days --
+ * the days the office was open -- and is nobody's to set by hand.
+ */
+export interface LeaveAccrual {
+  /** Office working days that earn one day. The value HR set on the leave type. */
+  workingDaysPerDay: number;
+  /** Office working days counted so far this leave year. */
+  countedWorkingDays: number;
+  /** Where in the current cycle the employee is: 0 up to `workingDaysPerDay - 1`. */
+  progressWorkingDays: number;
+  /** Office working days still to elapse before the next day is credited. */
+  workingDaysUntilNext: number;
+  /**
+   * Days credited by the accrual job so far this leave year.
+   *
+   * Distinct from `allocated` on the balance, which also carries any manual adjustment HR
+   * posted. This is the earned part alone.
+   */
+  earnedDays: number;
+  /**
+   * Date counting began: the joining date in the year somebody joined, the leave-year
+   * start in every year after that.
+   *
+   * Null before the accrual job has looked at this employee for the first time, which is
+   * the honest reading of "nothing has been counted yet".
+   */
+  countingFrom: string | null;
+  /** Last date the accrual job has counted through. Null before its first run. */
+  countedThrough: string | null;
+}
+
 export interface LeaveBalance {
   leaveTypeId: string;
   leaveTypeName: string;
@@ -212,6 +261,30 @@ export interface LeaveBalance {
   reserved: number;
   adjustments: number;
   remaining: number;
+  /**
+   * Accrual progress, or `null` for a leave type granted flat.
+   *
+   * Non-null is what tells a screen that `allocated` grew by itself and will keep growing,
+   * so it can show the progress rather than presenting the number as a fixed entitlement.
+   */
+  accrual: LeaveAccrual | null;
+}
+
+/**
+ * What an accrual run counted and credited.
+ *
+ * Returned by the "apply now" endpoint so the caller can say what happened rather than
+ * claiming success and leaving the reader to go and look.
+ */
+export interface AccrualRunSummary {
+  /** Employee leave-years whose count moved forward. */
+  advanced: number;
+  /** Whole days credited across everybody. */
+  credited: number;
+  /** Employees earning nothing because they have no joining date to count from. */
+  missingJoinedOn: number;
+  /** Employees whose count could not be advanced; the next run retries them. */
+  failed: number;
 }
 
 export interface LeaveRequestDay {

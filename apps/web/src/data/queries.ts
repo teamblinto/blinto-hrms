@@ -623,6 +623,27 @@ function useConfigurationInvalidation(...extra: readonly (readonly string[])[]) 
   };
 }
 
+/**
+ * Applies earned leave immediately.
+ *
+ * Invalidates leave and both dashboards, because a credit changes a balance, the employee's
+ * own card, and the HR panel's progress line all at once.
+ */
+export function useRunAccrual() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => leaveApi.runAccrual(),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.leave }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.employees }),
+      ]);
+    },
+  });
+}
+
 export function useCreateLeaveType() {
   const invalidate = useConfigurationInvalidation(queryKeys.leave, queryKeys.dashboard);
 
