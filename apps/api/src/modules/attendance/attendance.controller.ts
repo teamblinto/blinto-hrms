@@ -115,7 +115,7 @@ export class AttendanceController {
   ): Promise<string> {
     const mayReadAny = roleHasPermission(actor.role, Permission.ATTENDANCE_READ_ANY);
     const headers = [
-      'Employee Code',
+      'Employee ID',
       'Employee',
       'Date',
       'Status',
@@ -130,10 +130,10 @@ export class AttendanceController {
     // spreadsheet sums decimal hours without anybody writing a conversion.
     const toRow = (
       day: AttendanceDay,
-      employeeCode: string | null,
+      employeeId: string | null,
       employeeName: string,
     ): (string | number | null)[] => [
-      employeeCode,
+      employeeId,
       employeeName,
       day.attendanceDate,
       day.attendanceStatus,
@@ -149,7 +149,7 @@ export class AttendanceController {
     const rows =
       mayReadAny && !range.userId
         ? (await this.attendance.historyForAll(range.from, range.to, EXPORT_ROW_LIMIT)).map(
-            (entry) => toRow(entry.day, entry.employeeCode, entry.employeeName),
+            (entry) => toRow(entry.day, entry.employeeId, entry.employeeName),
           )
         : await this.ownRows(mayReadAny && range.userId ? range.userId : actor.id, range, toRow);
 
@@ -164,7 +164,7 @@ export class AttendanceController {
     range: AttendanceExportDto,
     toRow: (
       day: AttendanceDay,
-      employeeCode: string | null,
+      employeeId: string | null,
       employeeName: string,
     ) => (string | number | null)[],
   ): Promise<(string | number | null)[][]> {
@@ -174,7 +174,7 @@ export class AttendanceController {
     ]);
 
     return days.map((day) =>
-      toRow(day, person.employeeCode, `${person.firstName} ${person.lastName}`.trim()),
+      toRow(day, person.employeeId, `${person.firstName} ${person.lastName}`.trim()),
     );
   }
 

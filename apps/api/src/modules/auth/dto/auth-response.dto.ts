@@ -18,6 +18,13 @@ export class AuthenticatedUserDto implements AuthenticatedUser {
     nullable: true,
     description: 'Null while a signup is pending; issued on approval.',
   })
+  @ApiProperty({
+    nullable: true,
+    example: 'EMP-1042',
+    description: "The company's own identifier, entered by HR. What screens display.",
+  })
+  employeeId!: string | null;
+
   employeeCode!: string | null;
 
   @ApiProperty({ example: 'ada.lovelace@example.com' })

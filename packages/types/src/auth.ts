@@ -29,6 +29,19 @@ export type UserStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED';
 export interface PersonSummary {
   id: string;
   /** Null while a signup is pending: the number is issued on approval, not on arrival. */
+  /**
+   * The company's own identifier for this person, entered by HR. What screens display.
+   *
+   * Null on an account created before the field existed, and on a signup nobody has approved
+   * yet. A screen shows a dash rather than falling back to {@link employeeCode}: a generated
+   * number presented as the company's own is worse than a visible gap.
+   */
+  employeeId: string | null;
+  /**
+   * Generated from a sequence (`BLT-0007`). Retained because it is guaranteed present and
+   * unique for every approved account, and referenced by audit and offboarding records -- but
+   * deliberately not displayed. Use {@link employeeId} for anything a person reads.
+   */
   employeeCode: string | null;
   firstName: string;
   lastName: string;
@@ -115,8 +128,35 @@ export interface PendingSignup {
   createdAt: string;
 }
 
+/**
+ * Onboarding somebody from the HR portal, before they have ever signed in.
+ *
+ * The other way an account appears is {@link ApproveSignupInput}, where the person arrives
+ * first and is admitted. Here it is the reverse: the record exists first and the Google
+ * identity attaches on first sign-in, matched on `email` -- so the address has to be the one
+ * their Google account actually uses.
+ *
+ * No password and no avatar. Google supplies the credential and the photo, and neither is
+ * anything for HR to type.
+ */
+export interface CreateEmployeeInput {
+  firstName: string;
+  lastName: string;
+  email: string;
+  /** The company's own identifier for this person. Required, and unique across staff. */
+  employeeId: string;
+  /** Required: earned leave counts office working days from this date. */
+  joinedOn: string;
+  role?: Role;
+  phone?: string;
+  departmentId?: string;
+  designationId?: string;
+}
+
 /** The decision an approver makes, which is also where the account is configured. */
 export interface ApproveSignupInput {
+  /** The company's own identifier for this person. Required, and unique across staff. */
+  employeeId: string;
   role: Role;
   departmentId: string | null;
   designationId: string | null;

@@ -21,6 +21,7 @@ export function buildUser(
 ): AuthenticatedUser {
   return {
     id: '11111111-1111-4111-8111-111111111111',
+    employeeId: 'EMP-0002',
     employeeCode: 'BLT-0002',
     firstName: 'Imran',
     lastName: 'Hossain',
@@ -113,6 +114,7 @@ export function buildDashboard(): EmployeeDashboard {
         {
           employee: {
             id: '55555555-5555-4555-8555-555555555555',
+            employeeId: 'EMP-0003',
             employeeCode: 'BLT-0003',
             firstName: 'Abu',
             lastName: 'Sayem',
@@ -137,6 +139,7 @@ export function buildDashboard(): EmployeeDashboard {
           // page rendered the same list twice.
           employee: {
             id: '66666666-6666-4666-8666-666666666666',
+            employeeId: 'EMP-0004',
             employeeCode: 'BLT-0004',
             firstName: 'Mukta',
             lastName: 'Rahman',

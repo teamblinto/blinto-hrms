@@ -15,6 +15,8 @@ import {
   Query,
 } from '@nestjs/common';
 import {
+  ApiConflictResponse,
+  ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
@@ -43,7 +45,7 @@ import { NotificationEvent } from '../notifications/notification-events';
 import { Permission } from '../rbac/permission';
 import { canAssignRole, outranks, roleHasPermission } from '../rbac/role-permissions';
 import { ApproveSignupDto } from './dto/approve-signup.dto';
-import { ListEmployeesDto, UpdateEmployeeDto } from './dto/employee.dto';
+import { CreateEmployeeDto, ListEmployeesDto, UpdateEmployeeDto } from './dto/employee.dto';
 import { UpdateUserRoleDto, UpdateUserStatusDto } from './dto/update-user-role.dto';
 import { toAuthenticatedUser } from './user.mapper';
 import { UsersService } from './users.service';
@@ -90,6 +92,63 @@ export class UsersController {
     };
   }
 
+  @Post()
+  @Permissions(Permission.USER_CREATE)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Onboard an employee directly (Admin and HR)',
+    description:
+      'The second way an account comes into existence, alongside approving a Google signup. The person is entered here first and signs in with Google afterwards; their identity attaches on that first sign-in, matched on the address, and their photo arrives with it. No password is created and none is needed. The account is active immediately -- HR has already made the decision an approval would have made. The access levels on offer follow the same bound as everywhere else: an administrator may grant any, HR may grant HR or Employee.',
+  })
+  @ApiCreatedResponse({ type: AuthenticatedUserDto })
+  @ApiForbiddenResponse({ description: 'The caller may not grant that access level.' })
+  @ApiConflictResponse({ description: 'The address is already in use.' })
+  async create(
+    @Body() dto: CreateEmployeeDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<AuthenticatedUser> {
+    const role = dto.role ?? Role.EMPLOYEE;
+
+    // Same bound as approving a signup, and for the same reason: the capability says HR may
+    // create people, this says at what level.
+    this.assertCanAssign(actor, role);
+    await this.assertAddressAvailable(dto.email);
+
+    const user = await this.users.create({
+      email: dto.email,
+      employeeId: dto.employeeId,
+      firstName: dto.firstName,
+      lastName: dto.lastName,
+      role,
+      // No password at all. Google is the credential, and a password nobody chose would only
+      // be one more thing to hand over and to leak.
+      passwordHash: null,
+      phone: dto.phone ?? null,
+      departmentId: dto.departmentId ?? null,
+      designationId: dto.designationId ?? null,
+      joinedOn: dto.joinedOn,
+      approvedById: actor.id,
+    });
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      action: AuditAction.EMPLOYEE_CREATED,
+      entityType: 'user',
+      entityId: user.id,
+      newValues: { email: user.email, role, via: 'hr-onboarding' },
+    });
+
+    // The same event an approved signup emits, so the workforce board and the bell treat
+    // both routes in as the one thing they are: somebody joined.
+    this.bus.emit(NotificationEvent.EMPLOYEE_JOINED, {
+      userId: user.id,
+      employeeName: `${user.firstName} ${user.lastName}`.trim(),
+      employeeId: user.employeeId ?? '',
+    });
+
+    return toAuthenticatedUser(user);
+  }
+
   @Get('signups')
   @Permissions(Permission.SIGNUP_APPROVE)
   @ApiOperation({
@@ -134,6 +193,7 @@ export class UsersController {
     this.assertCanAssign(actor, role);
 
     const user = await this.users.approveSignup(id, {
+      employeeId: dto.employeeId,
       role,
       departmentId: dto.departmentId ?? null,
       designationId: dto.designationId ?? null,
@@ -154,7 +214,7 @@ export class UsersController {
     this.bus.emit(NotificationEvent.EMPLOYEE_JOINED, {
       userId: user.id,
       employeeName: `${user.firstName} ${user.lastName}`.trim(),
-      employeeCode: user.employeeCode ?? '',
+      employeeId: user.employeeId ?? '',
     });
 
     return toAuthenticatedUser(user);
@@ -200,15 +260,18 @@ export class UsersController {
     @Body() dto: UpdateEmployeeDto,
     @CurrentUser() actor: RequestUser,
   ): Promise<AuthenticatedUser> {
-    // Department, designation, and joining date describe the employment, not the person,
-    // so they stay with HR even though the rest of the profile is self-service.
+    // Department, designation, joining date, and the employee ID describe the employment
+    // rather than the person, so they stay with HR even though the rest of the profile is
+    // self-service. The ID especially: it is what every screen identifies somebody by, and an
+    // employee editing their own would be editing the company's record of who they are.
     if (
       dto.departmentId !== undefined ||
       dto.designationId !== undefined ||
-      dto.joinedOn !== undefined
+      dto.joinedOn !== undefined ||
+      dto.employeeId !== undefined
     ) {
       throw new ForbiddenException(
-        'Department, job title, and joining date can only be changed by HR.',
+        'Department, job title, joining date, and employee ID can only be changed by HR.',
       );
     }
 
@@ -457,6 +520,7 @@ export class UsersController {
         email: removed.email,
         role: removed.role,
         status: removed.status,
+        employeeId: removed.employeeId,
         employeeCode: removed.employeeCode,
       },
     });
@@ -500,6 +564,35 @@ export class UsersController {
     });
 
     return toAuthenticatedUser(restored);
+  }
+
+  /**
+   * Refuses an address that cannot take a new account, with a reason worth reading.
+   *
+   * Both cases would otherwise surface as a unique-constraint violation reported as "already
+   * exists", which is true and useless: what the caller needs to know is *which* of the two
+   * situations they are in, because the way out is different for each.
+   */
+  private async assertAddressAvailable(email: string): Promise<void> {
+    const removed = await this.users.findRemovedByEmail(email);
+
+    if (removed) {
+      throw new ConflictException({
+        code: 'ACCOUNT_REMOVED',
+        message:
+          'A removed employee still holds this address. Restore them from the removed list instead, so their attendance and leave history comes back with them.',
+      });
+    }
+
+    const existing = await this.users.findByEmail(email);
+
+    if (existing?.status === UserStatus.PENDING) {
+      throw new ConflictException({
+        code: 'SIGNUP_PENDING',
+        message:
+          'This person has already signed up and is waiting in the approvals queue. Approve them there instead -- their Google account is linked already.',
+      });
+    }
   }
 
   /**

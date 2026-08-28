@@ -251,7 +251,7 @@ export class AttendanceService {
     from: string,
     to: string,
     limit: number,
-  ): Promise<{ day: AttendanceDay; employeeCode: string | null; employeeName: string }[]> {
+  ): Promise<{ day: AttendanceDay; employeeId: string | null; employeeName: string }[]> {
     const records = await this.records.find({
       where: { attendanceDate: Between(from, to) },
       relations: { user: true },
@@ -262,7 +262,7 @@ export class AttendanceService {
 
     return records.map((record) => ({
       day: toAttendanceDay(record),
-      employeeCode: record.user?.employeeCode ?? null,
+      employeeId: record.user?.employeeId ?? null,
       employeeName: record.user
         ? `${record.user.firstName} ${record.user.lastName}`.trim()
         : 'Unknown',

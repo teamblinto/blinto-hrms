@@ -43,6 +43,9 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.USER_LIST,
     Permission.USER_UPDATE_ANY,
     Permission.SIGNUP_APPROVE,
+    // Bounded by ASSIGNABLE_ROLES exactly as the approval path is: HR may create an
+    // employee or an HR colleague, never an administrator.
+    Permission.USER_CREATE,
     // Bounded: HR may grant EMPLOYEE or HR, never ADMIN, and may not change the level of
     // an account that already holds ADMIN. See ASSIGNABLE_ROLES.
     Permission.USER_MANAGE_ROLES,

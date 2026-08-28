@@ -33,6 +33,9 @@ import { SessionEntity } from './session.entity';
 @Entity({ name: 'users' })
 @Index(['role'])
 @Index(['departmentId'])
+// A unique index rather than a unique constraint, because PostgreSQL allows any number of
+// NULLs in one: the accounts still waiting for an identifier must not collide with each other.
+@Index('uq_users_employee_id', ['employeeId'], { unique: true })
 export class UserEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -46,6 +49,28 @@ export class UserEntity {
    */
   @Column({ type: 'varchar', length: 30, unique: true, nullable: true })
   employeeCode!: string | null;
+
+  /**
+   * The identifier the company itself uses for this person, as HR typed it.
+   *
+   * Distinct from all three of the other identifiers on this row, and the difference is worth
+   * stating because they are easy to confuse:
+   *
+   * - {@link id} is the database key. Never shown to anybody.
+   * - {@link employeeCode} is generated from a sequence (`BLT-0007`). Guaranteed present and
+   *   unique for every approved account, which is why audit entries and offboarding records
+   *   keep using it -- but it is not what the company calls anybody, so it is no longer
+   *   displayed.
+   * - This is what the company calls them, and the application never invents it. HR enters it
+   *   when onboarding, by either route in, and it is what every screen shows.
+   *
+   * Nullable because every account that predates the field has no correct value to guess at.
+   * Those show a dash until HR fills them in; they are not silently given their generated
+   * code, because a number nobody chose masquerading as the company's own is worse than an
+   * obvious gap.
+   */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  employeeId!: string | null;
 
   /**
    * Always persisted lowercase and trimmed, which makes the unique index

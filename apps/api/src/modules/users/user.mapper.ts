@@ -36,6 +36,7 @@ export function fullName(user: Pick<MappableUser, 'firstName' | 'lastName'>): st
 export function toPersonSummary(user: MappableUser): PersonSummary {
   return {
     id: user.id,
+    employeeId: user.employeeId,
     employeeCode: user.employeeCode,
     firstName: user.firstName,
     lastName: user.lastName,

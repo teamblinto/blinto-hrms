@@ -13,7 +13,11 @@ import {
   type FindOptionsWhere,
 } from 'typeorm';
 
-import { databaseErrorCode, PostgresErrorCode } from '../../database/database-error';
+import {
+  databaseErrorCode,
+  databaseErrorConstraint,
+  PostgresErrorCode,
+} from '../../database/database-error';
 import { nextEmployeeCode } from '../../database/employee-code';
 import {
   AttendancePolicyEntity,
@@ -26,7 +30,14 @@ import { AuthErrorCode } from '../auth/auth.constants';
 
 export interface CreateUserInput {
   email: string;
-  passwordHash: string;
+  /** The company's own identifier. Null only for the seeded administrator. */
+  employeeId?: string | null;
+  /**
+   * Null for an employee onboarded from the HR portal, who signs in with Google and has no
+   * password to be given. The seeded administrator is the only account created with one,
+   * because there is nobody to admit the first administrator and no Google link yet.
+   */
+  passwordHash?: string | null;
   firstName: string;
   lastName: string;
   role?: Role;
@@ -35,6 +46,8 @@ export interface CreateUserInput {
   designationId?: string | null;
   joinedOn?: string | null;
   mustChangePassword?: boolean;
+  /** Who created the account. Recorded in the same columns an approval uses. */
+  approvedById?: string | null;
 }
 
 /** A verified Google identity, as it arrives from a signup. */
@@ -48,6 +61,8 @@ export interface GoogleSignupInput {
 
 /** What an approver decides. Everything here is unset while the signup is pending. */
 export interface ApproveSignupInput {
+  /** The company's own identifier, entered by the approver. */
+  employeeId: string;
   role: Role;
   departmentId: string | null;
   designationId: string | null;
@@ -57,6 +72,8 @@ export interface ApproveSignupInput {
 }
 
 export interface UpdateUserInput {
+  /** HR may correct it, and must be able to: existing accounts have none. */
+  employeeId?: string;
   firstName?: string;
   lastName?: string;
   phone?: string | null;
@@ -103,11 +120,16 @@ export class UsersService {
   ) {}
 
   /**
-   * Creates an active account outright, with a password and an employee code.
+   * Creates an active account outright, with an employee code and no approval step.
    *
-   * Only seeding uses this now -- everybody else arrives through {@link createPendingFromGoogle}
-   * and gets their code at approval. It stays because the very first administrator cannot
-   * be approved by anyone.
+   * Two callers. The seed uses it for the first administrator, who cannot be admitted by
+   * anybody because nobody exists yet. HR uses it to onboard somebody directly, entering the
+   * person before they have ever signed in -- their Google identity attaches itself on first
+   * sign-in, matched on the address.
+   *
+   * The account is `ACTIVE` immediately, by the entity's own default. That is the point of
+   * the path: an account HR created needs no second decision, so there is nothing to approve
+   * and nobody waiting in a queue.
    */
   async create(input: CreateUserInput): Promise<User> {
     try {
@@ -116,7 +138,8 @@ export class UsersService {
         const user = repository.create({
           employeeCode: await nextEmployeeCode(manager),
           email: input.email,
-          passwordHash: input.passwordHash,
+          employeeId: input.employeeId ?? null,
+          passwordHash: input.passwordHash ?? null,
           firstName: input.firstName,
           lastName: input.lastName,
           phone: input.phone ?? null,
@@ -125,6 +148,10 @@ export class UsersService {
           joinedOn: input.joinedOn ?? null,
           role: input.role ?? Role.EMPLOYEE,
           mustChangePassword: input.mustChangePassword ?? false,
+          // Whoever created the account stands in for the approver: they made the same
+          // decision, just without a queue.
+          approvedById: input.approvedById ?? null,
+          approvedAt: input.approvedById ? new Date() : null,
         });
 
         const saved = await repository.save(user);
@@ -135,13 +162,12 @@ export class UsersService {
         });
       });
     } catch (error) {
-      // A unique violation here can only be the email index: the employee code comes
-      // from a sequence that never repeats.
+      // Two unique columns can fail here now -- the email address and the company's employee
+      // identifier -- and the caller has to be told which, because they change different
+      // fields to fix it. The generated employee code cannot be the culprit: it comes from a
+      // sequence that never repeats.
       if (databaseErrorCode(error) === PostgresErrorCode.UNIQUE_VIOLATION) {
-        throw new ConflictException({
-          code: AuthErrorCode.EMAIL_ALREADY_REGISTERED,
-          message: 'An account with this email already exists.',
-        });
+        throw duplicateIdentifier(error);
       }
 
       throw error;
@@ -150,6 +176,20 @@ export class UsersService {
 
   findByEmail(email: string): Promise<User | null> {
     return this.users.findOne({ where: { email }, relations: PROFILE_RELATIONS });
+  }
+
+  /**
+   * An offboarded account holding this address, if there is one.
+   *
+   * The email index covers removed rows too, so creating an employee at an address a former
+   * colleague still owns fails on a unique constraint -- a database error where the truthful
+   * answer is "that person was removed; restore them". This exists to produce that answer.
+   */
+  findRemovedByEmail(email: string): Promise<User | null> {
+    return this.users.findOne({
+      where: { email, deletedAt: Not(IsNull()) },
+      withDeleted: true,
+    });
   }
 
   findByGoogleSub(googleSub: string): Promise<User | null> {
@@ -295,6 +335,7 @@ export class UsersService {
           departmentId: input.departmentId,
           designationId: input.designationId,
           joinedOn: input.joinedOn,
+          employeeId: input.employeeId,
           employeeCode: await nextEmployeeCode(manager),
           approvedById: input.approvedById,
           approvedAt: new Date(),
@@ -383,10 +424,14 @@ export class UsersService {
     // A search spans several columns, so it becomes one OR-ed clause per column rather
     // than a single object. `ILike` keeps the match case-insensitive in PostgreSQL.
     const where: FindOptionsWhere<UserEntity>[] = options.search
-      ? (['email', 'firstName', 'lastName', 'employeeCode'] as const).map((column) => ({
-          ...base,
-          [column]: ILike(`%${options.search}%`),
-        }))
+      ? // The company's identifier is searchable because it is the one people know each
+        // other by; the generated code stays searchable so an old record can still be found.
+        (['email', 'firstName', 'lastName', 'employeeId', 'employeeCode'] as const).map(
+          (column) => ({
+            ...base,
+            [column]: ILike(`%${options.search}%`),
+          }),
+        )
       : [base];
 
     const [items, total] = await this.users.findAndCount({
@@ -412,6 +457,18 @@ export class UsersService {
   }
 
   async update(id: string, input: UpdateUserInput): Promise<User> {
+    try {
+      return await this.applyUpdate(id, input);
+    } catch (error) {
+      if (databaseErrorCode(error) === PostgresErrorCode.UNIQUE_VIOLATION) {
+        throw duplicateIdentifier(error);
+      }
+
+      throw error;
+    }
+  }
+
+  private async applyUpdate(id: string, input: UpdateUserInput): Promise<User> {
     await this.users.update({ id }, input);
 
     return this.getById(id);
@@ -585,6 +642,29 @@ export class UsersService {
 
     return this.getById(id);
   }
+}
+
+/**
+ * Names the duplicated identifier, rather than reporting that something already exists.
+ *
+ * `users` is unique on the email address and on the company's employee identifier, and the
+ * caller changes a different field depending on which one collided -- so a single "already
+ * registered" message would send them to the wrong one half the time. The index name is the
+ * only thing PostgreSQL gives us to tell them apart, which is why the entity names it
+ * explicitly instead of letting TypeORM derive one.
+ */
+function duplicateIdentifier(error: unknown): ConflictException {
+  if (databaseErrorConstraint(error) === 'uq_users_employee_id') {
+    return new ConflictException({
+      code: 'EMPLOYEE_ID_ALREADY_USED',
+      message: 'Another employee already has this employee ID. Every ID has to be unique.',
+    });
+  }
+
+  return new ConflictException({
+    code: AuthErrorCode.EMAIL_ALREADY_REGISTERED,
+    message: 'An account with this email already exists.',
+  });
 }
 
 /**

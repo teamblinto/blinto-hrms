@@ -17,6 +17,7 @@ import { RolesGuard } from './roles.guard';
 function buildUser(role: Role): RequestUser {
   return {
     id: '11111111-1111-4111-8111-111111111111',
+    employeeId: 'EMP-0001',
     employeeCode: 'BLT-0001',
     email: 'user@example.com',
     firstName: 'Test',

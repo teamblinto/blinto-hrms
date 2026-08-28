@@ -2,6 +2,7 @@ import type {
   AccrualRunSummary,
   Announcement,
   ApproveSignupInput,
+  CreateEmployeeInput,
   AttendanceDay,
   AttendancePolicy,
   AuthenticatedUser,
@@ -202,6 +203,15 @@ export const employeesApi = {
     }),
 
   get: (id: string): Promise<AuthenticatedUser> => apiRequest(`/users/${id}`),
+
+  /**
+   * Onboards an employee directly, without waiting for them to sign up.
+   *
+   * Creates an active account with no password: the person signs in with Google and their
+   * identity attaches on that first sign-in, matched on the address.
+   */
+  create: (body: CreateEmployeeInput): Promise<AuthenticatedUser> =>
+    apiRequest('/users', { method: 'POST', body }),
 
   /** Google signups waiting on a decision. Admin and HR only. */
   signups: (): Promise<PendingSignup[]> => apiRequest('/users/signups'),
