@@ -179,6 +179,19 @@ export interface EmployeeFilters {
   deleted?: boolean;
 }
 
+/**
+ * The employment facts only HR and administrators may change.
+ *
+ * Note the joining date is here rather than in {@link EmployeeProfileBody}: earned leave is
+ * counted from it, so it decides an entitlement and is not the employee's to edit.
+ */
+export interface EmployeeEmploymentBody {
+  employeeId?: string;
+  departmentId?: string | null;
+  designationId?: string | null;
+  joinedOn?: string;
+}
+
 /** The profile fields a person may change about themselves. */
 export interface EmployeeProfileBody {
   firstName: string;
@@ -229,6 +242,17 @@ export const employeesApi = {
 
   updateMe: (body: Partial<EmployeeProfileBody>): Promise<AuthenticatedUser> =>
     apiRequest('/users/me', { method: 'PATCH', body }),
+
+  /**
+   * Changes the employment facts HR owns, on somebody else's record.
+   *
+   * Separate from {@link updateMe} because these four are not part of a personal profile:
+   * they describe the employment rather than the person, and the API refuses all of them on
+   * the self-service route. Department and job title accept null so they can be cleared;
+   * the employee ID and joining date cannot be blanked once set.
+   */
+  update: (id: string, body: EmployeeEmploymentBody): Promise<AuthenticatedUser> =>
+    apiRequest(`/users/${id}`, { method: 'PATCH', body }),
 
   /**
    * Changes somebody's access level.

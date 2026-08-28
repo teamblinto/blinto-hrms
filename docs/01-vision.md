@@ -3,7 +3,7 @@
 **Status:** Draft for Product Owner approval  
 **Framework:** Blinto AI Framework (BAF)  
 **Product:** Blinto HRMS  
-**URL:** https://app.blinto.co/  
+**URL:** https://hrms.blinto.co/  
 **Repository:** `teamblinto/blinto-hrms`
 
 ## 1. Vision

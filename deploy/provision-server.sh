@@ -26,7 +26,7 @@ set -Eeuo pipefail
 readonly CI_PUBKEY="${1:?usage: provision-server.sh /path/to/ci_key.pub}"
 readonly SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly STACK_DIR=/opt/blinto-hrms
-readonly PUBLIC_HOST="${PUBLIC_HOST:-app.blinto.co}"
+readonly PUBLIC_HOST="${PUBLIC_HOST:-hrms.blinto.co}"
 
 [[ $EUID -eq 0 ]] || { echo "must run as root" >&2; exit 1; }
 [[ -r "$CI_PUBKEY" ]] || { echo "cannot read ${CI_PUBKEY}" >&2; exit 1; }

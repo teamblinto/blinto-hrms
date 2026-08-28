@@ -7,7 +7,9 @@ import {
   formatDayInMonth,
   formatDuration,
   formatDurationFromSeconds,
+  formatInstantDateTime,
   formatLongDate,
+  formatMediumDate,
   formatOrdinalDate,
   initialsOf,
 } from './format';
@@ -33,6 +35,44 @@ describe('date formatting', () => {
   it('reads the ISO date as local time rather than UTC', () => {
     // A naive `new Date('2026-06-25')` parses as UTC and can slip a day back.
     expect(formatLongDate('2026-01-01')).toBe('January 1, 2026');
+  });
+});
+
+describe('dates that arrive as instants rather than plain dates', () => {
+  /*
+   * The bug these pin down rendered the literal string "Invalid Date" on every employee
+   * page, under "Last signed in".
+   *
+   * Each date formatter appended `T00:00:00` to its argument so a bare date would be read as
+   * local midnight rather than UTC. Handed a timestamp, that produced
+   * `2026-08-27T09:15:42.000ZT00:00:00` -- not a date at all -- and `toLocaleDateString`
+   * returns a string saying so rather than throwing, so it reached the screen looking like a
+   * label somebody had chosen.
+   */
+  it('formats a date-only string as that day', () => {
+    expect(formatMediumDate('2026-08-27')).toBe('Aug 27, 2026');
+  });
+
+  it('formats an instant as its day rather than "Invalid Date"', () => {
+    expect(formatMediumDate('2026-08-27T09:15:42.000Z')).not.toContain('Invalid');
+    expect(formatMediumDate('2026-08-27T09:15:42.000Z')).toMatch(/Aug 2[67], 2026/);
+  });
+
+  it('reads a bare date as local midnight, not UTC', () => {
+    // The reason the suffix was there at all: parsed as UTC, a bare date shows as the
+    // previous day for every reader west of Greenwich.
+    expect(formatLongDate('2026-06-25')).toBe('June 25, 2026');
+    expect(formatOrdinalDate('2026-01-01')).toBe('1st January 2026');
+  });
+
+  it('pairs the day with the time for a moment', () => {
+    // "Last signed in: Aug 27, 2026" invites the question the reader already has, which is
+    // whether it was this morning or a fortnight ago.
+    const formatted = formatInstantDateTime('2026-08-27T09:15:42.000Z');
+
+    expect(formatted).not.toContain('Invalid');
+    expect(formatted).toMatch(/ at /);
+    expect(formatted).toMatch(/(am|pm)$/);
   });
 });
 

@@ -1,9 +1,10 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 
 import { ROUTES } from '@/app/navigation';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { Card } from '@/components/ui/card';
 import { EnumBadge } from '@/components/ui/enum-badge';
@@ -18,10 +19,11 @@ import {
   useEmployeeBalances,
   useMyLeaveRequests,
 } from '@/data/queries';
-import { formatMediumDate } from '@/lib/format';
+import { formatInstantDateTime, formatMediumDate } from '@/lib/format';
 import { humanizeEnum } from '@/lib/labels';
 
 import { AccountAccessCard } from './account-access-card';
+import { EditEmploymentDialog } from './edit-employment-dialog';
 
 /** The last 30 days, which is the window the attendance panel opens on. */
 function recentRange(): { from: string; to: string } {
@@ -51,6 +53,7 @@ export function EmployeeDetailsPage(): React.JSX.Element {
   // Computed once per mount: a range that shifted mid-render would refetch on every
   // keystroke elsewhere on the page, and "the last 30 days" only has to be right on arrival.
   const range = useMemo(() => recentRange(), []);
+  const [editing, setEditing] = useState(false);
 
   const employee = useEmployee(userId);
   const balances = useEmployeeBalances(userId);
@@ -88,7 +91,13 @@ export function EmployeeDetailsPage(): React.JSX.Element {
         items={[{ label: 'Workforce', to: ROUTES.workforce }, { label: person.fullName }]}
       />
 
-      <PageHeader title={person.fullName} description={person.designation ?? 'No job title set'} />
+      <PageHeader
+        title={person.fullName}
+        description={person.designation ?? 'No job title set'}
+        actions={<Button onClick={() => setEditing(true)}>Edit details</Button>}
+      />
+
+      {editing ? <EditEmploymentDialog person={person} onClose={() => setEditing(false)} /> : null}
 
       <Card className="p-5 sm:p-6">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
@@ -126,7 +135,9 @@ export function EmployeeDetailsPage(): React.JSX.Element {
             />
             <Fact
               label="Last signed in"
-              value={person.lastLoginAt ? formatMediumDate(person.lastLoginAt) : 'Never'}
+              // An instant, not a date: it was being passed to the date-only formatter and
+              // rendering the literal string "Invalid Date" on every employee page.
+              value={person.lastLoginAt ? formatInstantDateTime(person.lastLoginAt) : 'Never'}
             />
           </dl>
         </div>

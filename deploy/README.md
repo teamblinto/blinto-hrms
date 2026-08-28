@@ -15,7 +15,7 @@ relies on; nothing in this directory is an input to an application build.
                     │   v3.6, :80   │  proxy-network, exposedByDefault=false
                     │        :443   │  redirects :80 → :443
                     └───────┬───────┘
-                            │  Host(app.blinto.co)
+                            │  Host(hrms.blinto.co)
             ┌───────────────┴────────────────┐
    PathPrefix(/api)                     everything else
    priority 1000                        priority 900
@@ -134,7 +134,7 @@ No long-lived registry credential exists anywhere.
 | ----------------------- | -------------------------------------------------------- |
 | `DEPLOY_HOST`           | `62.84.187.212`                                          |
 | `DEPLOY_USER`           | `deploy`                                                 |
-| `PUBLIC_ORIGIN`         | `https://app.blinto.co`                                  |
+| `PUBLIC_ORIGIN`         | unset — the public host is committed in `cd.yml`         |
 | `VITE_APP_NAME`         | `Blinto HRMS`                                            |
 | `VITE_API_URL`          | unset — empty means "same origin", which is correct here |
 | `VITE_GOOGLE_CLIENT_ID` | unset — blank hides the Google button                    |

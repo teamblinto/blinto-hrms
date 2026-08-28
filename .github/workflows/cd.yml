@@ -27,6 +27,17 @@ env:
   REGISTRY: ghcr.io
   NODE_VERSION: '24'
   PNPM_VERSION: '11.21.0'
+  # The public host, committed here rather than held in a repository variable.
+  #
+  # It used to live only in `vars.PUBLIC_ORIGIN`, and that is how a domain move broke the
+  # pipeline: the site had become hrms.blinto.co while the variable still said
+  # app.blinto.co, so every deploy pushed images, restarted the stack, and then failed
+  # verifying a hostname that no longer served anything. Nothing in the repository
+  # disagreed with it, because the repository did not know.
+  #
+  # A change of domain is now a reviewed change to this line, visible in the diff and in
+  # the history, next to the deploy files that name the same host.
+  PUBLIC_HOST: hrms.blinto.co
 
 jobs:
   # --------------------------------------------------------------------------
@@ -290,9 +301,22 @@ jobs:
       # route work for a real client, and fails the run if they do not.
       - name: Verify public endpoint
         env:
-          PUBLIC_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
+          # Committed value wins. `vars.PUBLIC_ORIGIN` is still read, but only to notice that
+          # it disagrees and say so -- a stale variable should be reported and cleaned up,
+          # not silently obeyed and not silently ignored.
+          CANONICAL_ORIGIN: https://${{ env.PUBLIC_HOST }}
+          CONFIGURED_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
         run: |
           set -euo pipefail
+
+          PUBLIC_ORIGIN="${CANONICAL_ORIGIN}"
+
+          # `:-` because the step runs under `set -u`: an undefined repository variable
+          # renders as an empty value here, and an empty expansion must not abort the run.
+          if [ -n "${CONFIGURED_ORIGIN:-}" ] && [ "${CONFIGURED_ORIGIN:-}" != "${CANONICAL_ORIGIN}" ]; then
+            echo "::warning title=Stale PUBLIC_ORIGIN variable::vars.PUBLIC_ORIGIN is ${CONFIGURED_ORIGIN}, but the committed host is ${CANONICAL_ORIGIN}. Verifying the committed host. Delete the variable, or update it to match, to silence this."
+          fi
+
           echo "Verifying ${PUBLIC_ORIGIN}"
           health=$(curl -fsS --max-time 20 "${PUBLIC_ORIGIN}/api/v1/health")
           echo "health: ${health}"
