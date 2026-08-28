@@ -10,8 +10,8 @@
 # Edge routing
 #   TLS and host routing are owned by the shared Traefik instance already on
 #   this host (/var/www/growsell/traefik). This stack only advertises labels:
-#     Host(app.blinto.co) && PathPrefix(/api) -> api:3000
-#     Host(app.blinto.co)                     -> web:8080
+#     Host(hrms.blinto.co) && PathPrefix(/api) -> api:3000
+#     Host(hrms.blinto.co)                     -> web:8080
 #
 #   Router priorities sit above the superseded `hrms` stack's (api 100, web 10)
 #   so that if both stacks are ever up at once Traefik deterministically
