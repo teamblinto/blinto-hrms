@@ -6,6 +6,8 @@ import type {
   LeaveBalance as ApiLeaveBalance,
   LeaveRequest as ApiLeaveRequest,
   PersonSummary,
+  PresenceState,
+  WorkforceMemberStatus,
   Role as ApiRole,
   TodayAttendance,
   WorkforceStatus,
@@ -13,6 +15,7 @@ import type {
 
 import type {
   Announcement,
+  AttendanceState,
   CalendarEvent,
   CalendarEventKind,
   CurrentUser,
@@ -142,15 +145,60 @@ export function toLeaveBalance(balance: ApiLeaveBalance): LeaveBalance {
   };
 }
 
+const PRESENCE_STATE: Record<PresenceState, AttendanceState> = {
+  CLOCKED_IN: 'clocked-in',
+  CLOCKED_OUT: 'clocked-out',
+  ON_LEAVE: 'on-leave',
+  NOT_STARTED: 'not-started',
+};
+
+/**
+ * How present somebody is, smallest first.
+ *
+ * The board answers "who is here right now", so the people who are answer it first. Ordered
+ * by name alone, the two colleagues actually in the office sat wherever the alphabet put
+ * them, among thirty who were not.
+ *
+ * Past the top it is a descending scale of how much of the day somebody has been here for:
+ * in now, in earlier and gone home, away for a known reason, not in at all.
+ */
+const PRESENCE_ORDER: Record<PresenceState, number> = {
+  CLOCKED_IN: 0,
+  CLOCKED_OUT: 1,
+  ON_LEAVE: 2,
+  NOT_STARTED: 3,
+};
+
+/** The line under the name: when they arrived, or why they are not here. */
+function presenceDetail(member: WorkforceMemberStatus): string {
+  if (member.presence === 'ON_LEAVE') {
+    return member.leaveTypeName ?? 'On leave';
+  }
+
+  if (member.presence === 'NOT_STARTED') {
+    return 'Not in yet';
+  }
+
+  return toClockTime(member.firstClockInAt) ?? '—';
+}
+
 export function toWorkforceMembers(workforce: WorkforceStatus): WorkforceMember[] {
-  return workforce.members.map((member) => ({
-    ...toPerson(member.employee),
-    state: member.presence === 'ON_LEAVE' ? 'on-leave' : 'clocked-in',
-    detail:
-      member.presence === 'ON_LEAVE'
-        ? (member.leaveTypeName ?? 'On Leave')
-        : (toClockTime(member.firstClockInAt) ?? 'Not started'),
-  }));
+  return (
+    [...workforce.members]
+      /*
+       * Copied before sorting, because the array belongs to the query cache and sorting in
+       * place would reorder it for every other reader of the same data.
+       *
+       * The sort is stable, so people sharing a presence keep the order the server sent
+       * them in, which is by first name.
+       */
+      .sort((left, right) => PRESENCE_ORDER[left.presence] - PRESENCE_ORDER[right.presence])
+      .map((member) => ({
+        ...toPerson(member.employee),
+        state: PRESENCE_STATE[member.presence],
+        detail: presenceDetail(member),
+      }))
+  );
 }
 
 const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'short' });

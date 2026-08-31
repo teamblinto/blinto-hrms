@@ -3,7 +3,22 @@ import { Avatar } from '@/components/ui/avatar';
 import { DotLegend, Tag } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
-import type { WorkforceMember } from '@/data/types';
+import type { AttendanceState, WorkforceMember } from '@/data/types';
+import { cn } from '@/lib/cn';
+
+/**
+ * The tag beside each name, one per presence.
+ *
+ * Only the person who is actually in gets a colour. Everything else is the same quiet grey,
+ * because the panel exists to pick the present out of the absent -- five tones would make
+ * every row shout equally and answer nothing at a glance.
+ */
+const PRESENCE_TAG = {
+  'clocked-in': { label: 'Clocked in', tone: 'success' },
+  'clocked-out': { label: 'Clocked out', tone: 'neutral' },
+  'on-leave': { label: 'On leave', tone: 'neutral' },
+  'not-started': { label: 'Not in', tone: 'neutral' },
+} as const satisfies Record<AttendanceState, { label: string; tone: 'success' | 'neutral' }>;
 
 export interface WorkforceStatusCardProps {
   members: WorkforceMember[];
@@ -39,28 +54,60 @@ export function WorkforceStatusCard({
           </div>
         </div>
 
-        <ul>
-          {members.map((member) => (
-            <li
-              key={member.id}
-              className="flex items-center justify-between gap-4 border-b border-line-300 py-3 last:border-b-0"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <Avatar name={member.name} src={member.avatarUrl} size={40} />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-ink-800">{member.name}</p>
-                  <p className="truncate text-xs text-ink-400">{member.title}</p>
-                </div>
-              </div>
+        {/*
+          Bounded and scrollable rather than growing with the roster.
+          
+          The card sits in a two-up grid beside Late Today, and both stretch to the taller of
+          them: thirty employees made this one several screens long and dragged its neighbour
+          down with it. A fixed ceiling keeps the dashboard the shape it was designed as, and
+          the people worth seeing are at the top of the list anyway.
+        */}
+        <ul className="scrollbar-thin -mr-2 max-h-96 min-h-0 flex-1 overflow-y-auto pr-2">
+          {members.map((member) => {
+            // Present is the thing this panel is for, so it is the only state drawn at full
+            // strength. Everyone else recedes rather than disappears -- they are still on the
+            // roster, they are just not the answer to "who is in".
+            const present = member.state === 'clocked-in';
+            const tag = PRESENCE_TAG[member.state];
 
-              <div className="flex shrink-0 flex-col items-end gap-1">
-                <Tag tone={member.state === 'clocked-in' ? 'success' : 'neutral'}>
-                  {member.state === 'clocked-in' ? 'Clocked in' : 'On leave'}
-                </Tag>
-                <span className="text-xs text-ink-600">{member.detail}</span>
-              </div>
-            </li>
-          ))}
+            return (
+              <li
+                key={member.id}
+                className="flex items-center justify-between gap-4 border-b border-line-300 py-3 last:border-b-0"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <Avatar
+                    name={member.name}
+                    src={member.avatarUrl}
+                    size={40}
+                    className={cn(!present && 'opacity-55')}
+                  />
+                  <div className="min-w-0">
+                    <p
+                      className={cn(
+                        'truncate text-sm',
+                        present ? 'font-bold text-ink-800' : 'font-medium text-ink-400',
+                      )}
+                    >
+                      {member.name}
+                    </p>
+                    <p
+                      className={cn('truncate text-xs', present ? 'text-ink-400' : 'text-ink-300')}
+                    >
+                      {member.title}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <Tag tone={tag.tone}>{tag.label}</Tag>
+                  <span className={cn('text-xs', present ? 'text-ink-600' : 'text-ink-400')}>
+                    {member.detail}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       </div>
     </Card>

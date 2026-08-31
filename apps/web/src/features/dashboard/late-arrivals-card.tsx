@@ -89,7 +89,13 @@ export function LateArrivalsCard({
           </div>
         ) : (
           <>
-            <ul className="mt-4 flex flex-col divide-y divide-line-200">
+            {/*
+              Scrolls rather than growing. On a bad morning this list is as long as the
+              workforce, and the card is half of a two-up grid whose other half would be
+              stretched to match. The footer below stays put outside the scroll area, so the
+              sentence explaining the counts does not scroll away from the counts.
+            */}
+            <ul className="scrollbar-thin -mr-2 mt-4 flex max-h-80 min-h-0 flex-1 flex-col divide-y divide-line-200 overflow-y-auto pr-2">
               {items.map((late) => (
                 <li key={late.employee.id} className="flex items-center gap-3 py-3">
                   <Avatar
