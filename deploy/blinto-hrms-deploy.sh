@@ -38,6 +38,11 @@ readonly LOG_FILE=/var/log/blinto-hrms-deploy.log
 readonly HEALTH_TIMEOUT_SECONDS=180
 readonly HEALTH_INTERVAL_SECONDS=5
 
+# How long to wait for the public route to answer once the containers are
+# healthy. Sized for a first-deploy Let's Encrypt issuance on a brand-new host.
+readonly VERIFY_TIMEOUT_SECONDS=120
+readonly VERIFY_INTERVAL_SECONDS=5
+
 log() {
   # Deploy output is both streamed back to the pipeline and kept on the host,
   # so a failure can be investigated without re-running anything.
@@ -60,9 +65,13 @@ compose() {
     "$@"
 }
 
-# Reads the public origin out of the secret env without sourcing the whole file.
+# Read a value out of the secret env without sourcing the whole file.
 public_origin() {
   sed -n 's/^PUBLIC_ORIGIN=//p' "$SECRET_ENV" | tail -1
+}
+
+public_host() {
+  sed -n 's/^PUBLIC_HOST=//p' "$SECRET_ENV" | tail -1
 }
 
 # ---------------------------------------------------------------- health ------
@@ -96,17 +105,47 @@ wait_for_health() {
 # Traefik, over TLS, on the real hostname. Container health alone would not
 # catch a broken router label or a missing certificate.
 verify_public_endpoint() {
-  local origin status
+  local origin host status waited=0
+
   origin=$(public_origin)
   [[ -n "$origin" ]] || die "PUBLIC_ORIGIN is not set in ${SECRET_ENV}"
+  host=$(public_host)
+  [[ -n "$host" ]] || die "PUBLIC_HOST is not set in ${SECRET_ENV}"
 
-  status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "${origin}/api/v1/health" || echo 000)
-  [[ "$status" == '200' ]] || { log "health endpoint at ${origin} returned ${status}"; return 1; }
-  log "GET ${origin}/api/v1/health -> 200"
+  # --resolve pins the hostname to THIS host instead of following public DNS.
+  #
+  # Unpinned, this check proves nothing while a migration is in flight: the name
+  # sits behind a CDN, so the request leaves the box, reaches whichever origin
+  # DNS currently points at, and can return 200 from a machine that is not this
+  # one. A freshly provisioned host would report a successful deploy while its
+  # own Traefik held no certificate and its own containers served nothing.
+  #
+  # Pinned, a pass means this host terminated TLS with a publicly trusted
+  # certificate for the real hostname and routed to the containers just started.
+  # The runner-side check in cd.yml is the one that still follows public DNS;
+  # between them they cover both halves, and neither can stand in for the other.
+  local -a pin=(--resolve "${host}:443:127.0.0.1")
 
-  status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "${origin}/" || echo 000)
-  [[ "$status" == '200' ]] || { log "SPA at ${origin} returned ${status}"; return 1; }
-  log "GET ${origin}/ -> 200"
+  # A first deploy onto a new host has no certificate yet: Traefik requests one
+  # on demand when the router appears, and that ACME round-trip outlives the gap
+  # between "containers healthy" and this check. Retry rather than roll back a
+  # deployment that is only still warming up.
+  while :; do
+    status=$(curl -sS "${pin[@]}" -o /dev/null -w '%{http_code}' --max-time 15 "${origin}/api/v1/health" 2>/dev/null || echo 000)
+    [[ "$status" == '200' ]] && break
+    if (( waited >= VERIFY_TIMEOUT_SECONDS )); then
+      log "health endpoint at ${origin} (pinned to this host) returned ${status} after ${waited}s"
+      return 1
+    fi
+    (( waited == 0 )) && log "waiting for this host's certificate and route"
+    sleep "$VERIFY_INTERVAL_SECONDS"
+    waited=$(( waited + VERIFY_INTERVAL_SECONDS ))
+  done
+  log "GET ${origin}/api/v1/health -> 200 (from this host, after ${waited}s)"
+
+  status=$(curl -sS "${pin[@]}" -o /dev/null -w '%{http_code}' --max-time 15 "${origin}/" 2>/dev/null || echo 000)
+  [[ "$status" == '200' ]] || { log "SPA at ${origin} (pinned to this host) returned ${status}"; return 1; }
+  log "GET ${origin}/ -> 200 (from this host)"
 }
 
 # --------------------------------------------------------- configuration ------
