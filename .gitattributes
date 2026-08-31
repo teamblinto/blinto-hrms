@@ -1,0 +1,5 @@
+# Shell scripts are copied to Linux hosts and executed there (deploy/*.sh is
+# installed as the CI forced command). A CRLF checkout on Windows produces
+# `set: pipefail: invalid option name` on the server, so pin them to LF
+# regardless of the checking-out platform's core.autocrlf.
+*.sh text eol=lf
