@@ -56,13 +56,23 @@ export function WorkforceStatusCard({
 
         {/*
           Bounded and scrollable rather than growing with the roster.
-          
+
           The card sits in a two-up grid beside Late Today, and both stretch to the taller of
           them: thirty employees made this one several screens long and dragged its neighbour
-          down with it. A fixed ceiling keeps the dashboard the shape it was designed as, and
-          the people worth seeing are at the top of the list anyway.
+          down with it. A ceiling keeps the dashboard the shape it was designed as, and the
+          people worth seeing are sorted to the top of the list anyway.
+
+          A plain max-height rather than flex-1, deliberately. Filling the leftover space
+          would look tidier when the neighbouring card is taller, but it makes the height
+          depend on how the grid row resolves -- and a flex item with a zero basis and no
+          minimum can collapse outright in a container whose own height came from its
+          content. The cap alone always behaves the same way: grow to the content, stop, then
+          scroll. About five rows at 66px each.
+
+          The negative margin and matching padding keep the scrollbar clear of the text
+          rather than overlapping the tags on the right.
         */}
-        <ul className="scrollbar-thin -mr-2 max-h-96 min-h-0 flex-1 overflow-y-auto pr-2">
+        <ul className="scrollbar-thin -mr-2 max-h-80 overflow-y-auto pr-2">
           {members.map((member) => {
             // Present is the thing this panel is for, so it is the only state drawn at full
             // strength. Everyone else recedes rather than disappears -- they are still on the
