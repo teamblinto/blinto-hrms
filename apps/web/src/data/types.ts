@@ -6,7 +6,15 @@
 
 export type Role = 'employee' | 'hr' | 'admin';
 
-export type AttendanceState = 'clocked-in' | 'on-leave';
+/**
+ * Where somebody is right now, on the workforce board.
+ *
+ * All four states the server distinguishes, which it did not used to be. This was only
+ * "clocked-in" or "on-leave", and everything that was not leave collapsed into clocked in --
+ * so a colleague who had not come in at all, and one who had already gone home, both showed
+ * a green "Clocked in" tag. Saying who is here is the board's one job.
+ */
+export type AttendanceState = 'clocked-in' | 'clocked-out' | 'on-leave' | 'not-started';
 
 export type LeaveKind = 'annual' | 'sick' | 'personal' | 'casual' | 'compensatory' | 'maternity';
 
