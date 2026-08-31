@@ -184,6 +184,28 @@ describe('App', () => {
     expect(screen.getByText('Abu Sayem')).toBeInTheDocument();
   });
 
+  it('puts the card you can act on before the ones about everybody else', async () => {
+    /*
+     * Document order, which is what decides the stacked layout on a phone and what a screen
+     * reader and the tab key follow on every layout.
+     *
+     * Today's Status is the only card on the dashboard with a control on it. Below xl the
+     * grid is a single column, so leaving it after the two panels of other people's
+     * whereabouts meant scrolling most of a phone screen to reach Clock In. Asserted here
+     * rather than trusted to a CSS order property precisely because order would move it
+     * visually and leave it last for anybody not using a mouse.
+     */
+    mockApi({ user: buildUser('EMPLOYEE') });
+    renderApp('/dashboard');
+
+    // The card writes a typographic apostrophe, so the dot matches either character rather
+    // than pinning the test to which one somebody happened to type.
+    const today = await screen.findByRole('heading', { name: /today.s status/i });
+    const workforce = screen.getByRole('heading', { name: /workforce status/i });
+
+    expect(today.compareDocumentPosition(workforce)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('hides manager-only navigation from employees', async () => {
     mockApi({ user: buildUser('EMPLOYEE') });
     renderApp('/dashboard');

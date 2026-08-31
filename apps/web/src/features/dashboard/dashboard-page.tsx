@@ -93,21 +93,24 @@ export function DashboardPage(): React.JSX.Element {
       />
 
       {/*
-        Two halves. The left one is itself split, so the workforce board and today's late
-        arrivals take a quarter of the page each: both answer "what is happening right now",
-        and neither needs half a screen to do it. The right half is the card about you.
+        Two halves at xl: the left one is itself split, so the workforce board and today's
+        late arrivals take a quarter of the page each -- both answer "what is happening right
+        now", and neither needs half a screen to do it -- while the right half is the card
+        about you.
+
+        Stacked below that, and the card about you comes first. It is the only one on the
+        dashboard with something to press: burying Clock In under two panels of other
+        people's whereabouts meant scrolling most of a phone screen to start your own day.
+
+        Done by DOM order, with the card sent back to the right at xl, rather than by
+        ordering it first in CSS and leaving it last in the markup. Reading order and focus
+        order follow the DOM and not the order property, so the CSS-only version would have
+        put the one interactive card last for a screen reader and for anybody tabbing -- on
+        exactly the layout where it was moved to be first.
       */}
       <div className="stagger grid gap-5 sm:gap-6 xl:grid-cols-2 xl:gap-8">
-        <div className="grid gap-5 sm:grid-cols-2 sm:gap-6">
-          <WorkforceStatusCard
-            members={members}
-            presentCount={data.workforce.presentCount}
-            onLeaveCount={data.workforce.onLeaveCount}
-          />
-          <LateArrivalsCard lateToday={data.lateToday} />
-        </div>
-
         <TodayStatusCard
+          className="xl:order-last"
           status={status}
           onCheckIn={() => {
             clockFor('in');
@@ -116,6 +119,15 @@ export function DashboardPage(): React.JSX.Element {
             clockFor('out');
           }}
         />
+
+        <div className="grid gap-5 sm:grid-cols-2 sm:gap-6">
+          <WorkforceStatusCard
+            members={members}
+            presentCount={data.workforce.presentCount}
+            onLeaveCount={data.workforce.onLeaveCount}
+          />
+          <LateArrivalsCard lateToday={data.lateToday} />
+        </div>
       </div>
 
       {/*
