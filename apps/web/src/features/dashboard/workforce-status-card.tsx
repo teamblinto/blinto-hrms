@@ -71,8 +71,16 @@ export function WorkforceStatusCard({
 
           The negative margin and matching padding keep the scrollbar clear of the text
           rather than overlapping the tags on the right.
+
+          Shorter on a phone, and that is the opposite of what it looks like it should be.
+          The cards sit side by side from sm up, where the cap stops one stretching the other;
+          below sm they stack, so a card's height is simply how far somebody has to scroll to
+          reach the next one. Four cards at half a screen each is a long way down, so the list
+          gives up a row rather than the page giving up its shape. Nothing is lost either way
+          -- the list still scrolls, and the people who are actually in are sorted to the top
+          of it.
         */}
-        <ul className="scrollbar-thin -mr-2 max-h-80 overflow-y-auto pr-2">
+        <ul className="scrollbar-thin -mr-2 max-h-64 overflow-y-auto pr-2 sm:max-h-80">
           {members.map((member) => {
             // Present is the thing this panel is for, so it is the only state drawn at full
             // strength. Everyone else recedes rather than disappears -- they are still on the

@@ -97,9 +97,10 @@ export function LateArrivalsCard({
               The footer below stays outside the scroll area, so the sentence explaining the
               counts cannot scroll away from the counts. A plain max-height for the same
               reason as the workforce board: it does not depend on how the row resolves its
-              height. About five rows at 60px each.
+              height. About five rows at 60px each, and one fewer on a phone, where the cards
+              stack and a card's height is how far somebody scrolls to reach the next one.
             */}
-            <ul className="scrollbar-thin -mr-2 mt-4 flex max-h-72 flex-col divide-y divide-line-200 overflow-y-auto pr-2">
+            <ul className="scrollbar-thin -mr-2 mt-4 flex max-h-56 flex-col divide-y divide-line-200 overflow-y-auto pr-2 sm:max-h-72">
               {items.map((late) => (
                 <li key={late.employee.id} className="flex items-center gap-3 py-3">
                   <Avatar
