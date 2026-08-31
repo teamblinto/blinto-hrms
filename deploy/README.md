@@ -213,12 +213,24 @@ Read `SEED_ADMIN_PASSWORD` out of `/opt/blinto-hrms/.env` once to sign in, then
 treat it as rotated. The seeded account is created with must-change-password set,
 so the first sign-in has to replace it anyway.
 
-`62.84.187.212` was left running rather than torn down, so it remains a working
-rollback target for as long as it is wanted: repointing the Cloudflare A record
-back to it restores the old deployment with its data. That also means it is a
-live copy of production, holding real data and answering on :443 to anyone who
-knows its address — so it should be shut down once this host has proved itself,
-rather than left indefinitely. Nothing in the pipeline references it any more.
+`62.84.187.212` is still running and **must stay running**: it is not a
+dedicated HRMS box. It also hosts `baios-app` (web, backend, postgres) and a
+`growsell` stack behind its own Traefik, and powering the machine down to
+decommission this deployment would take those with it.
+
+What can be retired there is the HRMS stack alone:
+
+```bash
+ssh root@62.84.187.212 'cd /opt/blinto-hrms && docker compose --env-file .env   --env-file state/images.env -f docker-compose.prod.yml down'
+```
+
+Leave its `blinto-hrms_postgres_data` volume until you are sure nothing is
+wanted from the old database — it is the only copy. Until the stack is stopped
+it stays a working rollback target: repointing the Cloudflare A record back to
+`62.84.187.212` restores the old deployment with its data, which is the fastest
+way out if something here proves wrong. It is also a live second copy of
+production answering on :443 to anyone who knows the address, so it should not be
+left in that state indefinitely. Nothing in the pipeline references it any more.
 
 ## Known issue: formatting debt
 
