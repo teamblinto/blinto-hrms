@@ -1,8 +1,15 @@
 # Production deployment
 
-Blinto HRMS runs on a single host, `62.84.187.212`, behind a shared Traefik
+Blinto HRMS runs on a single host, `209.126.83.109`, behind a shared Traefik
 instance that was already there. Everything below is what the CD pipeline
 relies on; nothing in this directory is an input to an application build.
+
+`hrms.blinto.co` is **proxied by Cloudflare** (orange cloud), so the address the
+world resolves is Cloudflare's and the A record behind it is what selects the
+origin host. Two consequences worth keeping in mind: moving this deployment to a
+different server is a Cloudflare DNS change and not only a pipeline change, and
+Let's Encrypt's HTTP-01 challenge reaches Traefik _through_ Cloudflare on :80,
+so port 80 has to stay open and unredirected at the edge.
 
 ## Architecture
 
@@ -11,7 +18,7 @@ relies on; nothing in this directory is an input to an application build.
                             │  :443 (TLS, Let's Encrypt HTTP-01)
                             ▼
                     ┌───────────────┐
-                    │    traefik    │  shared, /var/www/growsell/traefik
+                    │    traefik    │  shared, /srv/growsell/traefik
                     │   v3.6, :80   │  proxy-network, exposedByDefault=false
                     │        :443   │  redirects :80 → :443
                     └───────┬───────┘
@@ -41,9 +48,11 @@ Both `api` and `web` sit on `proxy-network` so Traefik can reach them, and on
 `internal: true`, so the database has no route off the host at all; the API
 still reaches Resend and Google because it is also on `proxy-network`.
 
-The router priorities (1000 / 900) sit above the superseded `hrms` stack's
-(100 / 10). That made the cutover deterministic rather than a coin flip
-between two equal-priority rules matching the same hostname.
+The router priorities (1000 / 900) matter only relative to each other here: the
+API rule has to be tried before the catch-all, or `/api` would be served the
+SPA. They are also deliberately high, which is what made an earlier cutover
+deterministic when a second stack advertised the same hostname — Traefik picks
+by priority, and equal priorities would have made it a coin flip.
 
 ## What runs where
 
@@ -70,11 +79,20 @@ between two equal-priority rules matching the same hostname.
 4. The server-side script pulls first (a registry problem fails while the old
    revision is still serving), starts the stack, waits for every container's own
    healthcheck, then re-checks `/api/v1/health` and `/` **through Traefik over
-   TLS**. Any failure at any of those points rolls back to the previous digests
-   and exits non-zero.
+   TLS**, with the hostname pinned to `127.0.0.1` via `curl --resolve`. Any
+   failure at any of those points rolls back to the previous digests and exits
+   non-zero.
 5. The workflow then verifies the public endpoint again **from the runner**,
-   which is the only check that proves DNS, TLS and routing work for a client
-   that is not the server itself.
+   following real DNS.
+
+Those two checks are not redundant, and neither can replace the other. The
+pinned one proves _this host_ holds a valid certificate for the real hostname
+and routes it to the containers that were just started — true even when DNS
+still points somewhere else, which is exactly the case midway through a server
+move. The runner-side one proves DNS, the CDN and the public route work for a
+client that is not the server. Before the pin was added the server-side check
+followed public DNS too, so a brand-new host could pass it on the strength of
+the _old_ host's answer.
 
 Deploys are serialised (`concurrency: cd-production`) and never cancelled
 mid-flight, because interrupting `docker compose up` is how a half-migrated
@@ -130,14 +148,14 @@ No long-lived registry credential exists anywhere.
 
 **Repository variables**
 
-| Name                    | Value                                                    |
-| ----------------------- | -------------------------------------------------------- |
-| `DEPLOY_HOST`           | `62.84.187.212`                                          |
-| `DEPLOY_USER`           | `deploy`                                                 |
-| `PUBLIC_ORIGIN`         | unset — the public host is committed in `cd.yml`         |
-| `VITE_APP_NAME`         | `Blinto HRMS`                                            |
-| `VITE_API_URL`          | unset — empty means "same origin", which is correct here |
-| `VITE_GOOGLE_CLIENT_ID` | unset — blank hides the Google button                    |
+| Name                    | Value                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEPLOY_HOST`           | `209.126.83.109`                                                                                                                      |
+| `DEPLOY_USER`           | `deploy`                                                                                                                              |
+| `PUBLIC_ORIGIN`         | unset — the public host is committed in `cd.yml`                                                                                      |
+| `VITE_APP_NAME`         | `Blinto HRMS`                                                                                                                         |
+| `VITE_API_URL`          | unset — empty means "same origin", which is correct here                                                                              |
+| `VITE_GOOGLE_CLIENT_ID` | `133864967467-…apps.googleusercontent.com` — must equal the API's `DEFAULT_GOOGLE_CLIENT_ID`; `cd.yml` fails the build if it does not |
 
 `VITE_*` values are inlined by Vite at build time, so they belong to the image,
 not to the server. Changing one requires a new image.
@@ -146,21 +164,21 @@ not to the server. Changing one requires a new image.
 
 ```bash
 # What is deployed right now
-ssh deploy@62.84.187.212 status
+ssh deploy@209.126.83.109 status
 
 # Roll back to the previous digests
-ssh deploy@62.84.187.212 rollback
+ssh deploy@209.126.83.109 rollback
 
 # Deploy history
-ssh root@62.84.187.212 'tail -50 /var/log/blinto-hrms-deploy.log'
+ssh root@209.126.83.109 'tail -50 /var/log/blinto-hrms-deploy.log'
 
 # Logs
-ssh root@62.84.187.212 'cd /opt/blinto-hrms && \
+ssh root@209.126.83.109 'cd /opt/blinto-hrms && \
   docker compose --env-file .env --env-file state/images.env \
   -f docker-compose.prod.yml logs --tail 100 api'
 
 # psql (the database publishes no port)
-ssh root@62.84.187.212 'cd /opt/blinto-hrms && \
+ssh root@209.126.83.109 'cd /opt/blinto-hrms && \
   docker compose --env-file .env --env-file state/images.env \
   -f docker-compose.prod.yml exec db psql -U hrms -d blinto_hrms'
 ```
@@ -173,7 +191,7 @@ workflow via `workflow_dispatch`.
 Secrets are not in GitHub, so rotation is a server-side edit:
 
 ```bash
-ssh root@62.84.187.212
+ssh root@209.126.83.109
 vi /opt/blinto-hrms/.env          # stays root:deploy 0640
 cd /opt/blinto-hrms && docker compose --env-file .env --env-file state/images.env \
   -f docker-compose.prod.yml up -d
@@ -182,23 +200,25 @@ cd /opt/blinto-hrms && docker compose --env-file .env --env-file state/images.en
 Rotating `JWT_ACCESS_SECRET` invalidates every issued access token, so all
 users are signed out — expected, and the refresh cookie path will re-issue.
 
-## The superseded stack
+## The previous host
 
-`/opt/hrms` held a different HRMS codebase (`ghcr.io/devblinto/hrms/*`) with an
-incompatible schema — 24 tables including `employees`, `punches`, `geofences`
-and `company_networks`, against this application's `users`,
-`attendance_sessions`, `leave_requests` and so on. Its data was therefore **not
-migrated**; this stack was given a fresh database.
+This deployment was moved here from `62.84.187.212` as a **fresh** install: no
+database, volume or `.env` was carried across. Every secret on this host —
+`POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`, `SEED_ADMIN_PASSWORD` — was generated
+during provisioning and has never existed on the old machine, and the CI SSH key
+is a new keypair that the old host does not trust. So the two deployments share
+no credential: neither can be used to reach the other.
 
-That stack is stopped, not deleted. Its directory and its `hrms_postgres_data`
-volume are intact, so the old application and its data can be brought back:
+Read `SEED_ADMIN_PASSWORD` out of `/opt/blinto-hrms/.env` once to sign in, then
+treat it as rotated. The seeded account is created with must-change-password set,
+so the first sign-in has to replace it anyway.
 
-```bash
-ssh root@62.84.187.212 'cd /opt/hrms && docker compose up -d'
-```
-
-Once you are satisfied the new deployment is correct, that is the thing to
-clean up — the volume is the only copy of the old application's data.
+`62.84.187.212` was left running rather than torn down, so it remains a working
+rollback target for as long as it is wanted: repointing the Cloudflare A record
+back to it restores the old deployment with its data. That also means it is a
+live copy of production, holding real data and answering on :443 to anyone who
+knows its address — so it should be shut down once this host has proved itself,
+rather than left indefinitely. Nothing in the pipeline references it any more.
 
 ## Known issue: formatting debt
 
