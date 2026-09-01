@@ -131,26 +131,43 @@ export class LeaveAccrualService implements OnApplicationBootstrap {
   }
 
   /**
-   * The daily pass, for a server that stays up.
+   * Every hour, on the hour.
    *
-   * 01:00 UTC is chosen so "yesterday" in the organisation's timezone is a day that has
-   * definitely finished: it is already mid-morning in Dhaka by then, so there is no chance of
-   * counting a day still in progress. The exact hour matters little in any case -- the job is
-   * idempotent and self-healing, and {@link onApplicationBootstrap} covers the restarts.
+   * Once a day would be enough to credit the days themselves -- the window ends yesterday, so
+   * a second run in the same day finds nothing new to count. The frequency is not about the
+   * counting. It is about how long the application can be wrong after somebody changes
+   * something that feeds it.
+   *
+   * A corrected joining date, a leave type switched to earned, a change of rate, a new
+   * employee onboarded backdated: each of those changes what people have earned, and each was
+   * invisible until the next run. At one run a day that meant up to twenty-four hours of
+   * visibly wrong balances, and the only way to shorten the wait was for somebody to press a
+   * button -- which is a person doing a machine's job.
+   *
+   * The hour also stops the schedule depending on a single moment. A daily 01:00 job only ever
+   * fires on a server that happens to be alive at 01:00; a development machine is not, and a
+   * server that restarts across that minute misses the day entirely. Hourly, any hour the
+   * process is up brings everything current.
+   *
+   * Affordable because the run is bounded and mostly a no-op: once a day is counted, each
+   * employee costs a progress lookup that finds nothing to do. It is idempotent, so the extra
+   * runs credit nothing extra.
    */
-  @Cron(CronExpression.EVERY_DAY_AT_1AM)
+  @Cron(CronExpression.EVERY_HOUR)
   async runScheduled(): Promise<void> {
     const summary = await this.run();
 
+    // Quiet when there was nothing to do, which at hourly is most of the time: a line an
+    // hour saying "credited 0" would bury the ones that matter.
     if (summary.advanced > 0 || summary.credited > 0) {
       this.logger.log(
         `Accrual advanced ${String(summary.advanced)} employee-year(s) and credited ${String(summary.credited)} day(s)`,
       );
     }
 
-    if (summary.missingJoinedOn > 0) {
-      // A warning rather than silence: these people are earning nothing at all, and the only
-      // fix is for HR to set a joining date.
+    if (summary.credited > 0 && summary.missingJoinedOn > 0) {
+      // Tied to a run that actually did something, for the same reason: this is a standing
+      // condition, and repeating it hourly forever would train everybody to ignore it.
       this.logger.warn(
         `${String(summary.missingJoinedOn)} employee(s) have no joining date and are accruing nothing`,
       );
