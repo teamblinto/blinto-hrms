@@ -175,7 +175,10 @@ export interface LateArrival {
   employee: PersonSummary;
   /** When they clocked in today. */
   clockInAt: string;
-  /** Minutes past the moment their own shift stopped counting as on time. */
+  /**
+   * Minutes past the moment lateness begins -- the policy's "Late after", not its
+   * "Last arrival". The grace period between the two is not counted against them.
+   */
   minutesLate: number | null;
   /** Days late so far this calendar month, today included. */
   lateDaysThisMonth: number;

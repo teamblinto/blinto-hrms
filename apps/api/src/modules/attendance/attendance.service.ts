@@ -438,7 +438,18 @@ export class AttendanceService {
   }
 
   /**
-   * How many minutes past their own on-time threshold somebody clocked in.
+   * How many minutes late somebody was, measured from the moment lateness begins.
+   *
+   * That moment is `bufferUntil` -- the policy's "Late after" -- and not `onTimeUntil`, its
+   * "Last arrival". The two are different times and the gap between them is the grace period
+   * the organisation deliberately grants: arriving inside it is classified BUFFER, which this
+   * card does not even list.
+   *
+   * Measuring from "Last arrival" charged that grace as lateness. With a shift starting 08:30,
+   * last arrival 08:45 and late after 09:00, somebody clocking in at 09:10 was reported as
+   * twenty-five minutes late when they were ten -- the fifteen minutes the policy had just
+   * given them were counted against them, and the figure contradicted the rule that produced
+   * the LATE classification in the first place.
    *
    * Measured against the policy version frozen on the record rather than today's policy, so
    * a day judged under last quarter's shift times keeps reading the way it did then. Null
@@ -460,7 +471,7 @@ export class AttendanceService {
     const timezone = await this.settings.timezone();
     const seconds = compareClockTime(
       businessTime(timezone, record.firstClockInAt),
-      version.onTimeUntil,
+      version.bufferUntil,
     );
 
     return seconds > 0 ? Math.round(seconds / 60) : null;
@@ -524,9 +535,11 @@ export class AttendanceService {
       const version = record.policyVersionId ? versionById.get(record.policyVersionId) : undefined;
 
       if (version && record.firstClockInAt) {
+        // From "Late after", not "Last arrival" -- the same correction as the daily card, and
+        // it has to match, or a month's total would disagree with the days that make it up.
         const seconds = compareClockTime(
           businessTime(timezone, record.firstClockInAt),
-          version.onTimeUntil,
+          version.bufferUntil,
         );
         row.totalMinutesLate += seconds > 0 ? Math.round(seconds / 60) : 0;
       }
