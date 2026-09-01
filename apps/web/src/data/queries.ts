@@ -161,6 +161,20 @@ export function useEmployeeAttendance(userId: string, from: string, to: string, 
   });
 }
 
+/**
+ * The leave types the signed-in employee may apply for.
+ *
+ * Distinct from {@link useLeaveTypes}, which is the configuration list Settings edits. This
+ * one is narrowed by the employee's own employment type, so the request form never offers a
+ * choice the server would refuse.
+ */
+export function useAvailableLeaveTypes() {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'types', 'available'],
+    queryFn: () => leaveApi.availableTypes(),
+  });
+}
+
 export function useLeaveTypes(includeInactive = false) {
   return useQuery({
     queryKey: [...queryKeys.configuration, 'leave-types', includeInactive],

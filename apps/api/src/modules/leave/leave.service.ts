@@ -9,6 +9,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import type {
   LeaveBalance,
+  LeaveType,
   LeaveEntitlementBreakdown,
   LeaveRequest as LeaveRequestResponse,
 } from '@repo/types';
@@ -28,6 +29,7 @@ import {
   leaveYearOf,
 } from '../../common/time/business-date';
 import {
+  EmployeeTypeEntity,
   HolidayEntity,
   LeaveBalanceEntity,
   LeaveBalanceTransactionEntity,
@@ -45,6 +47,7 @@ import {
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { NotificationEvent } from '../notifications/notification-events';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
+import { toLeaveType } from '../configuration/configuration.service';
 import { toPersonSummary } from '../users/user.mapper';
 import { leaveYearStart } from './working-calendar';
 import { UsersService } from '../users/users.service';
@@ -108,6 +111,8 @@ export class LeaveService {
     private readonly leaveTypes: Repository<LeaveTypeEntity>,
     @InjectRepository(HolidayEntity)
     private readonly holidays: Repository<HolidayEntity>,
+    @InjectRepository(EmployeeTypeEntity)
+    private readonly employeeTypes: Repository<EmployeeTypeEntity>,
     @InjectRepository(LeaveEntitlementEntity)
     private readonly entitlements: Repository<LeaveEntitlementEntity>,
     private readonly users: UsersService,
@@ -125,10 +130,18 @@ export class LeaveService {
    */
   async balancesFor(userId: string, leaveYear?: number): Promise<LeaveBalance[]> {
     const year = leaveYear ?? (await this.currentLeaveYear());
-    const types = await this.leaveTypes.find({
+    const allowed = await this.allowedLeaveTypeIds(userId);
+    const allTypes = await this.leaveTypes.find({
       where: { isActive: true },
       order: { displayOrder: 'ASC' },
     });
+    /*
+     * A balance is only shown for leave the employee could actually take.
+     *
+     * A probationer seeing an Annual Leave card reading zero would be told, wrongly, that
+     * they have run out -- when the truth is that the type is not open to them at all.
+     */
+    const types = allTypes.filter((type) => !allowed || allowed.has(type.id));
     const stored = await this.balances.find({ where: { userId, leaveYear: year } });
 
     // Days consumed and days held are read from the requests themselves rather than by
@@ -199,6 +212,54 @@ export class LeaveService {
           : null,
       };
     });
+  }
+
+  /**
+   * The leave types this employee may apply for, or null when they may apply for any.
+   *
+   * Null rather than "every id" on purpose: the unrestricted case is the common one, and a
+   * set built from the whole table would have to be rebuilt every time a leave type was
+   * added. Null says "do not filter", which is both cheaper and what the empty join table
+   * actually means.
+   *
+   * The restriction lives on the employee *type*, so a probationer is limited because their
+   * employment says so, not because anything here knows what probation is. Widening it to
+   * include unpaid leave is a row, not a release.
+   */
+  private async allowedLeaveTypeIds(userId: string): Promise<ReadonlySet<string> | null> {
+    const user = await this.users.getById(userId);
+
+    if (!user.employeeTypeId) {
+      return null;
+    }
+
+    const employeeType = await this.employeeTypes.findOne({
+      where: { id: user.employeeTypeId },
+      relations: { allowedLeaveTypes: true },
+    });
+
+    if (!employeeType || employeeType.allowedLeaveTypes.length === 0) {
+      return null;
+    }
+
+    return new Set(employeeType.allowedLeaveTypes.map((type) => type.id));
+  }
+
+  /**
+   * The leave types this employee may actually apply for.
+   *
+   * The request form asks this rather than the configuration list, which is every type the
+   * organisation has. Offering a probationer a choice the server will refuse is worse than
+   * not offering it: they fill the form in before finding out.
+   */
+  async availableLeaveTypes(userId: string): Promise<LeaveType[]> {
+    const allowed = await this.allowedLeaveTypeIds(userId);
+    const types = await this.leaveTypes.find({
+      where: { isActive: true },
+      order: { displayOrder: 'ASC', name: 'ASC' },
+    });
+
+    return types.filter((type) => !allowed || allowed.has(type.id)).map(toLeaveType);
   }
 
   async findOne(id: string): Promise<LeaveRequestResponse> {
@@ -317,6 +378,8 @@ export class LeaveService {
     if (!leaveType) {
       throw new NotFoundException('Leave type not found or no longer available.');
     }
+
+    await this.assertLeaveTypeAllowed(input.userId, leaveType);
 
     await this.assertNoOverlap(input.userId, input.startDate, input.endDate);
 
@@ -946,6 +1009,26 @@ export class LeaveService {
         }.`,
       });
     }
+  }
+
+  /**
+   * Refuses a leave type this employee's employment does not open to them.
+   *
+   * Checked on the server as well as hidden in the form, because a form is a suggestion: the
+   * request could be replayed, and the type could be narrowed between somebody opening the
+   * page and submitting it.
+   */
+  private async assertLeaveTypeAllowed(userId: string, leaveType: LeaveTypeEntity): Promise<void> {
+    const allowed = await this.allowedLeaveTypeIds(userId);
+
+    if (!allowed || allowed.has(leaveType.id)) {
+      return;
+    }
+
+    throw new ForbiddenException({
+      code: 'LEAVE_TYPE_NOT_AVAILABLE',
+      message: `${leaveType.name} is not available on your employment type.`,
+    });
   }
 
   private assertNotSelfReview(request: LeaveRequestEntity, actorUserId: string): void {

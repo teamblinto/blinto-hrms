@@ -117,6 +117,14 @@ export interface UpdateLeaveRequestBody {
 export const leaveApi = {
   myBalances: (): Promise<ApiLeaveBalance[]> => apiRequest('/leave/balances/me'),
 
+  /**
+   * The leave types the signed-in employee may apply for.
+   *
+   * Narrower than the configuration list, which is everything the organisation has: an
+   * employment type can restrict what it opens, and a probationer is given sick leave alone.
+   */
+  availableTypes: (): Promise<LeaveType[]> => apiRequest('/leave/types/available'),
+
   balancesFor: (userId: string): Promise<ApiLeaveBalance[]> =>
     apiRequest(`/leave/balances/${userId}`),
 

@@ -20,7 +20,7 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
-import type { LeaveBalance, LeaveRequest, PaginatedResponse } from '@repo/types';
+import type { LeaveBalance, LeaveRequest, LeaveType, PaginatedResponse } from '@repo/types';
 import type { Response } from 'express';
 
 import { csvFilename, EXPORT_ROW_LIMIT, setCsvHeaders, toCsv, todayIso } from '../../common/csv';
@@ -75,6 +75,17 @@ export class LeaveController {
     this.assertMayRead(actor, userId);
 
     return this.leave.balancesFor(userId, query.leaveYear);
+  }
+
+  @Get('types/available')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiOperation({
+    summary: 'The leave types you may apply for',
+    description:
+      'Narrower than the configuration list, which is every type the organisation has. An employment type can restrict what it opens -- a probationer or an intern is given sick leave alone -- and offering a choice the server would refuse is worse than not offering it.',
+  })
+  availableTypes(@CurrentUser('id') userId: string): Promise<LeaveType[]> {
+    return this.leave.availableLeaveTypes(userId);
   }
 
   @Get('requests')

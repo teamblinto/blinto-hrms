@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   AttendancePolicyEntity,
   AttendancePolicyVersionEntity,
+  EmployeeTypeEntity,
   HolidayEntity,
   LeaveBalanceEntity,
   LeaveBalanceTransactionEntity,
@@ -29,6 +30,8 @@ import { LeaveService } from './leave.service';
       // list, and the attendance policy that decides which weekdays the office is open.
       LeaveEntitlementEntity,
       UserEntity,
+      // Which leave an employee may apply for is a property of their employment.
+      EmployeeTypeEntity,
       AttendancePolicyEntity,
       AttendancePolicyVersionEntity,
     ]),

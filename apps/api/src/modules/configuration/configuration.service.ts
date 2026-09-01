@@ -468,7 +468,8 @@ function toEmployeeType(row: EmployeeTypeEntity): EmployeeType {
   };
 }
 
-function toLeaveType(row: LeaveTypeEntity): LeaveType {
+/** Exported so the leave module can present the same shape without a second mapper. */
+export function toLeaveType(row: LeaveTypeEntity): LeaveType {
   return {
     id: row.id,
     code: row.code,
