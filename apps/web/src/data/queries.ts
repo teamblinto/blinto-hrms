@@ -671,16 +671,16 @@ function useConfigurationInvalidation(...extra: readonly (readonly string[])[]) 
 }
 
 /**
- * Applies earned leave immediately.
+ * Recalculates annual leave entitlements immediately.
  *
- * Invalidates leave and both dashboards, because a credit changes a balance, the employee's
- * own card, and the HR panel's progress line all at once.
+ * Invalidates leave and both dashboards, because an entitlement change moves a balance, the
+ * employee's own card, and the HR panel all at once.
  */
-export function useRunAccrual() {
+export function useRecalculateEntitlements() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () => leaveApi.runAccrual(),
+    mutationFn: () => leaveApi.recalculateEntitlements(),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.leave }),

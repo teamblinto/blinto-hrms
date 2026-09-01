@@ -7,7 +7,11 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { LeaveAccrual, LeaveBalance, LeaveRequest as LeaveRequestResponse } from '@repo/types';
+import type {
+  LeaveBalance,
+  LeaveEntitlementBreakdown,
+  LeaveRequest as LeaveRequestResponse,
+} from '@repo/types';
 import {
   DataSource,
   In,
@@ -25,10 +29,10 @@ import {
 } from '../../common/time/business-date';
 import {
   HolidayEntity,
-  LeaveAccrualProgressEntity,
   LeaveBalanceEntity,
   LeaveBalanceTransactionEntity,
   LeaveRequestDayEntity,
+  LeaveEntitlementEntity,
   LeaveRequestEntity,
   LeaveTypeEntity,
 } from '../../database/entities';
@@ -42,6 +46,7 @@ import { AuditAction, AuditService } from '../audit/audit.service';
 import { NotificationEvent } from '../notifications/notification-events';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { toPersonSummary } from '../users/user.mapper';
+import { leaveYearStart } from './working-calendar';
 import { UsersService } from '../users/users.service';
 
 /** Statuses that hold or consume balance, and so block an overlapping request. */
@@ -103,8 +108,8 @@ export class LeaveService {
     private readonly leaveTypes: Repository<LeaveTypeEntity>,
     @InjectRepository(HolidayEntity)
     private readonly holidays: Repository<HolidayEntity>,
-    @InjectRepository(LeaveAccrualProgressEntity)
-    private readonly accrualProgress: Repository<LeaveAccrualProgressEntity>,
+    @InjectRepository(LeaveEntitlementEntity)
+    private readonly entitlements: Repository<LeaveEntitlementEntity>,
     private readonly users: UsersService,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
@@ -141,10 +146,10 @@ export class LeaveService {
     // How far the accrual job has counted, for the types that earn rather than being granted.
     // Read here so one balance request answers both "how many days" and "how close to the
     // next one", which is what stops a number that grows on its own looking arbitrary.
-    const accrualRows = await this.accrualProgress.find({ where: { userId, leaveYear: year } });
+    const entitlementRows = await this.entitlements.find({ where: { userId, leaveYear: year } });
 
     const storedByType = new Map(stored.map((balance) => [balance.leaveTypeId, balance]));
-    const accrualByType = new Map(accrualRows.map((row) => [row.leaveTypeId, row]));
+    const entitlementByType = new Map(entitlementRows.map((row) => [row.leaveTypeId, row]));
 
     return types.map((type) => {
       const balance = storedByType.get(type.id);
@@ -189,7 +194,9 @@ export class LeaveService {
         // separately in `reserved` so a screen can show them, but a request that may yet
         // be refused must not read as though it had already been taken.
         remaining: allocated + carriedForward + adjustment - used,
-        accrual: accrues ? toAccrual(accrualRate, accrualByType.get(type.id) ?? null) : null,
+        entitlement: accrues
+          ? toEntitlementBreakdown(accrualRate, entitlementByType.get(type.id) ?? null)
+          : null,
       };
     });
   }
@@ -1037,25 +1044,32 @@ export class LeaveService {
 }
 
 /**
- * Progress toward the next earned day.
+ * How a year's entitlement was reached.
  *
- * An absent progress row is not an error: it simply means the accrual job has not looked at
- * this employee yet, so nothing has been counted and nothing earned.
+ * An absent row is not an error: it means the entitlement pass has not looked at this
+ * employee yet, which is the honest reading of "nothing computed yet".
  */
-function toAccrual(rate: number, progress: LeaveAccrualProgressEntity | null): LeaveAccrual {
-  const countedWorkingDays = progress?.countedWorkingDays ?? 0;
-  // Where in the current cycle they are. The remainder, not the total, is what a progress
-  // indicator has to show once more than one day has been earned.
-  const progressWorkingDays = countedWorkingDays % rate;
-
+function toEntitlementBreakdown(
+  cycleWorkingDays: number,
+  row: LeaveEntitlementEntity | null,
+): LeaveEntitlementBreakdown {
   return {
-    workingDaysPerDay: rate,
-    countedWorkingDays,
-    progressWorkingDays,
-    workingDaysUntilNext: rate - progressWorkingDays,
-    earnedDays: progress?.creditedDays ?? 0,
-    countingFrom: progress?.countingFrom ?? null,
-    countedThrough: progress?.lastCountedDate ?? null,
+    eligibilityStartDate: row?.eligibilityStartDate ?? null,
+    eligibleWorkingDays: row?.eligibleWorkingDays ?? 0,
+    // Falls back to the leave type's own cycle, so a screen can state the rule even before
+    // the first pass has computed anything for this employee.
+    cycleWorkingDays: row?.cycleWorkingDays ?? cycleWorkingDays,
+    roundingPolicy: row?.roundingPolicy ?? 'FLOOR',
+    /*
+     * A part year, judged by whether eligibility began after the leave year did.
+     *
+     * Decided here rather than left to the client, because the client would need the
+     * organisation's leave-year start month to work it out -- and a screen assuming January
+     * would quietly mislabel every entitlement under a fiscal year.
+     */
+    prorated: row?.eligibilityStartDate
+      ? row.eligibilityStartDate > leaveYearStart(row.leaveYear, 1)
+      : false,
   };
 }
 

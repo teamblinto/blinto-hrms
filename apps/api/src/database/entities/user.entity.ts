@@ -14,6 +14,7 @@ import {
 import { Role, ROLE_VALUES, UserStatus, USER_STATUS_VALUES } from '../enums';
 import { AttendancePolicyEntity } from './attendance-policy.entity';
 import { DepartmentEntity } from './department.entity';
+import { EmployeeTypeEntity } from './employee-type.entity';
 import { DesignationEntity } from './designation.entity';
 import { SessionEntity } from './session.entity';
 
@@ -119,6 +120,40 @@ export class UserEntity {
   @Column({ type: 'date', nullable: true })
   joinedOn!: string | null;
 
+  /**
+   * What kind of employment this is: full-time, probation, intern, and whatever else the
+   * organisation has defined.
+   *
+   * Decides annual leave entitlement, and which leave types can be applied for at all.
+   * Nullable because every account predating the field has one, and because a type can be
+   * retired without stranding the people who were on it.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  employeeTypeId!: string | null;
+
+  /**
+   * How long the probation, internship, or contract runs, in whole months.
+   *
+   * Required by types that say so, and the reason it is months rather than an end date is
+   * that a duration and an end date entered separately can disagree. Only one of them is
+   * typed; {@link employmentPeriodEndDate} is worked out from it.
+   */
+  @Column({ type: 'int', nullable: true })
+  employmentDurationMonths!: number | null;
+
+  /** Normally the joining date. Kept separately so a period can start later than the job. */
+  @Column({ type: 'date', nullable: true })
+  employmentPeriodStartDate!: string | null;
+
+  /**
+   * The last day of the probation, internship, or contract. Computed, never typed.
+   *
+   * Three months from 1 April is 30 June, not 1 July -- the period ends the day before the
+   * same date recurs. Annual leave eligibility then begins the day after this one.
+   */
+  @Column({ type: 'date', nullable: true })
+  employmentPeriodEndDate!: string | null;
+
   /** Access level. Distinct from {@link designation}, which is the job title. */
   @Column({ type: 'enum', enum: ROLE_VALUES, enumName: 'users_role_enum', default: Role.EMPLOYEE })
   role!: Role;
@@ -191,6 +226,10 @@ export class UserEntity {
   @ManyToOne(() => AttendancePolicyEntity, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'attendance_policy_id' })
   attendancePolicy!: AttendancePolicyEntity | null;
+
+  @ManyToOne(() => EmployeeTypeEntity, (type) => type.users, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'employee_type_id' })
+  employeeType!: EmployeeTypeEntity | null;
 
   @ManyToOne(() => UserEntity, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'approved_by_id' })

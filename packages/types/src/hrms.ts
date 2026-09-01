@@ -212,41 +212,6 @@ export type LeaveUrgency = 'REGULAR' | 'EMERGENCY';
  * been taken. Submitting is nevertheless refused when it would exceed
  * `remaining - reserved`, so the two cannot drift apart in practice.
  */
-/**
- * Progress toward the next earned day, for a leave type that accrues.
- *
- * Present so the HR panel can say "12 / 18 working days" rather than leaving a balance that
- * grows on its own looking arbitrary. Every figure is counted from office working days --
- * the days the office was open -- and is nobody's to set by hand.
- */
-export interface LeaveAccrual {
-  /** Office working days that earn one day. The value HR set on the leave type. */
-  workingDaysPerDay: number;
-  /** Office working days counted so far this leave year. */
-  countedWorkingDays: number;
-  /** Where in the current cycle the employee is: 0 up to `workingDaysPerDay - 1`. */
-  progressWorkingDays: number;
-  /** Office working days still to elapse before the next day is credited. */
-  workingDaysUntilNext: number;
-  /**
-   * Days credited by the accrual job so far this leave year.
-   *
-   * Distinct from `allocated` on the balance, which also carries any manual adjustment HR
-   * posted. This is the earned part alone.
-   */
-  earnedDays: number;
-  /**
-   * Date counting began: the joining date in the year somebody joined, the leave-year
-   * start in every year after that.
-   *
-   * Null before the accrual job has looked at this employee for the first time, which is
-   * the honest reading of "nothing has been counted yet".
-   */
-  countingFrom: string | null;
-  /** Last date the accrual job has counted through. Null before its first run. */
-  countedThrough: string | null;
-}
-
 export interface LeaveBalance {
   leaveTypeId: string;
   leaveTypeName: string;
@@ -262,29 +227,48 @@ export interface LeaveBalance {
   adjustments: number;
   remaining: number;
   /**
-   * Accrual progress, or `null` for a leave type granted flat.
+   * How this year's entitlement was arrived at, or `null` for a leave type granted flat.
    *
-   * Non-null is what tells a screen that `allocated` grew by itself and will keep growing,
-   * so it can show the progress rather than presenting the number as a fixed entitlement.
+   * Non-null tells a screen that `allocated` was computed from the employee's eligible
+   * working days rather than handed out, which is what lets it explain a prorated figure
+   * instead of presenting it as an arbitrary one.
    */
-  accrual: LeaveAccrual | null;
+  entitlement: LeaveEntitlementBreakdown | null;
 }
 
 /**
- * What an accrual run counted and credited.
+ * What a recalculation pass changed.
  *
- * Returned by the "apply now" endpoint so the caller can say what happened rather than
+ * Returned by the recalculate endpoint so the caller can say what happened rather than
  * claiming success and leaving the reader to go and look.
  */
-export interface AccrualRunSummary {
-  /** Employee leave-years whose count moved forward. */
-  advanced: number;
-  /** Whole days credited across everybody. */
-  credited: number;
-  /** Employees earning nothing because they have no joining date to count from. */
-  missingJoinedOn: number;
-  /** Employees whose count could not be advanced; the next run retries them. */
+export interface EntitlementRunSummary {
+  /** Employee leave-years whose entitlement moved. */
+  changed: number;
+  /** Employees entitled to nothing: no joining date, or a period that has not finished. */
+  unresolved: number;
+  /** Employees whose entitlement could not be computed; the next run retries them. */
   failed: number;
+}
+
+/**
+ * How a year's entitlement was arrived at, for a leave type that is earned.
+ *
+ * Present so a prorated figure can be explained to the person holding it. "9 days" invites
+ * the question of why it is not the full year, and the eligible range and the cycle are the
+ * answer.
+ */
+export interface LeaveEntitlementBreakdown {
+  /** The first day the employee could earn against, or null if they were never eligible. */
+  eligibilityStartDate: string | null;
+  /** Office working days between that date and the end of the leave year. */
+  eligibleWorkingDays: number;
+  /** Working days that earn one day of leave. */
+  cycleWorkingDays: number;
+  /** The rounding applied to the division. */
+  roundingPolicy: 'FLOOR' | 'CEIL' | 'NEAREST' | 'HALF_DAY';
+  /** Whether this is a part year: eligibility began after the leave year did. */
+  prorated: boolean;
 }
 
 export interface LeaveRequestDay {

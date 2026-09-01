@@ -75,23 +75,23 @@ export interface CurrentUser extends Person {
 }
 
 /**
- * Progress toward the next earned day, for a leave type that accrues rather than being
+ * How a year's entitlement was worked out, for a leave type that is earned rather than
  * granted outright.
  *
  * The figures come from the server and are nobody's to set: HR chooses how many office
- * working days earn a day, and the count is what has actually elapsed since the employee
- * joined. Present so a total that grows on its own can be shown as "12 / 18 working days"
- * instead of appearing to change for no reason.
+ * working days earn a day, and the rest follows from the employee's eligible period.
+ * Present so a prorated figure can be explained -- "9 days" always invites the question of
+ * why it is not the full year.
  */
-export interface LeaveAccrualProgress {
-  /** Office working days that earn one day. */
+export interface LeaveEntitlementBreakdown {
+  /** The first day this employee could earn against, or null if they never could. */
+  eligibleFrom: string | null;
+  /** Office working days between that date and the end of the leave year. */
+  eligibleWorkingDays: number;
+  /** Office working days that earn one day of leave. */
   perDays: number;
-  /** Working days into the current cycle: 0 up to `perDays - 1`. */
-  progress: number;
-  /** Working days still to elapse before the next day is credited. */
-  untilNext: number;
-  /** Days earned so far this leave year. */
-  earned: number;
+  /** Whether this is a part year, because eligibility began after the year did. */
+  prorated: boolean;
 }
 
 export interface LeaveBalance {
@@ -111,7 +111,7 @@ export interface LeaveBalance {
   /** Colour for the progress bar fill, supplied by the leave type. */
   accent: string;
   /** Set only when the type is earned rather than granted. */
-  accrual?: LeaveAccrualProgress | null;
+  entitlement?: LeaveEntitlementBreakdown | null;
 }
 
 export interface WorkforceMember extends Person {

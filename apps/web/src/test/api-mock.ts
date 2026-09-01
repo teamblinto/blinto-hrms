@@ -90,8 +90,8 @@ export function buildDashboard(): EmployeeDashboard {
         adjustments: 0,
         remaining: 13,
         // A granted type, matching the leave type above. The earned variant is exercised by
-        // the accrual service's own tests.
-        accrual: null,
+        // the entitlement service's own tests.
+        entitlement: null,
       },
     ],
     lastWorkingDays: [

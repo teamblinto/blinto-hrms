@@ -8,8 +8,10 @@ import { AuditLogEntity } from './audit-log.entity';
 import { CompanyEventEntity } from './company-event.entity';
 import { DepartmentEntity } from './department.entity';
 import { DesignationEntity } from './designation.entity';
+import { EmployeeTypeEntity } from './employee-type.entity';
 import { HolidayEntity } from './holiday.entity';
 import { LeaveAccrualProgressEntity } from './leave-accrual-progress.entity';
+import { LeaveEntitlementEntity } from './leave-entitlement.entity';
 import { LeaveBalanceTransactionEntity } from './leave-balance-transaction.entity';
 import { LeaveBalanceEntity } from './leave-balance.entity';
 import { LeaveRequestDayEntity } from './leave-request-day.entity';
@@ -31,8 +33,10 @@ export { AuditLogEntity } from './audit-log.entity';
 export { CompanyEventEntity } from './company-event.entity';
 export { DepartmentEntity } from './department.entity';
 export { DesignationEntity } from './designation.entity';
+export { EmployeeTypeEntity } from './employee-type.entity';
 export { HolidayEntity } from './holiday.entity';
 export { LeaveAccrualProgressEntity } from './leave-accrual-progress.entity';
+export { LeaveEntitlementEntity } from './leave-entitlement.entity';
 export { LeaveBalanceTransactionEntity } from './leave-balance-transaction.entity';
 export { LeaveBalanceEntity } from './leave-balance.entity';
 export { LeaveRequestDayEntity } from './leave-request-day.entity';
@@ -78,9 +82,11 @@ export const ENTITIES = [
   CompanyEventEntity,
   DepartmentEntity,
   DesignationEntity,
+  EmployeeTypeEntity,
   HolidayEntity,
   LeaveAccrualProgressEntity,
   LeaveBalanceEntity,
+  LeaveEntitlementEntity,
   LeaveBalanceTransactionEntity,
   LeaveRequestEntity,
   LeaveRequestDayEntity,

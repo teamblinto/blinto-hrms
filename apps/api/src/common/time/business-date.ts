@@ -79,6 +79,35 @@ export function addDays(date: string, days: number): string {
     .slice(0, 10);
 }
 
+/**
+ * Shifts a business date by whole months, clamping to the end of the target month.
+ *
+ * 31 January plus one month is 28 February, not 3 March. The naive form -- setting the month
+ * and letting the runtime roll the overflow forward -- is what produces the 3rd, and it turns
+ * a probation that should end at the end of a month into one that ends a few days into the
+ * next.
+ *
+ * Used to derive the end of a probation, internship, or contract from the duration HR typed,
+ * so the end date and the duration can never disagree.
+ */
+export function addMonths(date: string, months: number): string {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  const day = Number(date.slice(8, 10));
+
+  const target = new Date(Date.UTC(year, month - 1 + months, 1, 12));
+  // Day 0 of the following month is the last day of the target month.
+  const lastDayOfTarget = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0, 12),
+  ).getUTCDate();
+
+  return new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(day, lastDayOfTarget), 12),
+  )
+    .toISOString()
+    .slice(0, 10);
+}
+
 /** Calendar year of a business date. */
 export function yearOf(date: string): number {
   return Number(date.slice(0, 4));

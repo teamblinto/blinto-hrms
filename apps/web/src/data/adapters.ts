@@ -134,12 +134,12 @@ export function toLeaveBalance(balance: ApiLeaveBalance): LeaveBalance {
     pending: balance.reserved,
     total: balance.allocated + balance.carriedForward + balance.adjustments,
     accent: balance.color,
-    accrual: balance.accrual
+    entitlement: balance.entitlement
       ? {
-          perDays: balance.accrual.workingDaysPerDay,
-          progress: balance.accrual.progressWorkingDays,
-          untilNext: balance.accrual.workingDaysUntilNext,
-          earned: balance.accrual.earnedDays,
+          eligibleFrom: balance.entitlement.eligibilityStartDate,
+          eligibleWorkingDays: balance.entitlement.eligibleWorkingDays,
+          perDays: balance.entitlement.cycleWorkingDays,
+          prorated: balance.entitlement.prorated,
         }
       : null,
   };

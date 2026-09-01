@@ -241,14 +241,28 @@ export function EmployeeDetailsPage(): React.JSX.Element {
                       </span>
                     ) : null}
                     {/*
-                      Shown for an earned type only, and it is the answer to the question this
-                      panel otherwise invites: why is the total what it is, and when does it
-                      change? Nobody sets these numbers -- they are counted from the office's
-                      working days since this person joined.
+                      The three numbers spelled out, because the bar above shows two of them
+                      as a ratio and a ratio is not what somebody asking "how much leave have
+                      I taken" wants to read.
                     */}
-                    {balance.accrual ? (
-                      <span className="text-xs text-ink-400 tabular-nums">
-                        {`Earned ${String(balance.accrual.earned)} day(s) so far · ${String(balance.accrual.progress)} / ${String(balance.accrual.perDays)} working days toward the next`}
+                    <span className="text-xs text-ink-400 tabular-nums">
+                      {`Entitled ${String(balance.total)} · taken ${String(balance.used)} · left ${String(balance.remaining)}`}
+                    </span>
+
+                    {/*
+                      And, for an earned type, where the entitlement came from. This is the
+                      question a prorated figure always prompts: not "how many" but "why not
+                      the full year", and the eligible range answers it.
+                    */}
+                    {balance.entitlement ? (
+                      <span className="text-xs text-ink-300">
+                        {balance.entitlement.eligibleFrom === null
+                          ? 'Not eligible for this leave type'
+                          : `${String(balance.entitlement.eligibleWorkingDays)} eligible working days ÷ ${String(balance.entitlement.perDays)}${
+                              balance.entitlement.prorated
+                                ? ` · prorated from ${formatMediumDate(balance.entitlement.eligibleFrom)}`
+                                : ''
+                            }`}
                       </span>
                     ) : null}
                   </li>

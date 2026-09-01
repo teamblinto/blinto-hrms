@@ -37,7 +37,7 @@ import {
   ListLeaveRequestsDto,
   ReviewLeaveRequestDto,
 } from './dto/leave.dto';
-import { LeaveAccrualService, type AccrualRunSummary } from './leave-accrual.service';
+import { LeaveEntitlementService, type EntitlementRunSummary } from './leave-entitlement.service';
 import { LeaveService } from './leave.service';
 
 /**
@@ -52,7 +52,7 @@ import { LeaveService } from './leave.service';
 export class LeaveController {
   constructor(
     private readonly leave: LeaveService,
-    private readonly accrual: LeaveAccrualService,
+    private readonly entitlements: LeaveEntitlementService,
   ) {}
 
   @Get('balances/me')
@@ -279,17 +279,17 @@ export class LeaveController {
     return this.leave.cancel(id, userId);
   }
 
-  @Post('accrual/run')
+  @Post('entitlements/recalculate')
   @Permissions(Permission.CONFIG_LEAVE_TYPES)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Apply earned leave now, without waiting for the nightly job (HR and Admin)',
+    summary: 'Recalculate annual leave entitlements now (HR and Admin)',
     description:
-      'The job is idempotent, so this credits only what has actually been earned since it last ran and can be pressed safely at any time. Needed because switching a type to earned, or correcting a joining date, otherwise shows nothing until the small hours.',
+      'Recomputes every employee entitlement for the current leave year from the eligible working days and the configured cycle. The pass runs hourly and on start-up in any case, so this only shortens the wait after a change -- and it recomputes rather than accumulates, so pressing it twice changes nothing the second time.',
   })
-  @ApiOkResponse({ description: 'What the run counted and credited.' })
-  runAccrual(): Promise<AccrualRunSummary> {
-    return this.accrual.run();
+  @ApiOkResponse({ description: 'What the pass changed.' })
+  recalculateEntitlements(): Promise<EntitlementRunSummary> {
+    return this.entitlements.run();
   }
 
   @Post('balances/:userId/adjust')

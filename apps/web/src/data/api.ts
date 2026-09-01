@@ -1,5 +1,5 @@
 import type {
-  AccrualRunSummary,
+  EntitlementRunSummary,
   Announcement,
   ApproveSignupInput,
   CreateEmployeeInput,
@@ -151,13 +151,13 @@ export const leaveApi = {
     apiRequest(`/leave/requests/${id}/reject`, { method: 'POST', body: { comment } }),
 
   /**
-   * Applies earned leave now rather than waiting for the nightly job.
+   * Recalculates annual leave entitlements now rather than waiting for the hourly pass.
    *
-   * Idempotent, so pressing it twice credits nothing twice -- which is what makes it safe to
-   * offer as a button rather than hiding it behind a warning.
+   * Recomputes rather than accumulates, so pressing it twice changes nothing the second time
+   * -- which is what makes it safe to offer as a button rather than behind a warning.
    */
-  runAccrual: (): Promise<AccrualRunSummary> =>
-    apiRequest('/leave/accrual/run', { method: 'POST' }),
+  recalculateEntitlements: (): Promise<EntitlementRunSummary> =>
+    apiRequest('/leave/entitlements/recalculate', { method: 'POST' }),
 
   cancel: (id: string): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}/cancel`, { method: 'POST' }),
