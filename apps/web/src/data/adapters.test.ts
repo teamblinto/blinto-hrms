@@ -1,7 +1,12 @@
-import type { PresenceState, WorkforceMemberStatus, WorkforceStatus } from '@repo/types';
+import type {
+  LeaveRequest as ApiLeaveRequest,
+  PresenceState,
+  WorkforceMemberStatus,
+  WorkforceStatus,
+} from '@repo/types';
 import { describe, expect, it } from 'vitest';
 
-import { toWorkforceMembers } from './adapters';
+import { toLeaveRequest, toWorkforceMembers } from './adapters';
 
 function member(
   name: string,
@@ -108,5 +113,63 @@ describe('the workforce board', () => {
     toWorkforceMembers(source);
 
     expect(source.members.map((entry) => entry.employee.firstName)).toEqual(['Anwar', 'Bilal']);
+  });
+});
+
+function buildRequest(status: ApiLeaveRequest['status']): ApiLeaveRequest {
+  return {
+    id: 'request-id',
+    employee: {
+      id: 'user-id',
+      employeeId: 'EMP-0001',
+      employeeCode: 'BLT-0001',
+      firstName: 'Imran',
+      lastName: 'Hossain',
+      fullName: 'Imran Hossain',
+      designation: null,
+      department: null,
+      avatarUrl: null,
+    },
+    leaveTypeId: 'type-id',
+    leaveTypeName: 'Annual Leave',
+    color: '#0048b5',
+    leaveYear: 2026,
+    startDate: '2026-07-01',
+    endDate: '2026-07-03',
+    requestedDays: 3,
+    urgency: 'REGULAR',
+    reason: 'Family',
+    status,
+    appliedAt: '2026-06-20T00:00:00.000Z',
+    reviewedBy: null,
+    reviewedAt: null,
+    reviewComment: null,
+    days: [],
+  };
+}
+
+describe('what became of a leave request', () => {
+  it('shows a withdrawn request as withdrawn, not rejected', () => {
+    /*
+     * The two were the same value, and they are not the same event.
+     *
+     * Rejected is a decision somebody made about the employee; withdrawn is a decision the
+     * employee made themselves. Collapsing the second into the first told everybody who
+     * read the record afterwards -- the employee, HR, the audit trail on their page -- that
+     * their request had been refused when nobody had refused anything.
+     */
+    expect(toLeaveRequest(buildRequest('CANCELLED')).status).toBe('withdrawn');
+    expect(toLeaveRequest(buildRequest('CANCELLED')).status).not.toBe('rejected');
+  });
+
+  it('still shows a refused request as rejected', () => {
+    expect(toLeaveRequest(buildRequest('REJECTED')).status).toBe('rejected');
+  });
+
+  it('maps the decided and undecided states as before', () => {
+    expect(toLeaveRequest(buildRequest('APPROVED')).status).toBe('approved');
+    expect(toLeaveRequest(buildRequest('PENDING')).status).toBe('pending');
+    // A draft is not yet anybody's problem, so it reads as awaiting action.
+    expect(toLeaveRequest(buildRequest('DRAFT')).status).toBe('pending');
   });
 });

@@ -229,7 +229,8 @@ const STATUS_BY_API: Record<string, RequestStatus> = {
   PENDING: 'pending',
   DRAFT: 'pending',
   REJECTED: 'rejected',
-  CANCELLED: 'rejected',
+  // Withdrawn by the employee, which is a different thing from being refused by HR.
+  CANCELLED: 'withdrawn',
 };
 
 export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {

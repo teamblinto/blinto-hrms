@@ -36,8 +36,10 @@ export function TabStrip({ active, onChange, tabs }: TabStripProps): React.JSX.E
       role="tablist"
       aria-label="Settings sections"
       // Scrolls rather than wraps on a narrow screen: a two-line tab strip stops looking
-      // like one control, and the horizontal scroll keeps the row intact on a phone.
-      className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1"
+      // like one control, and the horizontal scroll keeps the row intact on a phone. The bar
+      // itself is hidden because the strip is only as tall as its buttons, so there was
+      // nowhere for it to sit but across them.
+      className="scrollbar-none -mx-1 flex gap-1 overflow-x-auto px-1 pb-1"
       onKeyDown={(event) => {
         if (event.key === 'ArrowRight') {
           event.preventDefault();

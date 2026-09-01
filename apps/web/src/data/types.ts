@@ -18,7 +18,15 @@ export type AttendanceState = 'clocked-in' | 'clocked-out' | 'on-leave' | 'not-s
 
 export type LeaveKind = 'annual' | 'sick' | 'personal' | 'casual' | 'compensatory' | 'maternity';
 
-export type RequestStatus = 'approved' | 'pending' | 'rejected';
+/**
+ * What became of a leave request.
+ *
+ * `withdrawn` is the employee taking their own request back, and it is deliberately not
+ * `rejected`: one is a decision somebody made about them, the other is a decision they made
+ * themselves, and showing the first when the second happened misrepresents the record to
+ * everybody who reads it afterwards.
+ */
+export type RequestStatus = 'approved' | 'pending' | 'rejected' | 'withdrawn';
 
 export type PayrollStatus = 'approved' | 'pending' | 'on-hold';
 
