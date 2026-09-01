@@ -24,6 +24,7 @@ function buildUser(role: Role): RequestUser {
     employmentDurationMonths: null,
     employmentPeriodStartDate: null,
     employmentPeriodEndDate: null,
+    annualLeaveEligibleFrom: null,
     email: 'user@example.com',
     firstName: 'Test',
     lastName: 'User',

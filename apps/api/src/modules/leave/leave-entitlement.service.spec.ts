@@ -60,45 +60,22 @@ describe('the end of a probation, internship or contract', () => {
 });
 
 describe('when somebody becomes eligible', () => {
-  const joined = { joinedOn: '2026-04-01', employmentPeriodEndDate: '2026-06-30' } as never;
-
-  it('earns from the joining date on a type with no waiting period', () => {
+  it('uses the date recorded on the employee', () => {
     expect(
-      eligibilityStartFor(joined, { annualLeaveEligible: true, eligibleAfterPeriod: false }),
-    ).toBe('2026-04-01');
+      eligibilityStartFor({ joinedOn: '2026-04-01', annualLeaveEligibleFrom: '2026-06-30' }),
+    ).toBe('2026-06-30');
   });
 
-  it('earns from the day after the period ends when the type says so', () => {
-    expect(
-      eligibilityStartFor(joined, { annualLeaveEligible: true, eligibleAfterPeriod: true }),
-    ).toBe('2026-07-01');
+  it('falls back to the joining date when no date was ever recorded', () => {
+    // Only rows predating the column are in this position, and the backfill gave every one
+    // of them a value -- so this is a safety net rather than a path anybody travels.
+    expect(eligibilityStartFor({ joinedOn: '2026-04-01', annualLeaveEligibleFrom: null })).toBe(
+      '2026-04-01',
+    );
   });
 
-  it('never earns on a type that is not eligible at all', () => {
-    // An intern, on an arrangement that carries no annual leave. Distinct from a probationer,
-    // who earns nothing *yet* -- which is why the two are separate flags.
-    expect(
-      eligibilityStartFor(joined, { annualLeaveEligible: false, eligibleAfterPeriod: false }),
-    ).toBeNull();
-  });
-
-  it('waits, rather than guessing, when a waiting period has no end recorded', () => {
-    const noPeriod = { joinedOn: '2026-04-01', employmentPeriodEndDate: null } as never;
-
-    expect(
-      eligibilityStartFor(noPeriod, { annualLeaveEligible: true, eligibleAfterPeriod: true }),
-    ).toBeNull();
-  });
-
-  it('falls back to the joining date for an account with no employee type', () => {
-    // Every account predating employee types is in this position, and must keep earning.
-    expect(eligibilityStartFor(joined, null)).toBe('2026-04-01');
-  });
-
-  it('earns nothing without a joining date', () => {
-    const undated = { joinedOn: null, employmentPeriodEndDate: null } as never;
-
-    expect(eligibilityStartFor(undated, null)).toBeNull();
+  it('earns nothing without a joining date or a recorded start', () => {
+    expect(eligibilityStartFor({ joinedOn: null, annualLeaveEligibleFrom: null })).toBeNull();
   });
 });
 

@@ -5,12 +5,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { EntitlementRunSummary } from '@repo/types';
 import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
 
-import { addDays, businessDate, leaveYearOf } from '../../common/time/business-date';
+import { businessDate, leaveYearOf } from '../../common/time/business-date';
 import type { Environment } from '../../config/environment';
 import {
   AttendancePolicyEntity,
   AttendancePolicyVersionEntity,
-  EmployeeTypeEntity,
   HolidayEntity,
   LeaveBalanceEntity,
   LeaveBalanceTransactionEntity,
@@ -30,11 +29,8 @@ import { countOfficeWorkingDays, leaveYearEnd, leaveYearStart } from './working-
 
 export type { EntitlementRunSummary } from '@repo/types';
 
-/** What an employee type says about annual leave. Absent means "no type set". */
-type TypePolicy = Pick<EmployeeTypeEntity, 'annualLeaveEligible' | 'eligibleAfterPeriod'> | null;
-
 /** The employment facts entitlement is computed from. */
-type Employment = Pick<UserEntity, 'joinedOn' | 'employmentPeriodEndDate'>;
+type Employment = Pick<UserEntity, 'joinedOn' | 'annualLeaveEligibleFrom'>;
 
 /**
  * Turns a fraction of a day into a number of days, the organisation's way.
@@ -63,33 +59,22 @@ export function applyRounding(value: number, policy: LeaveRoundingPolicy): numbe
 /**
  * The first day somebody can earn annual leave, or null if they never can.
  *
- * Three distinct answers, and the difference between the last two is the whole point of
- * separating the two flags on an employee type:
+ * Reads the date recorded on the employee rather than working it out from the type they are
+ * on today, because the answer often depends on employment that has already ended. An intern
+ * promoted to Full-Time is eligible from the end of the internship, and nothing about their
+ * current type says so -- rederiving would count from the joining date and hand back every
+ * month the internship carried nothing for.
  *
- * - A type that earns no annual leave at all -- an intern, perhaps -- returns null.
- * - A type that earns only after its period returns the day after the period ends, and null
- *   while no period end has been worked out, because "starts after probation" with no
- *   probation recorded is a question rather than a date.
- * - Everything else, including an employee with no type recorded, earns from their joining
- *   date. Accounts predating employee types land here, which keeps them working.
+ * The date is set at each transition by `UsersService.resolveEmployment`, which is the only
+ * place that decides it. Null means this employment earns no annual leave at all, which is
+ * different from earning it from today.
+ *
+ * Accounts with no date recorded fall back to the joining date. Only rows predating the
+ * column are in that position, and the backfill gave every one of them a value.
  */
-export function eligibilityStartFor(employment: Employment, policy: TypePolicy): string | null {
-  if (!employment.joinedOn) {
-    return null;
-  }
-
-  if (!policy) {
-    return employment.joinedOn;
-  }
-
-  if (!policy.annualLeaveEligible) {
-    return null;
-  }
-
-  if (policy.eligibleAfterPeriod) {
-    return employment.employmentPeriodEndDate
-      ? addDays(employment.employmentPeriodEndDate, 1)
-      : null;
+export function eligibilityStartFor(employment: Employment): string | null {
+  if (employment.annualLeaveEligibleFrom) {
+    return employment.annualLeaveEligibleFrom;
   }
 
   return employment.joinedOn;
@@ -279,7 +264,7 @@ export class LeaveEntitlementService implements OnApplicationBootstrap {
             employee.attendancePolicyId ?? defaultPolicyId,
             versionCache,
           );
-          const eligibilityStart = eligibilityStartFor(employee, employee.employeeType);
+          const eligibilityStart = eligibilityStartFor(employee);
 
           if (eligibilityStart === null) {
             summary.unresolved += 1;

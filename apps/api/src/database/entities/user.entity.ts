@@ -154,6 +154,22 @@ export class UserEntity {
   @Column({ type: 'date', nullable: true })
   employmentPeriodEndDate!: string | null;
 
+  /**
+   * The day annual leave starts counting from. Null when this employment carries none.
+   *
+   * Stored rather than derived, and that is the whole point of it. Derived from the current
+   * type it would read correctly until somebody changed type, and then be wrong in the one
+   * direction that matters: an intern promoted to Full-Time would suddenly count from their
+   * joining date, granting a year of leave for months the internship carried none.
+   *
+   * The answer depends on employment that has already ended and this row no longer describes,
+   * so it is moved forward at each transition instead -- set to the joining date for somebody
+   * hired permanently, to the end of a probation for somebody who served one, and left where
+   * it is when a period finishes and a permanent type takes over.
+   */
+  @Column({ type: 'date', nullable: true })
+  annualLeaveEligibleFrom!: string | null;
+
   /** Access level. Distinct from {@link designation}, which is the job title. */
   @Column({ type: 'enum', enum: ROLE_VALUES, enumName: 'users_role_enum', default: Role.EMPLOYEE })
   role!: Role;

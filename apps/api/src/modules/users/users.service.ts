@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 
-import { employmentPeriodEnd } from '../../common/time/business-date';
+import { resolveEmploymentDates } from './employment';
 import {
   DataSource,
   ILike,
@@ -90,6 +90,14 @@ export interface EmploymentInput {
   employeeTypeId: string;
   joinedOn: string | null;
   employmentDurationMonths?: number | null;
+  /**
+   * The period end this employee already had, when one is being replaced.
+   *
+   * Carries the intern-to-permanent case. A type that needs no duration of its own inherits
+   * the end of the period that just finished, so annual leave starts when the internship
+   * did, not when the person first walked in.
+   */
+  previousPeriodEndDate?: string | null;
 }
 
 /** The derived fields, ready to write. */
@@ -98,6 +106,7 @@ export interface ResolvedEmployment {
   employmentDurationMonths: number | null;
   employmentPeriodStartDate: string | null;
   employmentPeriodEndDate: string | null;
+  annualLeaveEligibleFrom: string | null;
 }
 
 export interface UpdateUserInput {
@@ -226,20 +235,9 @@ export class UsersService {
       throw new NotFoundException('That employee type does not exist.');
     }
 
-    if (!type.requiresDuration) {
-      // Permanent staff. A duration sent anyway is dropped rather than stored, so a type
-      // changed from Probation to Full-Time does not leave a stale period behind it.
-      return {
-        employeeTypeId: type.id,
-        employmentDurationMonths: null,
-        employmentPeriodStartDate: null,
-        employmentPeriodEndDate: null,
-      };
-    }
-
     const months = input.employmentDurationMonths ?? null;
 
-    if (months === null || months <= 0) {
+    if (type.requiresDuration && (months === null || months <= 0)) {
       throw new BadRequestException({
         code: 'EMPLOYMENT_DURATION_REQUIRED',
         message: `${type.name} needs a duration in months, so the period end date can be worked out.`,
@@ -248,9 +246,12 @@ export class UsersService {
 
     return {
       employeeTypeId: type.id,
-      employmentDurationMonths: months,
-      employmentPeriodStartDate: input.joinedOn,
-      employmentPeriodEndDate: employmentPeriodEnd(input.joinedOn, months),
+      ...resolveEmploymentDates({
+        joinedOn: input.joinedOn,
+        durationMonths: months,
+        policy: type,
+        previousPeriodEndDate: input.previousPeriodEndDate ?? null,
+      }),
     };
   }
 
@@ -579,6 +580,9 @@ export class UsersService {
             joinedOn: input.joinedOn ?? current.joinedOn,
             employmentDurationMonths:
               input.employmentDurationMonths ?? current.employmentDurationMonths,
+            // What they were on before. Only read when the incoming type needs no duration
+            // of its own, which is exactly the promotion case.
+            previousPeriodEndDate: current.employmentPeriodEndDate,
           }),
         );
       }
