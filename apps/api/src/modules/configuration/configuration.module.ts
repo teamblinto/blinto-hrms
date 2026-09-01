@@ -7,6 +7,7 @@ import {
   AttendancePolicyVersionEntity,
   DepartmentEntity,
   DesignationEntity,
+  EmployeeTypeEntity,
   HolidayEntity,
   LeaveTypeEntity,
 } from '../../database/entities';
@@ -18,6 +19,7 @@ import { ConfigurationService } from './configuration.service';
     TypeOrmModule.forFeature([
       DepartmentEntity,
       DesignationEntity,
+      EmployeeTypeEntity,
       LeaveTypeEntity,
       HolidayEntity,
       AttendancePolicyEntity,

@@ -1,4 +1,5 @@
 import type {
+  EmployeeType,
   EntitlementRunSummary,
   Announcement,
   ApproveSignupInput,
@@ -187,6 +188,8 @@ export interface EmployeeFilters {
  */
 export interface EmployeeEmploymentBody {
   employeeId?: string;
+  employeeTypeId?: string;
+  employmentDurationMonths?: number;
   departmentId?: string | null;
   designationId?: string | null;
   joinedOn?: string;
@@ -354,6 +357,10 @@ export interface AttendancePolicyBody {
 export const configurationApi = {
   departments: (includeInactive = false): Promise<NamedOption[]> =>
     apiRequest('/configuration/departments', { query: { includeInactive } }),
+  /** The kinds of employment somebody can be put on. Read-only: the set is seeded. */
+  employeeTypes: (includeInactive = false): Promise<EmployeeType[]> =>
+    apiRequest('/configuration/employee-types', { query: { includeInactive } }),
+
   designations: (includeInactive = false): Promise<NamedOption[]> =>
     apiRequest('/configuration/designations', { query: { includeInactive } }),
 

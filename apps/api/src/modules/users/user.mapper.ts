@@ -64,6 +64,12 @@ export function toAuthenticatedUser(
     departmentId: user.departmentId,
     designationId: user.designationId,
     joinedOn: user.joinedOn,
+    employeeTypeId: user.employeeTypeId,
+    // Null when the relation was not loaded, which every list query deliberately avoids
+    // paying for. Screens that need the name ask for one employee.
+    employeeTypeName: user.employeeType?.name ?? null,
+    employmentDurationMonths: user.employmentDurationMonths,
+    employmentPeriodEndDate: user.employmentPeriodEndDate,
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
     createdAt: user.createdAt.toISOString(),
     shiftStartTime: relations.shiftStartTime ?? null,

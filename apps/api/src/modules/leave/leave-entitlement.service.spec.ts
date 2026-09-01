@@ -1,10 +1,10 @@
 import type { AttendancePolicyVersionEntity } from '../../database/entities';
 import { LeaveRoundingPolicy } from '../../database/enums';
+import { employmentPeriodEnd } from '../../common/time/business-date';
 import {
   applyRounding,
   calculateEntitlement,
   eligibilityStartFor,
-  employmentPeriodEnd,
 } from './leave-entitlement.service';
 import { countOfficeWorkingDays, leaveYearEnd, leaveYearStart } from './working-calendar';
 

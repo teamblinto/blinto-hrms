@@ -108,6 +108,24 @@ export function addMonths(date: string, months: number): string {
     .slice(0, 10);
 }
 
+/**
+ * The last day of a probation, internship, or contract, from a duration in months.
+ *
+ * Three months from 1 April ends on 30 June, not 1 July: the period runs up to the day
+ * before the same date recurs. Null when there is nothing to compute from, which is the
+ * ordinary case for permanent staff.
+ *
+ * Derived rather than entered, because a duration and an end date typed separately can
+ * disagree, and the one somebody reads is then a coin toss.
+ */
+export function employmentPeriodEnd(joinedOn: string | null, months: number | null): string | null {
+  if (!joinedOn || months === null || months <= 0) {
+    return null;
+  }
+
+  return addDays(addMonths(joinedOn, months), -1);
+}
+
 /** Calendar year of a business date. */
 export function yearOf(date: string): number {
   return Number(date.slice(0, 4));

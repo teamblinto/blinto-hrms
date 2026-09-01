@@ -98,6 +98,7 @@ interface Harness {
     create: ReturnType<typeof vi.fn>;
     findByEmail: ReturnType<typeof vi.fn>;
     findRemovedByEmail: ReturnType<typeof vi.fn>;
+    resolveEmployment: ReturnType<typeof vi.fn>;
     countByRole: ReturnType<typeof vi.fn>;
   };
   tokens: { revokeAllForUser: ReturnType<typeof vi.fn> };
@@ -121,6 +122,12 @@ function harness(target: Row, adminCount = 2): Harness {
     // The address is free unless a test says otherwise.
     findByEmail: vi.fn().mockResolvedValue(null),
     findRemovedByEmail: vi.fn().mockResolvedValue(null),
+    resolveEmployment: vi.fn().mockResolvedValue({
+      employeeTypeId: EMPLOYEE_TYPE_ID,
+      employmentDurationMonths: null,
+      employmentPeriodStartDate: null,
+      employmentPeriodEndDate: null,
+    }),
     // Guards the "last administrator" rule; two by default so it never fires by accident.
     countByRole: vi.fn().mockResolvedValue(adminCount),
   };
@@ -154,6 +161,15 @@ const JOINED_ON = '2026-08-19';
  */
 const EMPLOYEE_ID = 'EMP-1042';
 
+/**
+ * A full-time employee type, now required on both routes an employee arrives by.
+ *
+ * These tests are about access levels; the value is only here because the endpoints will
+ * not accept a body without one. `resolveEmployment` is stubbed in the harness, so which
+ * type it is does not matter to anything asserted below.
+ */
+const EMPLOYEE_TYPE_ID = '55555555-5555-4555-8555-555555555555';
+
 describe('UsersController access levels', () => {
   describe('approving a signup', () => {
     it('lets an administrator grant admin', async () => {
@@ -161,7 +177,12 @@ describe('UsersController access levels', () => {
 
       await controller.approveSignup(
         'target-id',
-        { role: Role.ADMIN, joinedOn: JOINED_ON, employeeId: EMPLOYEE_ID },
+        {
+          role: Role.ADMIN,
+          joinedOn: JOINED_ON,
+          employeeId: EMPLOYEE_ID,
+          employeeTypeId: EMPLOYEE_TYPE_ID,
+        },
         buildActor(Role.ADMIN),
       );
 
@@ -177,7 +198,12 @@ describe('UsersController access levels', () => {
 
       await controller.approveSignup(
         'target-id',
-        { role: Role.HR, joinedOn: JOINED_ON, employeeId: EMPLOYEE_ID },
+        {
+          role: Role.HR,
+          joinedOn: JOINED_ON,
+          employeeId: EMPLOYEE_ID,
+          employeeTypeId: EMPLOYEE_TYPE_ID,
+        },
         buildActor(Role.HR),
       );
 
@@ -193,7 +219,12 @@ describe('UsersController access levels', () => {
       await expect(
         controller.approveSignup(
           'target-id',
-          { role: Role.ADMIN, joinedOn: JOINED_ON, employeeId: EMPLOYEE_ID },
+          {
+            role: Role.ADMIN,
+            joinedOn: JOINED_ON,
+            employeeId: EMPLOYEE_ID,
+            employeeTypeId: EMPLOYEE_TYPE_ID,
+          },
           buildActor(Role.HR),
         ),
       ).rejects.toThrow(ForbiddenException);
@@ -208,7 +239,7 @@ describe('UsersController access levels', () => {
 
       await controller.approveSignup(
         'target-id',
-        { joinedOn: JOINED_ON, employeeId: EMPLOYEE_ID },
+        { joinedOn: JOINED_ON, employeeId: EMPLOYEE_ID, employeeTypeId: EMPLOYEE_TYPE_ID },
         buildActor(Role.HR),
       );
 
@@ -227,6 +258,7 @@ describe('UsersController access levels', () => {
       email: 'new.joiner@blinto.co',
       joinedOn: JOINED_ON,
       employeeId: EMPLOYEE_ID,
+      employeeTypeId: EMPLOYEE_TYPE_ID,
     };
 
     it('lets an administrator onboard at any level', async () => {

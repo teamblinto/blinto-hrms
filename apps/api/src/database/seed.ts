@@ -11,6 +11,8 @@ import {
   AttendancePolicyVersionEntity,
   DepartmentEntity,
   DesignationEntity,
+  EmployeeTypeEntity,
+  LeaveTypeEntity,
   OrganizationSettingsEntity,
   UserEntity,
 } from './entities';
@@ -84,6 +86,109 @@ function fromEnvironment(name: string): string | undefined {
 
 /** Monday through Friday. Saturday and Sunday are the weekend. */
 const WORKING_DAYS = [1, 2, 3, 4, 5];
+
+/**
+ * The kinds of employment the organisation starts with.
+ *
+ * Seeded rather than hard-coded as an enum, so a company can add its own later without a
+ * migration -- but seeded, because annual leave cannot be computed for anybody until they
+ * have a type, and an empty table would mean a fresh install where nobody accrues.
+ *
+ * The three flags are the whole behaviour. Nothing anywhere tests these names.
+ *
+ * Intern and Probation both earn nothing while the period runs, and differ in what happens
+ * after. A probationer starts earning the day probation ends, which is what
+ * `eligibleAfterPeriod` says. An internship carries no annual leave at all; somebody kept on
+ * afterwards is moved to another type, and their entitlement is computed from that.
+ */
+const EMPLOYEE_TYPES: {
+  name: string;
+  description: string;
+  annualLeaveEligible: boolean;
+  eligibleAfterPeriod: boolean;
+  requiresDuration: boolean;
+}[] = [
+  {
+    name: 'Full-Time',
+    description: 'Permanent staff. Earns annual leave from the joining date.',
+    annualLeaveEligible: true,
+    eligibleAfterPeriod: false,
+    requiresDuration: false,
+  },
+  {
+    name: 'Part-Time',
+    description: 'Reduced hours, otherwise permanent. Earns annual leave from the joining date.',
+    annualLeaveEligible: true,
+    eligibleAfterPeriod: false,
+    requiresDuration: false,
+  },
+  {
+    name: 'Probation',
+    description: 'Earns annual leave only once the probation period has finished.',
+    annualLeaveEligible: true,
+    eligibleAfterPeriod: true,
+    requiresDuration: true,
+  },
+  {
+    name: 'Intern',
+    description: 'Fixed-term internship. Carries no annual leave.',
+    annualLeaveEligible: false,
+    eligibleAfterPeriod: false,
+    requiresDuration: true,
+  },
+  {
+    name: 'Contractual',
+    description: 'Fixed-term contract. Earns annual leave from the joining date.',
+    annualLeaveEligible: true,
+    eligibleAfterPeriod: false,
+    requiresDuration: true,
+  },
+];
+
+/**
+ * Types that may apply for nothing but sick leave, by name.
+ *
+ * The only place in the codebase where an employee type is named, and it is here rather than
+ * in a service on purpose: this seeds a *row*, and HR can change the row afterwards. Nothing
+ * at run time asks whether somebody is "on Probation" -- the restriction is read from the
+ * join table, so renaming the type or granting it another leave type needs no code.
+ */
+const SICK_LEAVE_ONLY = ['Probation', 'Intern'];
+
+async function seedEmployeeTypes(manager: EntityManager): Promise<void> {
+  const types = manager.getRepository(EmployeeTypeEntity);
+  const leaveTypes = manager.getRepository(LeaveTypeEntity);
+  // Linked only if it exists. Leave types are the organisation's to create, so a fresh
+  // install has none and the restriction is simply left for HR to apply later.
+  const sickLeave = await leaveTypes.findOne({ where: { code: 'SICK' } });
+  let created = 0;
+
+  for (const [index, definition] of EMPLOYEE_TYPES.entries()) {
+    if (await types.findOne({ where: { name: definition.name } })) {
+      continue;
+    }
+
+    await types.save(
+      types.create({
+        ...definition,
+        displayOrder: index + 1,
+        allowedLeaveTypes:
+          sickLeave && SICK_LEAVE_ONLY.includes(definition.name) ? [sickLeave] : [],
+      }),
+    );
+    created += 1;
+  }
+
+  if (created > 0) {
+    console.log(`Seeded ${String(created)} employee type(s).`);
+  }
+
+  if (!sickLeave) {
+    console.log(
+      'No SICK leave type exists yet, so Probation and Intern are unrestricted. Add one in Settings, then re-run the seed.',
+    );
+  }
+}
 
 async function seedOrganizationSettings(manager: EntityManager): Promise<void> {
   const repository = manager.getRepository(OrganizationSettingsEntity);
@@ -308,6 +413,7 @@ async function main(): Promise<void> {
         (name, index) => ({ name, displayOrder: index + 1 }),
         'designations',
       );
+      await seedEmployeeTypes(manager);
       const policy = await seedAttendancePolicy(manager);
       await seedAdministrator(manager, policy);
 

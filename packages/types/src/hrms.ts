@@ -18,6 +18,24 @@ export interface NamedOption {
   isActive: boolean;
 }
 
+/**
+ * A kind of employment: full-time, probation, intern, and whatever else exists.
+ *
+ * The three flags are the whole behaviour, and a client reads them rather than the name --
+ * a form asks for a duration because `requiresDuration` says so, not because the type is
+ * called "Probation".
+ */
+export interface EmployeeType extends NamedOption {
+  description: string | null;
+  /** Whether this kind of employment earns annual leave at all. */
+  annualLeaveEligible: boolean;
+  /** Whether annual leave starts only once the employment period has finished. */
+  eligibleAfterPeriod: boolean;
+  /** Whether a duration in months has to be given when somebody is put on this type. */
+  requiresDuration: boolean;
+  displayOrder: number;
+}
+
 export interface LeaveType extends NamedOption {
   code: string;
   description: string | null;

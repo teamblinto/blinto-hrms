@@ -178,6 +178,19 @@ export function useDepartments() {
   });
 }
 
+/**
+ * The employee types, for the forms that have to choose one.
+ *
+ * Cached hard: the set is seeded and changes about never, and three dialogs ask for it.
+ */
+export function useEmployeeTypes() {
+  return useQuery({
+    queryKey: [...queryKeys.configuration, 'employee-types'],
+    queryFn: () => configurationApi.employeeTypes(),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
 export function useDesignations() {
   return useQuery({
     queryKey: [...queryKeys.configuration, 'designations'],

@@ -5,7 +5,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { EntitlementRunSummary } from '@repo/types';
 import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
 
-import { addDays, addMonths, businessDate, leaveYearOf } from '../../common/time/business-date';
+import { addDays, businessDate, leaveYearOf } from '../../common/time/business-date';
 import type { Environment } from '../../config/environment';
 import {
   AttendancePolicyEntity,
@@ -58,21 +58,6 @@ export function applyRounding(value: number, policy: LeaveRoundingPolicy): numbe
     default:
       return Math.floor(value);
   }
-}
-
-/**
- * The last day of a probation, internship, or contract, from the duration HR entered.
- *
- * Three months from 1 April ends on 30 June, not 1 July: the period runs up to the day before
- * the same date recurs. Returns null when there is nothing to compute from, which is the
- * ordinary case for a full-time employee.
- */
-export function employmentPeriodEnd(joinedOn: string | null, months: number | null): string | null {
-  if (!joinedOn || months === null || months <= 0) {
-    return null;
-  }
-
-  return addDays(addMonths(joinedOn, months), -1);
 }
 
 /**
