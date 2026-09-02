@@ -125,6 +125,35 @@ export function EmployeeDetailsPage(): React.JSX.Element {
               label="Joined"
               value={person.joinedOn ? formatMediumDate(person.joinedOn) : '—'}
             />
+            {/*
+              The employment type, and what it decides.
+
+              Neither of these was on the page, and the second is the one HR checks: annual
+              leave is counted in office working days from it, so recording a probation that
+              ended two years ago is only trustworthy if the resulting date can be read back.
+              Without it, the difference between "counts from the joining date" and "counts
+              from the end of probation" -- a year of entitlement -- was invisible.
+            */}
+            <Fact
+              label="Employment type"
+              value={
+                person.employeeTypeName
+                  ? person.employmentDurationMonths
+                    ? `${person.employeeTypeName} · ${String(person.employmentDurationMonths)} months`
+                    : person.employeeTypeName
+                  : '—'
+              }
+            />
+            <Fact
+              label="Annual leave from"
+              value={
+                person.annualLeaveEligibleFrom
+                  ? formatMediumDate(person.annualLeaveEligibleFrom)
+                  : // No date at all is not a missing value: an internship earns no annual
+                    // leave, and saying so is the answer.
+                    'Earns none'
+              }
+            />
             <Fact
               label="Sign-in methods"
               value={

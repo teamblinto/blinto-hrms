@@ -156,6 +156,84 @@ describe('changing somebody type', () => {
     expect(dates.annualLeaveEligibleFrom).toBe(JOINED);
   });
 
+  it('takes a stated probation end for somebody whose probation is already over', () => {
+    /*
+     * The case an organisation adopting this software runs into on day one.
+     *
+     * Staff joined years ago and served their probation long before any of this existed.
+     * There is no earlier row to inherit from, and the joining date is the wrong answer --
+     * months of it carried no annual leave. So the type is Full-Time, because that is what
+     * they are now, and HR states the day probation ended.
+     */
+    const dates = resolveEmploymentDates({
+      joinedOn: '2025-01-15',
+      durationMonths: null,
+      policy: FULL_TIME,
+      periodEndDate: '2025-07-14',
+    });
+
+    expect(dates.employmentPeriodEndDate).toBe('2025-07-14');
+    expect(dates.annualLeaveEligibleFrom).toBe('2025-07-14');
+    expect(dates.annualLeaveEligibleFrom).not.toBe('2025-01-15');
+  });
+
+  it('prefers what HR has just said to what the row already held', () => {
+    // Correcting a date that was entered wrongly. Inheritance is for a period this system
+    // recorded; a stated date is somebody looking at the paperwork now.
+    const dates = resolveEmploymentDates({
+      joinedOn: '2025-01-15',
+      durationMonths: null,
+      policy: FULL_TIME,
+      previousPeriodEndDate: '2025-04-14',
+      periodEndDate: '2025-07-14',
+    });
+
+    expect(dates.annualLeaveEligibleFrom).toBe('2025-07-14');
+  });
+
+  it('reads an explicit nothing as no qualifying period at all', () => {
+    /*
+     * The retraction, and the reason the field is three-valued rather than nullable.
+     *
+     * Absent means nobody said anything, so a stored period stands -- otherwise editing a
+     * department would quietly wipe somebody's probation date. An explicit null means it has
+     * been looked at and there was no probation, which is the only way back to the joining
+     * date once a date has been written.
+     */
+    const cleared = resolveEmploymentDates({
+      joinedOn: '2025-01-15',
+      durationMonths: null,
+      policy: FULL_TIME,
+      previousPeriodEndDate: '2025-07-14',
+      periodEndDate: null,
+    });
+
+    expect(cleared.annualLeaveEligibleFrom).toBe('2025-01-15');
+
+    const untouched = resolveEmploymentDates({
+      joinedOn: '2025-01-15',
+      durationMonths: null,
+      policy: FULL_TIME,
+      previousPeriodEndDate: '2025-07-14',
+    });
+
+    expect(untouched.annualLeaveEligibleFrom).toBe('2025-07-14');
+  });
+
+  it('ignores a stated end date on a type that derives its own', () => {
+    // A probation still running computes its end from its months. Honouring a second answer
+    // would let the row hold a duration and an end date that disagree, which is the whole
+    // reason only one of the two is ever typed.
+    const dates = resolveEmploymentDates({
+      joinedOn: JOINED,
+      durationMonths: 3,
+      policy: PROBATION,
+      periodEndDate: '2027-01-01',
+    });
+
+    expect(dates.employmentPeriodEndDate).toBe('2026-06-30');
+  });
+
   it('re-derives the period when a probation duration is corrected', () => {
     // Extending a probation from three months to six moves eligibility with it.
     const corrected = resolveEmploymentDates({

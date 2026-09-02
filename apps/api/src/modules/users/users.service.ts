@@ -77,6 +77,8 @@ export interface ApproveSignupInput {
   employeeId: string;
   employeeTypeId: string;
   employmentDurationMonths?: number | null;
+  /** The day a qualifying period ended, when the person admitted served one already. */
+  employmentPeriodEndDate?: string | null;
   role: Role;
   departmentId: string | null;
   designationId: string | null;
@@ -98,6 +100,14 @@ export interface EmploymentInput {
    * did, not when the person first walked in.
    */
   previousPeriodEndDate?: string | null;
+  /**
+   * A period end HR states outright, for employment that ended before this system existed.
+   *
+   * Absent means nothing was said and whatever is stored stands; null means there was no
+   * qualifying period, so eligibility is the joining date; a date is used as it is. Only
+   * meaningful for a type that derives no period of its own -- see `resolveEmploymentDates`.
+   */
+  periodEndDate?: string | null;
 }
 
 /** The derived fields, ready to write. */
@@ -112,6 +122,11 @@ export interface ResolvedEmployment {
 export interface UpdateUserInput {
   employeeTypeId?: string;
   employmentDurationMonths?: number | null;
+  /**
+   * The day a probation or internship ended, for staff who served one before this system
+   * was installed. Null clears it, which puts eligibility back on the joining date.
+   */
+  employmentPeriodEndDate?: string | null;
   /** HR may correct it, and must be able to: existing accounts have none. */
   employeeId?: string;
   firstName?: string;
@@ -244,6 +259,27 @@ export class UsersService {
       });
     }
 
+    /*
+     * A stated period end cannot precede the employment it belongs to.
+     *
+     * The mistake it catches is a plausible one: HR recording a probation that ended years
+     * ago mistypes the year, and a date before the joining date would set annual leave
+     * counting from before the person worked here -- entitlement for months that do not
+     * exist. The type is not consulted, because the check is about the two dates and holds
+     * whichever type derives from them.
+     */
+    if (
+      input.periodEndDate &&
+      input.joinedOn &&
+      input.periodEndDate < input.joinedOn &&
+      !type.requiresDuration
+    ) {
+      throw new BadRequestException({
+        code: 'EMPLOYMENT_PERIOD_END_BEFORE_JOINING',
+        message: 'A probation cannot have ended before the joining date.',
+      });
+    }
+
     return {
       employeeTypeId: type.id,
       ...resolveEmploymentDates({
@@ -251,6 +287,9 @@ export class UsersService {
         durationMonths: months,
         policy: type,
         previousPeriodEndDate: input.previousPeriodEndDate ?? null,
+        // Passed through untouched, `undefined` included: "nothing was said" and "there was
+        // no period" are different instructions and the resolver acts on each differently.
+        ...(input.periodEndDate !== undefined ? { periodEndDate: input.periodEndDate } : {}),
       }),
     };
   }
@@ -421,6 +460,7 @@ export class UsersService {
             employeeTypeId: input.employeeTypeId,
             joinedOn: input.joinedOn,
             employmentDurationMonths: input.employmentDurationMonths ?? null,
+            periodEndDate: input.employmentPeriodEndDate ?? null,
           })),
           employeeCode: await nextEmployeeCode(manager),
           approvedById: input.approvedById,
@@ -579,6 +619,7 @@ export class UsersService {
     const touchesEmployment =
       input.employeeTypeId !== undefined ||
       input.employmentDurationMonths !== undefined ||
+      input.employmentPeriodEndDate !== undefined ||
       input.joinedOn !== undefined;
 
     if (touchesEmployment) {
@@ -596,6 +637,12 @@ export class UsersService {
             // What they were on before. Only read when the incoming type needs no duration
             // of its own, which is exactly the promotion case.
             previousPeriodEndDate: current.employmentPeriodEndDate,
+            // And what HR has just said about it, which takes precedence when they said
+            // anything at all. Spread so that an absent field stays absent rather than
+            // arriving as an explicit undefined that reads like a deliberate "no period".
+            ...(input.employmentPeriodEndDate !== undefined
+              ? { periodEndDate: input.employmentPeriodEndDate }
+              : {}),
           }),
         );
       }

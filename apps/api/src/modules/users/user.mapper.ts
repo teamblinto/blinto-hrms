@@ -70,6 +70,7 @@ export function toAuthenticatedUser(
     employeeTypeName: user.employeeType?.name ?? null,
     employmentDurationMonths: user.employmentDurationMonths,
     employmentPeriodEndDate: user.employmentPeriodEndDate,
+    annualLeaveEligibleFrom: user.annualLeaveEligibleFrom,
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
     createdAt: user.createdAt.toISOString(),
     shiftStartTime: relations.shiftStartTime ?? null,

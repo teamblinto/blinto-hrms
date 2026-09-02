@@ -1,6 +1,7 @@
 import type {
   AuthenticatedUser,
   EmployeeDashboard,
+  EmployeeType,
   LateArrivalsToday,
   LeaveType,
   Role,
@@ -28,6 +29,7 @@ export function buildUser(
     employeeTypeName: null,
     employmentDurationMonths: null,
     employmentPeriodEndDate: null,
+    annualLeaveEligibleFrom: null,
     firstName: 'Imran',
     lastName: 'Hossain',
     fullName: 'Imran Hossain',
@@ -52,6 +54,36 @@ export function buildUser(
     ...overrides,
   };
 }
+
+/**
+ * The two kinds of employment the employment form behaves differently for.
+ *
+ * A permanent type derives no period of its own, so it is the one that asks when a probation
+ * ended; a probation derives its end from a duration, so it asks for months instead. Both are
+ * here because the interesting assertions are about which field appears.
+ */
+export const EMPLOYEE_TYPES: EmployeeType[] = [
+  {
+    id: 'aaaaaaa1-1111-4111-8111-111111111111',
+    name: 'Full-Time',
+    description: 'Permanent staff.',
+    annualLeaveEligible: true,
+    eligibleAfterPeriod: false,
+    requiresDuration: false,
+    displayOrder: 1,
+    isActive: true,
+  },
+  {
+    id: 'aaaaaaa2-2222-4222-8222-222222222222',
+    name: 'Probation',
+    description: 'Earns annual leave once probation ends.',
+    annualLeaveEligible: true,
+    eligibleAfterPeriod: true,
+    requiresDuration: true,
+    displayOrder: 2,
+    isActive: true,
+  },
+];
 
 export const LEAVE_TYPES: LeaveType[] = [
   {
@@ -217,6 +249,7 @@ export function mockApi(options: MockOptions = {}): void {
     '/leave/requests': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
     '/leave/requests/pending': [],
     '/configuration/leave-types': LEAVE_TYPES,
+    '/configuration/employee-types': EMPLOYEE_TYPES,
     '/configuration/departments': [],
     '/configuration/designations': [],
     '/users': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
