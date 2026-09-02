@@ -70,6 +70,10 @@ describe('role permissions registry', () => {
     // These were once one capability. Because the board is shown to everyone, that made
     // every employee able to read anybody's arrival times; keeping them apart is the fix,
     // and this is the assertion that would fail if they were ever merged again.
+    //
+    // The split is what the employee dashboard reads to decide whether to send today's late
+    // arrivals: the board goes to everybody, the list of who was late does not. Merging the
+    // two would put every colleague's lateness back on every employee's screen.
     expect(roleHasPermission(Role.EMPLOYEE, Permission.ATTENDANCE_BOARD)).toBe(true);
     expect(roleHasPermission(Role.EMPLOYEE, Permission.ATTENDANCE_READ_ANY)).toBe(false);
     expect(roleHasPermission(Role.HR, Permission.ATTENDANCE_READ_ANY)).toBe(true);

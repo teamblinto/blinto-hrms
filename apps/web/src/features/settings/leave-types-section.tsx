@@ -9,7 +9,7 @@ import { Modal } from '@/components/ui/modal';
 import {
   useCreateLeaveType,
   useLeaveTypes,
-  useRunAccrual,
+  useRecalculateEntitlements,
   useUpdateLeaveType,
 } from '@/data/queries';
 import { useToast } from '@/components/ui/toast-context';
@@ -55,7 +55,7 @@ export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JS
   // retired type is still the label on every request ever filed under it.
   const leaveTypes = useLeaveTypes(true);
   const update = useUpdateLeaveType();
-  const runAccrual = useRunAccrual();
+  const recalculate = useRecalculateEntitlements();
   const toast = useToast();
   const [editing, setEditing] = useState<LeaveType | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,24 +67,25 @@ export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JS
 
   function applyAccrual(): void {
     setError(null);
-    runAccrual.mutate(undefined, {
+    recalculate.mutate(undefined, {
       onSuccess: (summary) => {
         toast.success(
-          summary.credited > 0
-            ? `${String(summary.credited)} day(s) credited`
-            : 'Nothing new to credit',
+          summary.changed > 0
+            ? `${String(summary.changed)} entitlement(s) updated`
+            : 'Entitlements already up to date',
           {
             description:
-              summary.missingJoinedOn > 0
-                ? `${String(summary.missingJoinedOn)} employee(s) have no joining date and earn nothing until one is set.`
-                : 'Balances are up to date as of yesterday.',
+              summary.unresolved > 0
+                ? `${String(summary.unresolved)} employee(s) are entitled to nothing: no joining date, or a probation that has not finished.`
+                : 'Every employee has the entitlement their eligible working days come to.',
           },
         );
       },
       onError: (cause) => {
-        const message = cause instanceof ApiError ? cause.message : 'Could not apply earned leave.';
+        const message =
+          cause instanceof ApiError ? cause.message : 'Could not recalculate entitlements.';
         setError(message);
-        toast.error('Not applied', { description: message });
+        toast.error('Not recalculated', { description: message });
       },
     });
   }
@@ -132,10 +133,10 @@ export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JS
               <Button
                 variant="secondary"
                 className="rounded-lg"
-                disabled={runAccrual.isPending}
+                disabled={recalculate.isPending}
                 onClick={applyAccrual}
               >
-                {runAccrual.isPending ? 'Applying…' : 'Apply earned leave now'}
+                {recalculate.isPending ? 'Recalculating…' : 'Recalculate entitlements'}
               </Button>
             ) : null}
             <Button className="rounded-lg" onClick={() => setEditing('new')}>

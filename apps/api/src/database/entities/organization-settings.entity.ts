@@ -1,5 +1,7 @@
 import { Check, Column, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
+import { LEAVE_ROUNDING_POLICY_VALUES, LeaveRoundingPolicy } from '../enums';
+
 /**
  * Single-row table holding organisation-wide configuration.
  *
@@ -40,6 +42,23 @@ export class OrganizationSettingsEntity {
 
   @Column({ type: 'varchar', length: 3, default: 'BDT' })
   currencyCode!: string;
+
+  /**
+   * What to do with the fraction when eligible working days do not divide evenly by the
+   * leave cycle.
+   *
+   * Organisation-wide rather than per leave type: it is a rounding convention, and having
+   * two leave types round differently would be a difference nobody could explain to the
+   * employee holding both. Stored rather than assumed, because 17.14 becoming 17 or 18 is
+   * worth real money and is the organisation's decision.
+   */
+  @Column({
+    type: 'enum',
+    enum: LEAVE_ROUNDING_POLICY_VALUES,
+    enumName: 'leave_rounding_policy_enum',
+    default: LeaveRoundingPolicy.FLOOR,
+  })
+  leaveRoundingPolicy!: LeaveRoundingPolicy;
 
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt!: Date;

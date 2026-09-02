@@ -1,6 +1,7 @@
 import type {
   AuthenticatedUser,
   EmployeeDashboard,
+  LateArrivalsToday,
   LeaveType,
   Role,
   TeamDashboard,
@@ -23,6 +24,10 @@ export function buildUser(
     id: '11111111-1111-4111-8111-111111111111',
     employeeId: 'EMP-0002',
     employeeCode: 'BLT-0002',
+    employeeTypeId: null,
+    employeeTypeName: null,
+    employmentDurationMonths: null,
+    employmentPeriodEndDate: null,
     firstName: 'Imran',
     lastName: 'Hossain',
     fullName: 'Imran Hossain',
@@ -64,7 +69,47 @@ export const LEAVE_TYPES: LeaveType[] = [
   },
 ];
 
-export function buildDashboard(): EmployeeDashboard {
+/**
+ * Today's late arrivals, as the server sends them to somebody allowed to see them.
+ *
+ * Deliberately somebody other than the colleague on the workforce board: the two panels are
+ * independent, and reusing one person would let a test pass while the page rendered the same
+ * list twice.
+ */
+export function buildLateToday(): LateArrivalsToday {
+  return {
+    date: '2026-08-18',
+    monthLabel: 'August 2026',
+    items: [
+      {
+        employee: {
+          id: '66666666-6666-4666-8666-666666666666',
+          employeeId: 'EMP-0004',
+          employeeCode: 'BLT-0004',
+          firstName: 'Mukta',
+          lastName: 'Rahman',
+          fullName: 'Mukta Rahman',
+          designation: 'QA Engineer',
+          department: 'Engineering',
+          avatarUrl: null,
+        },
+        clockInAt: '2026-08-18T03:08:00.000Z',
+        minutesLate: 18,
+        lateDaysThisMonth: 3,
+      },
+    ],
+  };
+}
+
+/**
+ * The employee dashboard as it reaches the given role.
+ *
+ * The role is a parameter because the payload genuinely differs by role: the server sends
+ * `lateToday` only to whoever may read other people's attendance, and null to everybody
+ * else. A fixture that always carried the panel would let the client keep rendering it for
+ * employees and no test would notice.
+ */
+export function buildDashboard(role: Role = 'EMPLOYEE'): EmployeeDashboard {
   return {
     today: {
       date: '2026-08-18',
@@ -73,6 +118,7 @@ export function buildDashboard(): EmployeeDashboard {
       firstClockInAt: '2026-08-18T02:30:00.000Z',
       lastClockOutAt: null,
       workedSeconds: 26_580,
+      minutesLate: null,
       shiftStartTime: '08:30:00',
       sessions: [],
     },
@@ -90,8 +136,8 @@ export function buildDashboard(): EmployeeDashboard {
         adjustments: 0,
         remaining: 13,
         // A granted type, matching the leave type above. The earned variant is exercised by
-        // the accrual service's own tests.
-        accrual: null,
+        // the entitlement service's own tests.
+        entitlement: null,
       },
     ],
     lastWorkingDays: [
@@ -129,42 +175,18 @@ export function buildDashboard(): EmployeeDashboard {
         },
       ],
     },
-    lateToday: {
-      date: '2026-08-18',
-      monthLabel: 'August 2026',
-      items: [
-        {
-          // Deliberately somebody other than the colleague on the workforce board: the two
-          // panels are independent, and reusing one person would let a test pass while the
-          // page rendered the same list twice.
-          employee: {
-            id: '66666666-6666-4666-8666-666666666666',
-            employeeId: 'EMP-0004',
-            employeeCode: 'BLT-0004',
-            firstName: 'Mukta',
-            lastName: 'Rahman',
-            fullName: 'Mukta Rahman',
-            designation: 'QA Engineer',
-            department: 'Engineering',
-            avatarUrl: null,
-          },
-          clockInAt: '2026-08-18T03:08:00.000Z',
-          minutesLate: 18,
-          lateDaysThisMonth: 3,
-        },
-      ],
-    },
+    lateToday: role === 'EMPLOYEE' ? null : buildLateToday(),
   };
 }
 
 export function buildTeamDashboard(): TeamDashboard {
-  const dashboard = buildDashboard();
+  const dashboard = buildDashboard('HR');
 
   return {
     metrics: { headCount: 15, presentToday: 12, pendingLeaves: 4 },
     pendingLeaveRequests: [],
     workforce: dashboard.workforce,
-    lateToday: dashboard.lateToday,
+    lateToday: buildLateToday(),
   };
 }
 
@@ -187,7 +209,8 @@ export function mockApi(options: MockOptions = {}): void {
 
   const routes: Record<string, unknown> = {
     '/auth/me': user,
-    '/dashboard/me': buildDashboard(),
+    // Keyed off the signed-in role, exactly as the server keys it.
+    '/dashboard/me': buildDashboard(user?.role ?? 'EMPLOYEE'),
     '/dashboard/team': buildTeamDashboard(),
     '/attendance/workforce': buildDashboard().workforce,
     '/leave/balances/me': buildDashboard().balances,

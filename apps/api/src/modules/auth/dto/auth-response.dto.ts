@@ -25,6 +25,22 @@ export class AuthenticatedUserDto implements AuthenticatedUser {
   })
   employeeId!: string | null;
 
+  @ApiProperty({ nullable: true, format: 'uuid' })
+  employeeTypeId!: string | null;
+
+  @ApiProperty({ nullable: true, example: 'Probation' })
+  employeeTypeName!: string | null;
+
+  @ApiProperty({ nullable: true, example: 3, description: 'Months of probation or contract.' })
+  employmentDurationMonths!: number | null;
+
+  @ApiProperty({
+    nullable: true,
+    format: 'date',
+    description: 'Computed from the joining date and the duration; never entered by hand.',
+  })
+  employmentPeriodEndDate!: string | null;
+
   employeeCode!: string | null;
 
   @ApiProperty({ example: 'ada.lovelace@example.com' })

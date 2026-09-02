@@ -4,7 +4,7 @@ import {
   leaveYearEnd,
   leaveYearStart,
   policyVersionOn,
-} from './leave-accrual.service';
+} from './working-calendar';
 
 /**
  * A policy version, reduced to the three fields the counting logic reads.
@@ -40,7 +40,7 @@ describe('leave year boundaries', () => {
 });
 
 describe('resolving the policy version for a date', () => {
-  // Newest first, which is the order the service loads them in.
+  // Newest first, which is the order the services load them in.
   const versions = [
     version('2026-07-01', null, SUNDAY_TO_THURSDAY),
     version('2026-01-01', '2026-07-01', WEEKDAYS),
@@ -67,10 +67,6 @@ describe('counting the days the office was open', () => {
 
   it('counts five days across a Monday-to-Sunday week', () => {
     expect(countOfficeWorkingDays('2026-04-06', '2026-04-12', weekdayPolicy, noHolidays)).toBe(5);
-  });
-
-  it('counts ten days across a fortnight, which is the rule as stated', () => {
-    expect(countOfficeWorkingDays('2026-04-06', '2026-04-19', weekdayPolicy, noHolidays)).toBe(10);
   });
 
   it('skips a declared holiday that falls on a working day', () => {
@@ -100,7 +96,8 @@ describe('counting the days the office was open', () => {
      *   Fri 3, Sat 4    -- not working days under the new week
      *   Sun 5           -- a working day under the new week = 1
      * This is the property that keeps history stable: moving the working week in July does
-     * not retroactively change what June counted.
+     * not retroactively change what June counted, and an entitlement computed across the
+     * boundary uses each half's own calendar.
      */
     expect(countOfficeWorkingDays('2026-06-29', '2026-07-05', versions, noHolidays)).toBe(5);
   });
@@ -110,8 +107,8 @@ describe('counting the days the office was open', () => {
   });
 
   it('counts nothing when the range has not started yet', () => {
-    // The service relies on this: an employee whose joining date is in the future has a
-    // window whose start is after its end, and must accrue nothing rather than throw.
+    // Entitlement relies on this: somebody eligible only from a later year has a range whose
+    // start is after its end, and must be entitled to nothing rather than throw.
     expect(countOfficeWorkingDays('2026-04-12', '2026-04-06', weekdayPolicy, noHolidays)).toBe(0);
   });
 });

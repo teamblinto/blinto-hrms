@@ -1,5 +1,6 @@
 import type {
-  AccrualRunSummary,
+  EmployeeType,
+  EntitlementRunSummary,
   Announcement,
   ApproveSignupInput,
   CreateEmployeeInput,
@@ -116,6 +117,14 @@ export interface UpdateLeaveRequestBody {
 export const leaveApi = {
   myBalances: (): Promise<ApiLeaveBalance[]> => apiRequest('/leave/balances/me'),
 
+  /**
+   * The leave types the signed-in employee may apply for.
+   *
+   * Narrower than the configuration list, which is everything the organisation has: an
+   * employment type can restrict what it opens, and a probationer is given sick leave alone.
+   */
+  availableTypes: (): Promise<LeaveType[]> => apiRequest('/leave/types/available'),
+
   balancesFor: (userId: string): Promise<ApiLeaveBalance[]> =>
     apiRequest(`/leave/balances/${userId}`),
 
@@ -151,13 +160,13 @@ export const leaveApi = {
     apiRequest(`/leave/requests/${id}/reject`, { method: 'POST', body: { comment } }),
 
   /**
-   * Applies earned leave now rather than waiting for the nightly job.
+   * Recalculates annual leave entitlements now rather than waiting for the hourly pass.
    *
-   * Idempotent, so pressing it twice credits nothing twice -- which is what makes it safe to
-   * offer as a button rather than hiding it behind a warning.
+   * Recomputes rather than accumulates, so pressing it twice changes nothing the second time
+   * -- which is what makes it safe to offer as a button rather than behind a warning.
    */
-  runAccrual: (): Promise<AccrualRunSummary> =>
-    apiRequest('/leave/accrual/run', { method: 'POST' }),
+  recalculateEntitlements: (): Promise<EntitlementRunSummary> =>
+    apiRequest('/leave/entitlements/recalculate', { method: 'POST' }),
 
   cancel: (id: string): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}/cancel`, { method: 'POST' }),
@@ -187,6 +196,8 @@ export interface EmployeeFilters {
  */
 export interface EmployeeEmploymentBody {
   employeeId?: string;
+  employeeTypeId?: string;
+  employmentDurationMonths?: number;
   departmentId?: string | null;
   designationId?: string | null;
   joinedOn?: string;
@@ -354,6 +365,10 @@ export interface AttendancePolicyBody {
 export const configurationApi = {
   departments: (includeInactive = false): Promise<NamedOption[]> =>
     apiRequest('/configuration/departments', { query: { includeInactive } }),
+  /** The kinds of employment somebody can be put on. Read-only: the set is seeded. */
+  employeeTypes: (includeInactive = false): Promise<EmployeeType[]> =>
+    apiRequest('/configuration/employee-types', { query: { includeInactive } }),
+
   designations: (includeInactive = false): Promise<NamedOption[]> =>
     apiRequest('/configuration/designations', { query: { includeInactive } }),
 

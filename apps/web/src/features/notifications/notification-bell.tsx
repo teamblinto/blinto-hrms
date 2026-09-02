@@ -186,9 +186,20 @@ export function NotificationBell(): React.JSX.Element {
         <div
           role="dialog"
           aria-label="Notifications"
-          // The panel deliberately overlaps whatever is beneath it: it is a transient
-          // surface, so pushing the page down would reflow the screen on every open.
-          className="animate-slide-up absolute right-0 z-50 mt-3 flex max-h-[min(70vh,32rem)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-line-200 bg-white shadow-float"
+          /*
+            The panel deliberately overlaps whatever is beneath it: it is a transient surface,
+            so pushing the page down would reflow the screen on every open.
+
+            Shifted right of the bell on a phone, and that is not cosmetic. The panel is
+            anchored to the bell, but the bell is not the last thing in the top bar -- the
+            avatar sits to its right. Aligning the panel's right edge with the bell's therefore
+            left it inset by the avatar, and a panel as wide as the viewport-minus-gutters then
+            hung about forty pixels off the left of the screen. The offset is exactly that
+            avatar plus its gap, so the panel lines up with the top bar instead.
+
+            From sm up there is room for the full 400px under the bell and no shift is needed.
+          */
+          className="animate-slide-up absolute -right-10 z-50 mt-3 flex max-h-[min(70vh,32rem)] w-[calc(100vw-3.5rem)] flex-col overflow-hidden rounded-2xl border border-line-200 bg-white shadow-float sm:right-0 sm:w-[min(400px,calc(100vw-2rem))]"
         >
           <header className="flex items-center justify-between gap-3 border-b border-line-200 px-4 py-3">
             <div className="flex items-center gap-2">

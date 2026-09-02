@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from 
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
   AttendancePolicy,
+  EmployeeType,
   Holiday,
   LeaveType,
   NamedOption,
@@ -87,6 +88,16 @@ export class ConfigurationController {
     @Body() dto: UpdateNamedDto,
   ): Promise<NamedOption> {
     return this.configuration.updateDesignation(id, dto);
+  }
+
+  @Get('employee-types')
+  @ApiOperation({
+    summary: 'The kinds of employment an employee can be put on',
+    description:
+      'Readable by anybody signed in, because the onboarding and profile forms need it. The flags tell a form whether to demand a duration and whether the type earns annual leave.',
+  })
+  employeeTypes(@Query() query: IncludeInactiveDto): Promise<EmployeeType[]> {
+    return this.configuration.listEmployeeTypes(query.includeInactive);
   }
 
   @Get('leave-types')

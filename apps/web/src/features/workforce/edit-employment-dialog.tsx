@@ -9,6 +9,8 @@ import { useToast } from '@/components/ui/toast-context';
 import { useDepartments, useDesignations, useUpdateEmployeeDetails } from '@/data/queries';
 import { ApiError } from '@/lib/api-client';
 
+import { EmploymentTypeFields } from './employment-type-fields';
+
 export interface EditEmploymentDialogProps {
   person: AuthenticatedUser;
   onClose: () => void;
@@ -37,6 +39,7 @@ export function EditEmploymentDialog({
   const designations = useDesignations();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
+  const [joinedOn, setJoinedOn] = useState(person.joinedOn ?? '');
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -53,6 +56,10 @@ export function EditEmploymentDialog({
       await update.mutateAsync({
         id: person.id,
         employeeId: read('employeeId'),
+        employeeTypeId: read('employeeTypeId'),
+        ...(read('employmentDurationMonths')
+          ? { employmentDurationMonths: Number(read('employmentDurationMonths')) }
+          : {}),
         joinedOn: read('joinedOn'),
         /*
          * Null rather than omitted when the select is empty, because here an empty choice is
@@ -143,7 +150,7 @@ export function EditEmploymentDialog({
         <Field
           label="Joining Date"
           required
-          hint="Earned leave is counted from this date. Changing it recounts what has been earned on the next accrual run."
+          hint="Annual leave is counted from this date. Changing it recalculates the entitlement on the next pass."
         >
           {(props) => (
             <Input
@@ -151,10 +158,17 @@ export function EditEmploymentDialog({
               required
               name="joinedOn"
               type="date"
-              defaultValue={person.joinedOn ?? ''}
+              value={joinedOn}
+              onChange={(event) => setJoinedOn(event.target.value)}
             />
           )}
         </Field>
+
+        <EmploymentTypeFields
+          defaultTypeId={person.employeeTypeId}
+          defaultDurationMonths={person.employmentDurationMonths}
+          joinedOn={joinedOn}
+        />
 
         <div className="flex flex-wrap justify-end gap-4">
           <Button variant="secondary" onClick={onClose} disabled={update.isPending}>

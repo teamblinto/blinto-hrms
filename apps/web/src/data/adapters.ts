@@ -1,6 +1,7 @@
 import type {
   Announcement as ApiAnnouncement,
   AttendanceDay,
+  AttendanceStatus,
   AuthenticatedUser,
   CalendarEntry as ApiCalendarEntry,
   LeaveBalance as ApiLeaveBalance,
@@ -18,6 +19,7 @@ import type {
   AttendanceState,
   CalendarEvent,
   CalendarEventKind,
+  ArrivalVerdict,
   CurrentUser,
   LeaveBalance,
   LeaveRequest,
@@ -105,15 +107,26 @@ export function toPerson(person: PersonSummary): Person {
   };
 }
 
+/**
+ * The three verdicts the shift policy can reach about an arrival.
+ *
+ * Every other status a day can carry -- absent, on leave, a holiday -- is not an arrival at
+ * all and falls through to `unknown`, which is why this is a partial map and not a total one.
+ */
+const ARRIVAL_VERDICT: Partial<Record<AttendanceStatus, ArrivalVerdict>> = {
+  ON_TIME: 'on-time',
+  BUFFER: 'grace',
+  LATE: 'late',
+};
+
 export function toTodayStatus(today: TodayAttendance): TodayStatus {
   return {
     workingHours: toDuration(today.workedSeconds),
     active: today.presence === 'CLOCKED_IN',
     checkInAt: toClockTime(today.firstClockInAt),
     checkOutAt: toClockTime(today.lastClockOutAt),
-    // BUFFER counts as on time for the badge: it is inside the grace period the policy
-    // allows, and the design has only an on-time and a late state.
-    onTime: today.attendanceStatus === 'ON_TIME' || today.attendanceStatus === 'BUFFER',
+    arrival: (today.attendanceStatus ? ARRIVAL_VERDICT[today.attendanceStatus] : null) ?? 'unknown',
+    minutesLate: today.minutesLate,
   };
 }
 
@@ -134,12 +147,12 @@ export function toLeaveBalance(balance: ApiLeaveBalance): LeaveBalance {
     pending: balance.reserved,
     total: balance.allocated + balance.carriedForward + balance.adjustments,
     accent: balance.color,
-    accrual: balance.accrual
+    entitlement: balance.entitlement
       ? {
-          perDays: balance.accrual.workingDaysPerDay,
-          progress: balance.accrual.progressWorkingDays,
-          untilNext: balance.accrual.workingDaysUntilNext,
-          earned: balance.accrual.earnedDays,
+          eligibleFrom: balance.entitlement.eligibilityStartDate,
+          eligibleWorkingDays: balance.entitlement.eligibleWorkingDays,
+          perDays: balance.entitlement.cycleWorkingDays,
+          prorated: balance.entitlement.prorated,
         }
       : null,
   };
@@ -229,7 +242,8 @@ const STATUS_BY_API: Record<string, RequestStatus> = {
   PENDING: 'pending',
   DRAFT: 'pending',
   REJECTED: 'rejected',
-  CANCELLED: 'rejected',
+  // Withdrawn by the employee, which is a different thing from being refused by HR.
+  CANCELLED: 'withdrawn',
 };
 
 export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {

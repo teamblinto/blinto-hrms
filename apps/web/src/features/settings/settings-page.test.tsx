@@ -111,6 +111,32 @@ describe('settings screen', () => {
     expect(screen.getByText(/Lunch/)).toBeInTheDocument();
   });
 
+  it('reads the arrival bands back with the minute each one starts on', async () => {
+    /*
+     * The question anybody typing these times has: does the minute I wrote down count?
+     *
+     * It does -- each threshold includes its own minute -- so with last arrival 9:30 and
+     * late after 9:45, the buffer runs 9:31 to 9:45 and lateness starts at 9:46. Written as
+     * "9:30 - 9:45" and "after 9:45", the screen claimed 9:30 for the on-time window and the
+     * buffer at once and left the reader guessing about 9:45.
+     */
+    const user = userEvent.setup();
+    renderSettings('HR');
+
+    await user.click(await screen.findByRole('tab', { name: /shift & working days/i }));
+    // The bands are the editor's read-back of what the fields currently say, so they appear
+    // where somebody is actually choosing the times.
+    await user.click(await screen.findByRole('button', { name: /change shift & working days/i }));
+
+    expect(await screen.findByText('9:31 am – 9:45 am')).toBeInTheDocument();
+    expect(screen.getByText('from 9:46 am')).toBeInTheDocument();
+    expect(screen.getByText('until 9:30 am')).toBeInTheDocument();
+    // And it says so in prose too, because this is the rule people ask about.
+    expect(
+      screen.getByText(/9:45 am is still within the buffer; 9:46 am counts as one minute late/i),
+    ).toBeInTheDocument();
+  });
+
   it('lets any slot be renamed, retimed, or removed -- none are privileged', async () => {
     const user = userEvent.setup();
     renderSettings('HR');

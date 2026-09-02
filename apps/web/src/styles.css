@@ -262,6 +262,26 @@
   }
 
   /*
+   * Scrolls without drawing a bar.
+   *
+   * For a strip of controls rather than a region of content -- the settings tabs, which
+   * scroll sideways on a narrow screen. A scrollbar there had nowhere to sit: the strip is
+   * only as tall as the buttons, so the bar was drawn across the bottom of the tabs
+   * themselves.
+   *
+   * Losing the bar costs less here than it would on a table, because the affordance survives
+   * elsewhere: a tab cut off at the edge shows there is more, touch scrolling is unaffected,
+   * and the strip already answers the arrow keys.
+   */
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  /*
    * Turns a data table into a stack of cards on narrow screens.
    *
    * A table of eight columns cannot be made to fit a 375px phone, and the usual answer --

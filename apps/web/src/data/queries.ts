@@ -161,6 +161,20 @@ export function useEmployeeAttendance(userId: string, from: string, to: string, 
   });
 }
 
+/**
+ * The leave types the signed-in employee may apply for.
+ *
+ * Distinct from {@link useLeaveTypes}, which is the configuration list Settings edits. This
+ * one is narrowed by the employee's own employment type, so the request form never offers a
+ * choice the server would refuse.
+ */
+export function useAvailableLeaveTypes() {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'types', 'available'],
+    queryFn: () => leaveApi.availableTypes(),
+  });
+}
+
 export function useLeaveTypes(includeInactive = false) {
   return useQuery({
     queryKey: [...queryKeys.configuration, 'leave-types', includeInactive],
@@ -175,6 +189,19 @@ export function useDepartments() {
     queryKey: [...queryKeys.configuration, 'departments'],
     queryFn: () => configurationApi.departments(),
     staleTime: 5 * 60_000,
+  });
+}
+
+/**
+ * The employee types, for the forms that have to choose one.
+ *
+ * Cached hard: the set is seeded and changes about never, and three dialogs ask for it.
+ */
+export function useEmployeeTypes() {
+  return useQuery({
+    queryKey: [...queryKeys.configuration, 'employee-types'],
+    queryFn: () => configurationApi.employeeTypes(),
+    staleTime: Number.POSITIVE_INFINITY,
   });
 }
 
@@ -671,16 +698,16 @@ function useConfigurationInvalidation(...extra: readonly (readonly string[])[]) 
 }
 
 /**
- * Applies earned leave immediately.
+ * Recalculates annual leave entitlements immediately.
  *
- * Invalidates leave and both dashboards, because a credit changes a balance, the employee's
- * own card, and the HR panel's progress line all at once.
+ * Invalidates leave and both dashboards, because an entitlement change moves a balance, the
+ * employee's own card, and the HR panel all at once.
  */
-export function useRunAccrual() {
+export function useRecalculateEntitlements() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () => leaveApi.runAccrual(),
+    mutationFn: () => leaveApi.recalculateEntitlements(),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.leave }),

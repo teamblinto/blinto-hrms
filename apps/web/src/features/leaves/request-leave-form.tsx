@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Input, Radio, Select, Textarea } from '@/components/ui/input';
-import { useLeaveTypes } from '@/data/queries';
+import { useAvailableLeaveTypes } from '@/data/queries';
 
 export interface RequestLeaveFormProps {
   /**
@@ -60,7 +60,9 @@ export function RequestLeaveForm({
   // Read once per render rather than memoised: it only has to be right at the moment the
   // picker opens, and a form left open across midnight should tighten, not keep yesterday.
   const minDate = today();
-  const { data: leaveTypes = [], isPending: typesPending } = useLeaveTypes();
+  // What this employee may apply for, not what the organisation offers: a probationer is
+  // restricted to sick leave, and the form should not present the rest.
+  const { data: leaveTypes = [], isPending: typesPending } = useAvailableLeaveTypes();
 
   // The value carried by the form is the leave type's id, because that is what the API
   // expects; the label is whatever HR named it.

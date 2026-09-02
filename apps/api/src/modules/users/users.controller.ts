@@ -117,6 +117,11 @@ export class UsersController {
     const user = await this.users.create({
       email: dto.email,
       employeeId: dto.employeeId,
+      ...(await this.users.resolveEmployment({
+        employeeTypeId: dto.employeeTypeId,
+        joinedOn: dto.joinedOn,
+        employmentDurationMonths: dto.employmentDurationMonths ?? null,
+      })),
       firstName: dto.firstName,
       lastName: dto.lastName,
       role,
@@ -194,6 +199,8 @@ export class UsersController {
 
     const user = await this.users.approveSignup(id, {
       employeeId: dto.employeeId,
+      employeeTypeId: dto.employeeTypeId,
+      employmentDurationMonths: dto.employmentDurationMonths ?? null,
       role,
       departmentId: dto.departmentId ?? null,
       designationId: dto.designationId ?? null,

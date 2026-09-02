@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildUser, mockApi } from '@/test/api-mock';
+import { buildDashboard, buildUser, mockApi } from '@/test/api-mock';
 
 import { App } from './app';
 
@@ -248,17 +248,80 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: /today’s status/i })).toBeInTheDocument();
   });
 
-  it('shows today’s late arrivals with a monthly tally, to an employee', async () => {
-    // Every role sees this panel. Lateness already reaches everybody through the clock-in
-    // notifications, so restricting it to managers would hide nothing.
-    mockApi({ user: buildUser('EMPLOYEE') });
+  it('shows today’s late arrivals with a monthly tally, to HR', async () => {
+    mockApi({ user: buildUser('HR') });
     renderApp('/dashboard');
 
     expect(await screen.findByRole('heading', { name: /late today/i })).toBeInTheDocument();
     expect(screen.getByText('Mukta Rahman')).toBeInTheDocument();
-    // 18 minutes past their own on-time threshold, and their third late day this month.
+    // 18 minutes past the point lateness begins, and their third late day this month.
     expect(screen.getByText(/18m late/)).toBeInTheDocument();
     expect(screen.getByTitle(/3 late days in August 2026/i)).toBeInTheDocument();
+  });
+
+  it('does not show an employee who else was late today', async () => {
+    /*
+     * Who arrived late, and how far past their threshold, is somebody's record rather than a
+     * shared fact about the day -- and it is read by the people whose job it is to act on it.
+     * The board beside it stays open to everybody, because "who is in right now" is how you
+     * find a colleague.
+     *
+     * The server sends `lateToday` as null to an employee, so the panel is absent rather
+     * than hidden: the names never reach the browser, where a hidden panel could still be
+     * read out of the response.
+     */
+    mockApi({ user: buildUser('EMPLOYEE') });
+    renderApp('/dashboard');
+
+    // The dashboard has painted, so the absence below is the rule and not a slow render.
+    expect(await screen.findByRole('heading', { name: /workforce status/i })).toBeInTheDocument();
+
+    expect(screen.queryByRole('heading', { name: /late today/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Mukta Rahman')).not.toBeInTheDocument();
+  });
+
+  it('tells an employee how late they were, on their own card', async () => {
+    // Their own lateness is theirs to see: it is the one thing the Late Today panel would
+    // have told them that they still need to know.
+    const dashboard = buildDashboard('EMPLOYEE');
+
+    mockApi({
+      user: buildUser('EMPLOYEE'),
+      routes: {
+        '/dashboard/me': {
+          ...dashboard,
+          today: { ...dashboard.today, attendanceStatus: 'LATE', minutesLate: 18 },
+        },
+      },
+    });
+    renderApp('/dashboard');
+
+    // No ambiguity about which card these came from: an employee is not shown Late Today,
+    // so the only lateness anywhere on this page is their own.
+    expect(await screen.findByText('Late')).toBeInTheDocument();
+    expect(screen.getByText('18m late')).toBeInTheDocument();
+  });
+
+  it('separates the grace period from being on time', async () => {
+    // BUFFER used to read as "On Time", which told somebody their arrival was earlier than
+    // it was and left the grace period invisible to the only person it is granted to.
+    const dashboard = buildDashboard('EMPLOYEE');
+
+    mockApi({
+      user: buildUser('EMPLOYEE'),
+      routes: {
+        '/dashboard/me': {
+          ...dashboard,
+          today: { ...dashboard.today, attendanceStatus: 'BUFFER', minutesLate: null },
+        },
+      },
+    });
+    renderApp('/dashboard');
+
+    expect(await screen.findByText('Within Grace')).toBeInTheDocument();
+    expect(screen.queryByText('On Time')).not.toBeInTheDocument();
+    // Nothing to charge them for: the grace period is granted, not counted.
+    expect(screen.queryByText(/late$/)).not.toBeInTheDocument();
   });
 
   it('asks only for the signed-in employee’s leave, even as HR', async () => {
