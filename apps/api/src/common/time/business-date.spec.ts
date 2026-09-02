@@ -2,7 +2,7 @@ import {
   addDays,
   businessDate,
   businessTime,
-  compareClockTime,
+  compareClockMinute,
   datesBetween,
   isoWeekday,
   leaveYearOf,
@@ -56,9 +56,31 @@ describe('business dates', () => {
   });
 
   it('compares clock times regardless of whether seconds are present', () => {
-    expect(compareClockTime('08:29', '08:30:00')).toBeLessThan(0);
-    expect(compareClockTime('08:30', '08:30:00')).toBe(0);
-    expect(compareClockTime('08:44:59', '08:45:00')).toBeLessThan(0);
-    expect(compareClockTime('08:46', '08:45:00')).toBeGreaterThan(0);
+    expect(compareClockMinute('08:29', '08:30:00')).toBeLessThan(0);
+    expect(compareClockMinute('08:30', '08:30:00')).toBe(0);
+    expect(compareClockMinute('08:44:59', '08:45:00')).toBeLessThan(0);
+    expect(compareClockMinute('08:46', '08:45:00')).toBeGreaterThan(0);
+  });
+
+  it('treats the whole minute a threshold names as being that minute', () => {
+    /*
+     * A threshold is a minute, not an instant.
+     *
+     * Compared to the second, an arrival at 08:30:14 was fourteen seconds late against an
+     * 08:30 threshold, and 08:45:59 was a whole minute past an 08:45 one -- both of them
+     * inside the minute the organisation had written down. Nobody watching a clock tick to
+     * 08:45 believes they have missed 08:45.
+     */
+    expect(compareClockMinute('08:30:14', '08:30:00')).toBe(0);
+    expect(compareClockMinute('08:30:59', '08:30')).toBe(0);
+    expect(compareClockMinute('08:45:59', '08:45:00')).toBe(0);
+  });
+
+  it('answers in whole minutes past, so the difference is the count', () => {
+    // What the late-minutes figure is built on: one minute past 08:45 is 08:46, and it is
+    // one, not sixty-nine seconds rounded to something.
+    expect(compareClockMinute('08:46:00', '08:45:00')).toBe(1);
+    expect(compareClockMinute('08:46:59', '08:45:00')).toBe(1);
+    expect(compareClockMinute('09:15:00', '08:45:00')).toBe(30);
   });
 });

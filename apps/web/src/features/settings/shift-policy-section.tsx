@@ -10,7 +10,14 @@ import { useToast } from '@/components/ui/toast-context';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 
-import { describeWeekend, formatClock, toTimeInput, WEEKDAYS } from './settings-format';
+import {
+  describeWeekend,
+  formatClock,
+  minuteAfter,
+  sameMinute,
+  toTimeInput,
+  WEEKDAYS,
+} from './settings-format';
 import { SaveError, SettingsPanel } from './settings-shared';
 
 /** Tomorrow, as `YYYY-MM-DD`. The earliest a new policy version may start. */
@@ -382,8 +389,19 @@ function Stat({
   );
 }
 
-/** Reads the arrival rules back as three plain outcomes. */
+/**
+ * Reads the arrival rules back as three plain outcomes.
+ *
+ * Each threshold includes the minute it names, so each band starts on the minute after the
+ * previous one ends. Written as `08:30 – 08:45`, the grace period appeared to start on the
+ * same minute the on-time window ended, and "after 08:45" left the reader to work out
+ * whether 08:45 itself counted -- the one question anybody setting these times asks.
+ */
 function DayTimeline({ form }: { form: PolicyForm }): React.JSX.Element {
+  // Equal thresholds are a valid policy and mean no grace at all. Naming a window would put
+  // an empty range on the screen -- `08:31 – 08:30` -- so it says so instead.
+  const noGrace = sameMinute(form.onTimeUntil, form.bufferUntil);
+
   const rows: readonly { label: string; window: string; tone: string }[] = [
     {
       label: 'On time',
@@ -392,12 +410,14 @@ function DayTimeline({ form }: { form: PolicyForm }): React.JSX.Element {
     },
     {
       label: 'Within buffer',
-      window: `${formatClock(form.onTimeUntil)} – ${formatClock(form.bufferUntil)}`,
+      window: noGrace
+        ? 'none'
+        : `${formatClock(minuteAfter(form.onTimeUntil))} – ${formatClock(form.bufferUntil)}`,
       tone: 'bg-warning-50 text-warning-600 ring-warning-500/25',
     },
     {
       label: 'Late',
-      window: `after ${formatClock(form.bufferUntil)}`,
+      window: `from ${formatClock(minuteAfter(form.bufferUntil))}`,
       tone: 'bg-danger-50 text-danger-700 ring-danger-500/20',
     },
   ];
@@ -420,13 +440,17 @@ function DayTimeline({ form }: { form: PolicyForm }): React.JSX.Element {
       </ul>
       <p className="mt-2.5 text-xs leading-relaxed text-ink-400">
         {/*
-          Names the threshold the figures are actually measured from.
+          Answers the two questions these fields raise, in the times HR just typed.
 
-          It said "last arrival", which stopped being true when the count was corrected to
-          begin where lateness begins -- and the grace period between the two is exactly the
-          span this sentence would have had somebody charged for.
+          Where the count starts from: it said "last arrival", which stopped being true when
+          lateness was corrected to be measured from where lateness begins -- and the grace
+          period between the two is exactly the span the old sentence had people charged for.
+
+          And whether the late-after minute itself counts, which is the question somebody
+          setting 08:45 actually has. It does not: the minute is granted, and the one after
+          it is the first that is late.
         */}
-        {`Minutes late are counted from ${formatClock(form.bufferUntil)}, the late-after time. The grace period before it is not counted against anyone.`}
+        {`Arriving at ${formatClock(form.bufferUntil)} is still within the buffer; ${formatClock(minuteAfter(form.bufferUntil))} counts as one minute late. The grace period before it is never counted against anyone.`}
       </p>
     </div>
   );

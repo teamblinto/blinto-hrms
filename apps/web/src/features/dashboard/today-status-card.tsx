@@ -25,7 +25,7 @@ import { formatDuration } from '@/lib/format';
 const ARRIVAL_BADGE: Record<ArrivalVerdict, { label: string; className: string }> = {
   'on-time': { label: 'On Time', className: 'bg-success-600 text-white' },
   grace: { label: 'Within Grace', className: 'bg-warning-600 text-white' },
-  late: { label: 'Late', className: 'bg-danger-500 text-white' },
+  late: { label: 'Late', className: 'bg-red-200 text-green-500 ' },
   // No verdict on the record. Saying nothing beats guessing, and guessing here meant "Late".
   unknown: { label: 'Checked In', className: '' },
 };

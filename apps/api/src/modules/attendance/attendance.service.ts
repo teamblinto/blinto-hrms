@@ -15,7 +15,7 @@ import {
   addDays,
   businessDate,
   businessTime,
-  compareClockTime,
+  compareClockMinute,
   isoWeekday,
 } from '../../common/time/business-date';
 import {
@@ -482,12 +482,14 @@ export class AttendanceService {
     }
 
     const timezone = await this.settings.timezone();
-    const seconds = compareClockTime(
+    const minutes = compareClockMinute(
       businessTime(timezone, record.firstClockInAt),
       version.bufferUntil,
     );
 
-    return seconds > 0 ? Math.round(seconds / 60) : null;
+    // Already whole minutes past the threshold minute, so nothing to divide or round: with
+    // late after 08:45, an arrival anywhere in 08:46 is one minute late and not two.
+    return minutes > 0 ? minutes : null;
   }
 
   /**
@@ -548,13 +550,14 @@ export class AttendanceService {
       const version = record.policyVersionId ? versionById.get(record.policyVersionId) : undefined;
 
       if (version && record.firstClockInAt) {
-        // From "Late after", not "Last arrival" -- the same correction as the daily card, and
-        // it has to match, or a month's total would disagree with the days that make it up.
-        const seconds = compareClockTime(
+        // From "Late after", not "Last arrival", and to the minute -- the same calculation as
+        // the daily card, which it has to be, or a month's total would disagree with the days
+        // that make it up.
+        const minutes = compareClockMinute(
           businessTime(timezone, record.firstClockInAt),
           version.bufferUntil,
         );
-        row.totalMinutesLate += seconds > 0 ? Math.round(seconds / 60) : 0;
+        row.totalMinutesLate += minutes > 0 ? minutes : 0;
       }
 
       byUser.set(record.userId, row);
@@ -745,17 +748,30 @@ export class AttendanceService {
   }
 }
 
-/** ON_TIME up to the cutoff, BUFFER up to the buffer end, LATE after that. */
+/**
+ * ON_TIME through the last-arrival minute, BUFFER through the late-after minute, LATE from
+ * the minute after that.
+ *
+ * Both thresholds include the minute they name, and both are read to the minute. With last
+ * arrival 08:30 and late after 08:45: 08:30 is on time, the grace period begins at 08:31,
+ * 08:45 is still inside it, and lateness starts at 08:46.
+ *
+ * That is what a threshold means to the person it is written for -- a clock reading 08:45
+ * does not say how many seconds have passed, and nobody arriving on that minute thinks they
+ * are late. Compared to the second, every arrival in the first minute of a band fell into the
+ * next one: 08:30:20 lost its on-time status twenty seconds in, and 08:45:30 was recorded
+ * LATE by half a minute against a policy whose own wording granted 08:45.
+ */
 export function classifyArrival(
   clockInTime: string,
   onTimeUntil: string,
   bufferUntil: string,
 ): AttendanceStatus {
-  if (compareClockTime(clockInTime, onTimeUntil) <= 0) {
+  if (compareClockMinute(clockInTime, onTimeUntil) <= 0) {
     return AttendanceStatus.ON_TIME;
   }
 
-  return compareClockTime(clockInTime, bufferUntil) <= 0
+  return compareClockMinute(clockInTime, bufferUntil) <= 0
     ? AttendanceStatus.BUFFER
     : AttendanceStatus.LATE;
 }

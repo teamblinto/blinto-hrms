@@ -146,18 +146,32 @@ export function leaveYearOf(date: string, startMonth: number): number {
 }
 
 /**
- * Compares a `HH:MM(:SS)` clock time against a policy threshold.
+ * Compares a `HH:MM(:SS)` clock time against a policy threshold, to the minute.
  *
- * Returns a negative number when `time` is earlier, zero when equal, positive when
- * later. Both are normalised to seconds first, because a policy stores `08:30:00` while
- * a formatter may produce `08:30`.
+ * Negative when `time` falls in an earlier minute, zero when in the same one, positive when
+ * in a later one -- and the result is itself a count of minutes, so a positive answer is how
+ * many minutes past the threshold the time is.
+ *
+ * Seconds are dropped from both sides rather than compared, because a threshold names a
+ * minute and not an instant. "Last arrival 08:30" means the whole of 08:30 is on time and
+ * grace begins at 08:31; "late after 08:45" means 08:45 is still inside the grace period and
+ * lateness starts at 08:46. Comparing to the second contradicted both: an arrival at 08:30:14
+ * was fourteen seconds past its own threshold, so somebody who clocked in during the very
+ * minute HR had written down was recorded as having missed it.
+ *
+ * Truncating is what makes the thresholds inclusive of the minute they name, which is how
+ * anybody reading a clock understands them -- a wall clock showing 08:45 does not say
+ * whether thirty seconds have passed, and nobody arriving then believes they are late.
+ *
+ * Both sides are normalised first, because a policy stores `08:30:00` while a formatter may
+ * produce `08:30`.
  */
-export function compareClockTime(time: string, threshold: string): number {
-  return toSeconds(time) - toSeconds(threshold);
+export function compareClockMinute(time: string, threshold: string): number {
+  return toMinutes(time) - toMinutes(threshold);
 }
 
-function toSeconds(value: string): number {
-  const [hours = '0', minutes = '0', seconds = '0'] = value.split(':');
+function toMinutes(value: string): number {
+  const [hours = '0', minutes = '0'] = value.split(':');
 
-  return Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+  return Number(hours) * 60 + Number(minutes);
 }
