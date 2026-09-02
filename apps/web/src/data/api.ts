@@ -198,6 +198,14 @@ export interface EmployeeEmploymentBody {
   employeeId?: string;
   employeeTypeId?: string;
   employmentDurationMonths?: number;
+  /**
+   * The day a probation ended, for somebody who served one before this system existed.
+   *
+   * Nullable, unlike the joining date: an empty field is a statement that there was no
+   * qualifying period, which puts annual leave back on the joining date and is the only way
+   * to retract a date entered by mistake.
+   */
+  employmentPeriodEndDate?: string | null;
   departmentId?: string | null;
   designationId?: string | null;
   joinedOn?: string;

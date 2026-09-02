@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildUser, LEAVE_TYPES, mockApi } from '@/test/api-mock';
+import { buildUser, EMPLOYEE_TYPES, LEAVE_TYPES, mockApi } from '@/test/api-mock';
 
 const TARGET_ID = '99999999-9999-4999-8999-999999999999';
 
@@ -95,9 +96,11 @@ function renderDetails(
   role: 'ADMIN' | 'HR' | 'EMPLOYEE' = 'HR',
   /** Paths to leave unmocked, so the mock refuses them the way the server would. */
   refuse: readonly string[] = [],
+  /** The employee's own record, for the tests that turn on a field of it. */
+  target: unknown = TARGET,
 ): void {
   const routes: Record<string, unknown> = {
-    [`/users/${TARGET_ID}`]: TARGET,
+    [`/users/${TARGET_ID}`]: target,
     [`/leave/balances/${TARGET_ID}`]: BALANCES,
     [`/attendance/users/${TARGET_ID}`]: ATTENDANCE,
     '/leave/requests': LEAVE_HISTORY,
@@ -155,6 +158,76 @@ describe('employee details', () => {
     expect(await screen.findByText('EMP-0042')).toBeInTheDocument();
     expect(screen.queryByText('BLT-0042')).not.toBeInTheDocument();
     expect(screen.queryByText('#BLT-0042')).not.toBeInTheDocument();
+  });
+
+  it('says what kind of employment this is and when annual leave starts counting', async () => {
+    /*
+     * The pair HR checks after recording somebody's history.
+     *
+     * Neither was on this page. Annual leave is counted in office working days from the
+     * eligibility date, so a probation recorded as ending on the wrong day is a wrong
+     * balance -- and the difference between counting from the joining date and counting from
+     * the end of a six-month probation is most of a year of entitlement, with nothing on
+     * screen to tell the two apart.
+     */
+    renderDetails('HR', [], {
+      ...TARGET,
+      employeeTypeName: 'Full-Time',
+      employmentPeriodEndDate: '2025-08-16',
+      annualLeaveEligibleFrom: '2025-08-16',
+    });
+
+    expect(await screen.findByText('Full-Time')).toBeInTheDocument();
+    expect(screen.getByText('Aug 16, 2025')).toBeInTheDocument();
+    // Their joining date is also on the page, so the eligibility date has to be the other
+    // one -- the whole point being that they differ.
+    expect(screen.getByText('Feb 17, 2025')).toBeInTheDocument();
+  });
+
+  it('says an internship earns none rather than showing a blank', async () => {
+    renderDetails('HR', [], {
+      ...TARGET,
+      employeeTypeName: 'Intern',
+      employmentDurationMonths: 6,
+      annualLeaveEligibleFrom: null,
+    });
+
+    expect(await screen.findByText('Earns none')).toBeInTheDocument();
+    expect(screen.getByText('Intern · 6 months')).toBeInTheDocument();
+  });
+
+  it('asks when probation ended, for somebody who served one before this system existed', async () => {
+    /*
+     * The reason this field exists.
+     *
+     * An organisation adopting this software has staff who joined years ago and finished
+     * probation long before any of it was installed. There is no earlier record to inherit
+     * the date from, and their joining date is the wrong answer -- months of it carried no
+     * annual leave. So they are recorded as Full-Time, which is what they are now, with the
+     * day probation ended stated outright.
+     */
+    const user = userEvent.setup();
+    renderDetails('HR', [], { ...TARGET, employeeTypeId: EMPLOYEE_TYPES[0]!.id });
+
+    await user.click(await screen.findByRole('button', { name: /edit details/i }));
+
+    expect(await screen.findByLabelText(/probation ended on/i)).toBeInTheDocument();
+    // Optional, and what an empty one means is written where it will be read.
+    expect(
+      screen.getByText(/leave empty and annual leave counts from the joining date/i),
+    ).toBeInTheDocument();
+  });
+
+  it('asks for a duration instead when the period has not finished', async () => {
+    // A probation still running derives its own end date from its months. Asking for both
+    // would let the row hold a duration and an end date that disagree.
+    const user = userEvent.setup();
+    renderDetails('HR', [], { ...TARGET, employeeTypeId: EMPLOYEE_TYPES[1]!.id });
+
+    await user.click(await screen.findByRole('button', { name: /edit details/i }));
+
+    expect(await screen.findByLabelText(/duration \(months\)/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/probation ended on/i)).not.toBeInTheDocument();
   });
 
   it('shows their real leave balances and leave history', async () => {

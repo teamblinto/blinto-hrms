@@ -60,6 +60,16 @@ export function EditEmploymentDialog({
         ...(read('employmentDurationMonths')
           ? { employmentDurationMonths: Number(read('employmentDurationMonths')) }
           : {}),
+        /*
+         * Null rather than omitted when empty, for the same reason the department is: an
+         * empty field here is a statement, not a refusal to answer. It says this person
+         * served no qualifying period, which puts annual leave back on their joining date --
+         * and it is the only way to take back a probation date entered by mistake.
+         *
+         * Harmless on a type that derives its own period: the server reads this only where
+         * there is no duration to derive from, so the two can never disagree.
+         */
+        employmentPeriodEndDate: read('employmentPeriodEndDate') || null,
         joinedOn: read('joinedOn'),
         /*
          * Null rather than omitted when the select is empty, because here an empty choice is
@@ -167,6 +177,7 @@ export function EditEmploymentDialog({
         <EmploymentTypeFields
           defaultTypeId={person.employeeTypeId}
           defaultDurationMonths={person.employmentDurationMonths}
+          defaultPeriodEndDate={person.employmentPeriodEndDate}
           joinedOn={joinedOn}
         />
 

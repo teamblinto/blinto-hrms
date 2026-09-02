@@ -166,6 +166,11 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
         ...(read('employmentDurationMonths')
           ? { employmentDurationMonths: Number(read('employmentDurationMonths')) }
           : {}),
+        // Set only when HR recorded a probation that has already ended. Omitted rather than
+        // nulled: on a new record there is nothing to take back.
+        ...(read('employmentPeriodEndDate')
+          ? { employmentPeriodEndDate: read('employmentPeriodEndDate') }
+          : {}),
         role: (read('role') || 'EMPLOYEE') as 'ADMIN' | 'HR' | 'EMPLOYEE',
         departmentId: read('departmentId') || null,
         designationId: read('designationId') || null,

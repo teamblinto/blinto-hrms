@@ -100,6 +100,7 @@ interface Harness {
     findRemovedByEmail: ReturnType<typeof vi.fn>;
     resolveEmployment: ReturnType<typeof vi.fn>;
     countByRole: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
   };
   tokens: { revokeAllForUser: ReturnType<typeof vi.fn> };
   audit: { record: ReturnType<typeof vi.fn> };
@@ -130,6 +131,7 @@ function harness(target: Row, adminCount = 2): Harness {
     }),
     // Guards the "last administrator" rule; two by default so it never fires by accident.
     countByRole: vi.fn().mockResolvedValue(adminCount),
+    update: vi.fn().mockResolvedValue(target),
   };
   const tokens = { revokeAllForUser: vi.fn().mockResolvedValue(1) };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
@@ -169,6 +171,55 @@ const EMPLOYEE_ID = 'EMP-1042';
  * type it is does not matter to anything asserted below.
  */
 const EMPLOYEE_TYPE_ID = '55555555-5555-4555-8555-555555555555';
+
+describe('editing your own profile', () => {
+  /*
+   * The self-service route takes the same DTO HR uses, so what it refuses is the whole
+   * boundary between a profile and an employment.
+   *
+   * The employment type and its dates were missing from that refusal, and they decide annual
+   * leave: the type says whether any is earned and after what qualifying period, and the
+   * period end is the day counting starts. An employee who sent them here could move
+   * themselves from Probation to Full-Time, or state that their probation ended on their
+   * joining date, and take the entitlement for every month it actually carried none.
+   */
+  const employmentFields: readonly { name: string; body: Record<string, unknown> }[] = [
+    { name: 'department', body: { departmentId: null } },
+    { name: 'job title', body: { designationId: null } },
+    { name: 'joining date', body: { joinedOn: '2020-01-01' } },
+    { name: 'employee ID', body: { employeeId: 'EMP-9999' } },
+    { name: 'employee type', body: { employeeTypeId: EMPLOYEE_TYPE_ID } },
+    { name: 'employment duration', body: { employmentDurationMonths: 1 } },
+    { name: 'probation end date', body: { employmentPeriodEndDate: '2020-01-01' } },
+  ];
+
+  for (const field of employmentFields) {
+    it(`refuses an employee changing their own ${field.name}`, async () => {
+      const { controller, users } = harness(buildRow());
+
+      await expect(
+        controller.updateMe(field.body, buildActor(Role.EMPLOYEE, 'target-id')),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      // Nothing written: the refusal has to come before the update, not be corrected after.
+      expect(users.update).not.toHaveBeenCalled();
+    });
+  }
+
+  it('still lets somebody change the parts that are theirs', async () => {
+    const { controller, users } = harness(buildRow());
+
+    await controller.updateMe(
+      { firstName: 'Imran', phone: '+880 1700 000000' },
+      buildActor(Role.EMPLOYEE, 'target-id'),
+    );
+
+    expect(users.update).toHaveBeenCalledWith('target-id', {
+      firstName: 'Imran',
+      phone: '+880 1700 000000',
+    });
+  });
+});
 
 describe('UsersController access levels', () => {
   describe('approving a signup', () => {

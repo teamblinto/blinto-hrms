@@ -62,6 +62,11 @@ export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JS
         ...(read('employmentDurationMonths')
           ? { employmentDurationMonths: Number(read('employmentDurationMonths')) }
           : {}),
+        // Set only when HR recorded a probation that has already ended. Omitted rather than
+        // nulled: on a new record there is nothing to take back.
+        ...(read('employmentPeriodEndDate')
+          ? { employmentPeriodEndDate: read('employmentPeriodEndDate') }
+          : {}),
         firstName: read('firstName'),
         lastName: read('lastName'),
         email: read('email').toLowerCase(),
