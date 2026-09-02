@@ -533,10 +533,23 @@ export class UsersService {
     return { items, total };
   }
 
-  /** Every active account, for the workforce board and head counts. */
-  findAllActive(): Promise<User[]> {
+  /**
+   * The workforce: every active account except the administrators.
+   *
+   * An administrator is the person who runs the system rather than somebody whose
+   * attendance the office tracks, and listing them on a board that answers "who is in"
+   * mixed the two up -- an owner who never clocks in sat among the staff as permanently
+   * absent, and the present-versus-total figures counted somebody nobody expected to be
+   * there. Excluded here rather than in each caller, so the board, its counters and the
+   * head count above them can never disagree about who is being counted.
+   *
+   * By role rather than by a flag on the row: the exclusion follows the account, so
+   * promoting an employee to administrator removes them from the board and demoting them
+   * puts them back, with nothing to remember to update.
+   */
+  findWorkforce(): Promise<User[]> {
     return this.users.find({
-      where: { status: UserStatus.ACTIVE },
+      where: { status: UserStatus.ACTIVE, role: Not(Role.ADMIN) },
       relations: PROFILE_RELATIONS,
       order: { firstName: 'ASC' },
     });
@@ -669,8 +682,15 @@ export class UsersService {
     return this.users.countBy({ role, status: UserStatus.ACTIVE });
   }
 
-  countActive(): Promise<number> {
-    return this.users.countBy({ status: UserStatus.ACTIVE });
+  /**
+   * How many people the workforce board is about, counted the same way it lists them.
+   *
+   * Administrators excluded, matching {@link findWorkforce}. The head count sits directly
+   * above "present today", which comes from the board: counting a wider population here
+   * than the board counts there would put two figures side by side that cannot be compared.
+   */
+  countWorkforce(): Promise<number> {
+    return this.users.countBy({ status: UserStatus.ACTIVE, role: Not(Role.ADMIN) });
   }
 
   /**

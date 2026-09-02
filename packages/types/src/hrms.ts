@@ -142,6 +142,15 @@ export interface TodayAttendance {
   lastClockOutAt: string | null;
   /** Includes time elapsed in an open session at the moment of the request. */
   workedSeconds: number;
+  /**
+   * Minutes past the moment lateness begins, when `attendanceStatus` is `LATE`.
+   *
+   * Measured from the policy's "Late after" and not its "Last arrival", exactly as
+   * {@link LateArrival.minutesLate} is: the same clock-in must not read as one figure on
+   * your own card and another on HR's. Null on any day that is not late, and on a record
+   * too old to carry the policy version it was judged against.
+   */
+  minutesLate: number | null;
   shiftStartTime: string | null;
   sessions: AttendanceSessionSummary[];
 }
@@ -326,12 +335,19 @@ export interface EmployeeDashboard {
   lastWorkingDays: AttendanceDay[];
   workforce: WorkforceStatus;
   /**
-   * Shown to every role, deliberately.
+   * Who arrived late today -- for HR and administrators only, and `null` for everybody else.
    *
-   * Lateness is already visible to everyone through the clock-in notifications, so keeping
-   * it from the dashboard would hide nothing while making the board less useful.
+   * Null rather than an empty list, because the two are different answers: an empty list
+   * means everybody was on time, while null means this viewer is not shown other people's
+   * arrival times at all. A client that conflated them would tell an employee the office had
+   * been punctual on a morning half of it was late.
+   *
+   * The panel names colleagues and says how far past their own threshold each of them was,
+   * which is a manager's view of somebody's record rather than a shared fact about the day.
+   * The workforce board beside it stays open to everyone -- "who is in right now" is what
+   * anybody needs in order to find a colleague -- and your own lateness is on your own card.
    */
-  lateToday: LateArrivalsToday;
+  lateToday: LateArrivalsToday | null;
 }
 
 /** The Team Operations header tiles. */

@@ -29,10 +29,15 @@ function tallyTone(days: number): string {
 /**
  * Today's late arrivals, beside the workforce board.
  *
- * Shown to every role rather than to managers only. Lateness already reaches everybody
- * through the clock-in notifications, so restricting this panel would hide nothing while
- * making the dashboard less useful — and a board that shows who is in ought to show who
- * started late.
+ * For HR and administrators. The server settles that by sending `lateToday` as null to
+ * anybody else, so this panel is simply not rendered for them rather than being hidden from
+ * them in the markup.
+ *
+ * The distinction it turns on: the board beside it says who is in right now, which is a
+ * shared fact anybody may need in order to find a colleague, while this names people and
+ * says how far past their own threshold each of them arrived — somebody's record, read by
+ * the people whose job it is to act on it. An employee sees their own arrival, and their own
+ * minutes, on Today's Status.
  *
  * The monthly count carries no stored state: it is counted from attendance records per
  * request, which is why it starts again at zero on the first of the month without anything

@@ -419,7 +419,14 @@ function DayTimeline({ form }: { form: PolicyForm }): React.JSX.Element {
         ))}
       </ul>
       <p className="mt-2.5 text-xs leading-relaxed text-ink-400">
-        {`Minutes late are counted from ${formatClock(form.onTimeUntil)}, the last arrival time.`}
+        {/*
+          Names the threshold the figures are actually measured from.
+
+          It said "last arrival", which stopped being true when the count was corrected to
+          begin where lateness begins -- and the grace period between the two is exactly the
+          span this sentence would have had somebody charged for.
+        */}
+        {`Minutes late are counted from ${formatClock(form.bufferUntil)}, the late-after time. The grace period before it is not counted against anyone.`}
       </p>
     </div>
   );

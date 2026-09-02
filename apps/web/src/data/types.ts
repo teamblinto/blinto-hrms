@@ -146,12 +146,28 @@ export interface WorkingDay {
   status: 'Present' | 'Absent' | 'Leave';
 }
 
+/**
+ * How today's arrival was judged against the shift policy.
+ *
+ * Three verdicts rather than the on-time-or-late pair this replaces, because the policy has
+ * three and the missing one was the grace period. Somebody who arrived inside it was shown
+ * "On Time" while HR's own panel did not list them as late either -- true, but it left the
+ * grace period invisible to the only person it was granted to.
+ *
+ * `unknown` is for a day with no verdict on it: a clock-in on a record too old to carry the
+ * policy version it was judged against. The badge stays neutral there rather than guessing,
+ * since the previous shape had no way to say "no idea" and defaulted such a day to "Late".
+ */
+export type ArrivalVerdict = 'on-time' | 'grace' | 'late' | 'unknown';
+
 export interface TodayStatus {
   workingHours: string;
   active: boolean;
   checkInAt: string | null;
   checkOutAt: string | null;
-  onTime: boolean;
+  arrival: ArrivalVerdict;
+  /** Minutes past the policy's "Late after", when `arrival` is `late`. Null otherwise. */
+  minutesLate: number | null;
 }
 
 export interface LeaveRequest {

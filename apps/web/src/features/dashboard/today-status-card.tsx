@@ -6,8 +6,29 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
-import type { TodayStatus } from '@/data/types';
+import type { ArrivalVerdict, TodayStatus } from '@/data/types';
 import { cn } from '@/lib/cn';
+import { formatDuration } from '@/lib/format';
+
+/**
+ * The badge on your own check-in, one per verdict.
+ *
+ * This is where an employee learns they were late, and it is the only place they do: the
+ * Late Today panel names colleagues and belongs to HR. So the three outcomes are told apart
+ * here rather than collapsed -- being inside the grace period is not the same as being on
+ * time, and being told "On Time" on a morning the policy recorded as grace teaches somebody
+ * their arrival was earlier than it was.
+ *
+ * Solid fills, matching the "Completed" badge on the row below rather than the pale pills
+ * used in tables: this card is read at a glance from across a phone screen.
+ */
+const ARRIVAL_BADGE: Record<ArrivalVerdict, { label: string; className: string }> = {
+  'on-time': { label: 'On Time', className: 'bg-success-600 text-white' },
+  grace: { label: 'Within Grace', className: 'bg-warning-600 text-white' },
+  late: { label: 'Late', className: 'bg-danger-500 text-white' },
+  // No verdict on the record. Saying nothing beats guessing, and guessing here meant "Late".
+  unknown: { label: 'Checked In', className: '' },
+};
 
 export interface TodayStatusCardProps {
   status: TodayStatus;
@@ -53,9 +74,26 @@ export function TodayStatusCard({
             highlighted={!checkedIn}
             trailing={
               checkedIn ? (
-                <Badge tone="success" className="bg-success-600 text-white">
-                  {status.onTime ? 'On Time' : 'Late'}
-                </Badge>
+                <div className="flex flex-col items-end gap-1">
+                  <Badge
+                    tone={status.arrival === 'unknown' ? 'neutral' : 'success'}
+                    className={ARRIVAL_BADGE[status.arrival].className}
+                  >
+                    {ARRIVAL_BADGE[status.arrival].label}
+                  </Badge>
+                  {/*
+                    How late, directly under the word Late.
+                    Measured from "Late after", so the grace period the policy grants is not
+                    charged back -- the same figure, from the same calculation, that HR reads
+                    on their own panel. Rendered only when there is one, which is only ever
+                    on a late day.
+                  */}
+                  {status.minutesLate === null ? null : (
+                    <span className="text-xs font-semibold text-danger-700 tabular-nums">
+                      {`${formatDuration(status.minutesLate)} late`}
+                    </span>
+                  )}
+                </div>
               ) : (
                 <Button size="sm" onClick={onCheckIn}>
                   Check In

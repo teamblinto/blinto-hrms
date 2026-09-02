@@ -220,6 +220,15 @@ export class AttendanceService {
         (total, session) => total + elapsedSeconds(session.startedAt, session.endedAt),
         0,
       ),
+      /*
+       * How late they were, on their own card.
+       *
+       * The same calculation the Late Today panel uses, so somebody who is told "18m late"
+       * by HR reads 18m on their own dashboard. Null for every arrival that was not late:
+       * the helper measures from the moment lateness begins, so an on-time or in-grace
+       * clock-in produces nothing rather than a negative number to be hidden later.
+       */
+      minutesLate: record ? await this.minutesLate(record) : null,
       shiftStartTime: policyVersion?.workStartTime ?? null,
       sessions: sessions.map((session) => ({
         id: session.id,
@@ -320,7 +329,11 @@ export class AttendanceService {
   }
 
   /**
-   * The Workforce Status panel: everyone active, with where they are right now.
+   * The Workforce Status panel: the workforce, with where each of them is right now.
+   *
+   * Administrators are not on it. `findWorkforce` decides that, and the counts below are
+   * derived from the same list, so the legend can never describe a different population
+   * from the rows beneath it.
    *
    * Three queries regardless of head count -- the roster, today's open sessions, and
    * today's approved leave -- rather than one per person.
@@ -328,7 +341,7 @@ export class AttendanceService {
   async workforceStatus(): Promise<WorkforceStatus> {
     const timezone = await this.settings.timezone();
     const today = businessDate(timezone, new Date());
-    const employees = await this.users.findAllActive();
+    const employees = await this.users.findWorkforce();
 
     const records = await this.records.find({
       where: { attendanceDate: today },
