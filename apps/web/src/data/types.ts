@@ -18,7 +18,15 @@ export type AttendanceState = 'clocked-in' | 'clocked-out' | 'on-leave' | 'not-s
 
 export type LeaveKind = 'annual' | 'sick' | 'personal' | 'casual' | 'compensatory' | 'maternity';
 
-export type RequestStatus = 'approved' | 'pending' | 'rejected';
+/**
+ * What became of a leave request.
+ *
+ * `withdrawn` is the employee taking their own request back, and it is deliberately not
+ * `rejected`: one is a decision somebody made about them, the other is a decision they made
+ * themselves, and showing the first when the second happened misrepresents the record to
+ * everybody who reads it afterwards.
+ */
+export type RequestStatus = 'approved' | 'pending' | 'rejected' | 'withdrawn';
 
 export type PayrollStatus = 'approved' | 'pending' | 'on-hold';
 
@@ -75,23 +83,23 @@ export interface CurrentUser extends Person {
 }
 
 /**
- * Progress toward the next earned day, for a leave type that accrues rather than being
+ * How a year's entitlement was worked out, for a leave type that is earned rather than
  * granted outright.
  *
  * The figures come from the server and are nobody's to set: HR chooses how many office
- * working days earn a day, and the count is what has actually elapsed since the employee
- * joined. Present so a total that grows on its own can be shown as "12 / 18 working days"
- * instead of appearing to change for no reason.
+ * working days earn a day, and the rest follows from the employee's eligible period.
+ * Present so a prorated figure can be explained -- "9 days" always invites the question of
+ * why it is not the full year.
  */
-export interface LeaveAccrualProgress {
-  /** Office working days that earn one day. */
+export interface LeaveEntitlementBreakdown {
+  /** The first day this employee could earn against, or null if they never could. */
+  eligibleFrom: string | null;
+  /** Office working days between that date and the end of the leave year. */
+  eligibleWorkingDays: number;
+  /** Office working days that earn one day of leave. */
   perDays: number;
-  /** Working days into the current cycle: 0 up to `perDays - 1`. */
-  progress: number;
-  /** Working days still to elapse before the next day is credited. */
-  untilNext: number;
-  /** Days earned so far this leave year. */
-  earned: number;
+  /** Whether this is a part year, because eligibility began after the year did. */
+  prorated: boolean;
 }
 
 export interface LeaveBalance {
@@ -111,7 +119,7 @@ export interface LeaveBalance {
   /** Colour for the progress bar fill, supplied by the leave type. */
   accent: string;
   /** Set only when the type is earned rather than granted. */
-  accrual?: LeaveAccrualProgress | null;
+  entitlement?: LeaveEntitlementBreakdown | null;
 }
 
 export interface WorkforceMember extends Person {
@@ -138,12 +146,28 @@ export interface WorkingDay {
   status: 'Present' | 'Absent' | 'Leave';
 }
 
+/**
+ * How today's arrival was judged against the shift policy.
+ *
+ * Three verdicts rather than the on-time-or-late pair this replaces, because the policy has
+ * three and the missing one was the grace period. Somebody who arrived inside it was shown
+ * "On Time" while HR's own panel did not list them as late either -- true, but it left the
+ * grace period invisible to the only person it was granted to.
+ *
+ * `unknown` is for a day with no verdict on it: a clock-in on a record too old to carry the
+ * policy version it was judged against. The badge stays neutral there rather than guessing,
+ * since the previous shape had no way to say "no idea" and defaulted such a day to "Late".
+ */
+export type ArrivalVerdict = 'on-time' | 'grace' | 'late' | 'unknown';
+
 export interface TodayStatus {
   workingHours: string;
   active: boolean;
   checkInAt: string | null;
   checkOutAt: string | null;
-  onTime: boolean;
+  arrival: ArrivalVerdict;
+  /** Minutes past the policy's "Late after", when `arrival` is `late`. Null otherwise. */
+  minutesLate: number | null;
 }
 
 export interface LeaveRequest {

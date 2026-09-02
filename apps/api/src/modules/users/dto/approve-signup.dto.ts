@@ -1,12 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
+import { Type } from 'class-transformer';
 import {
   IsDateString,
   IsEnum,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 
@@ -37,6 +41,31 @@ export class ApproveSignupDto {
   @MaxLength(30)
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   employeeId!: string;
+
+  /**
+   * What kind of employment this is.
+   *
+   * Required, because annual leave cannot be computed without it: a probationer earns
+   * nothing until probation ends and an intern earns nothing at all, and an account with no
+   * type would quietly fall back to earning from its joining date.
+   */
+  @ApiProperty({ format: 'uuid', description: 'From GET /configuration/employee-types.' })
+  @IsUUID()
+  employeeTypeId!: string;
+
+  /**
+   * How long a probation, internship, or contract runs.
+   *
+   * Required by the types that say so, and refused with the type named if it is missing. The
+   * period end date is worked out from this rather than entered, so the two cannot disagree.
+   */
+  @ApiPropertyOptional({ example: 3, minimum: 1, maximum: 120 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  employmentDurationMonths?: number;
 
   @ApiPropertyOptional({ enum: ['ADMIN', 'HR', 'EMPLOYEE'], default: 'EMPLOYEE' })
   @IsOptional()

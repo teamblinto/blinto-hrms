@@ -79,6 +79,53 @@ export function addDays(date: string, days: number): string {
     .slice(0, 10);
 }
 
+/**
+ * Shifts a business date by whole months, clamping to the end of the target month.
+ *
+ * 31 January plus one month is 28 February, not 3 March. The naive form -- setting the month
+ * and letting the runtime roll the overflow forward -- is what produces the 3rd, and it turns
+ * a probation that should end at the end of a month into one that ends a few days into the
+ * next.
+ *
+ * Used to derive the end of a probation, internship, or contract from the duration HR typed,
+ * so the end date and the duration can never disagree.
+ */
+export function addMonths(date: string, months: number): string {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  const day = Number(date.slice(8, 10));
+
+  const target = new Date(Date.UTC(year, month - 1 + months, 1, 12));
+  // Day 0 of the following month is the last day of the target month.
+  const lastDayOfTarget = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0, 12),
+  ).getUTCDate();
+
+  return new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(day, lastDayOfTarget), 12),
+  )
+    .toISOString()
+    .slice(0, 10);
+}
+
+/**
+ * The last day of a probation, internship, or contract, from a duration in months.
+ *
+ * Three months from 1 April ends on 30 June, not 1 July: the period runs up to the day
+ * before the same date recurs. Null when there is nothing to compute from, which is the
+ * ordinary case for permanent staff.
+ *
+ * Derived rather than entered, because a duration and an end date typed separately can
+ * disagree, and the one somebody reads is then a coin toss.
+ */
+export function employmentPeriodEnd(joinedOn: string | null, months: number | null): string | null {
+  if (!joinedOn || months === null || months <= 0) {
+    return null;
+  }
+
+  return addDays(addMonths(joinedOn, months), -1);
+}
+
 /** Calendar year of a business date. */
 export function yearOf(date: string): number {
   return Number(date.slice(0, 4));
@@ -99,18 +146,32 @@ export function leaveYearOf(date: string, startMonth: number): number {
 }
 
 /**
- * Compares a `HH:MM(:SS)` clock time against a policy threshold.
+ * Compares a `HH:MM(:SS)` clock time against a policy threshold, to the minute.
  *
- * Returns a negative number when `time` is earlier, zero when equal, positive when
- * later. Both are normalised to seconds first, because a policy stores `08:30:00` while
- * a formatter may produce `08:30`.
+ * Negative when `time` falls in an earlier minute, zero when in the same one, positive when
+ * in a later one -- and the result is itself a count of minutes, so a positive answer is how
+ * many minutes past the threshold the time is.
+ *
+ * Seconds are dropped from both sides rather than compared, because a threshold names a
+ * minute and not an instant. "Last arrival 08:30" means the whole of 08:30 is on time and
+ * grace begins at 08:31; "late after 08:45" means 08:45 is still inside the grace period and
+ * lateness starts at 08:46. Comparing to the second contradicted both: an arrival at 08:30:14
+ * was fourteen seconds past its own threshold, so somebody who clocked in during the very
+ * minute HR had written down was recorded as having missed it.
+ *
+ * Truncating is what makes the thresholds inclusive of the minute they name, which is how
+ * anybody reading a clock understands them -- a wall clock showing 08:45 does not say
+ * whether thirty seconds have passed, and nobody arriving then believes they are late.
+ *
+ * Both sides are normalised first, because a policy stores `08:30:00` while a formatter may
+ * produce `08:30`.
  */
-export function compareClockTime(time: string, threshold: string): number {
-  return toSeconds(time) - toSeconds(threshold);
+export function compareClockMinute(time: string, threshold: string): number {
+  return toMinutes(time) - toMinutes(threshold);
 }
 
-function toSeconds(value: string): number {
-  const [hours = '0', minutes = '0', seconds = '0'] = value.split(':');
+function toMinutes(value: string): number {
+  const [hours = '0', minutes = '0'] = value.split(':');
 
-  return Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+  return Number(hours) * 60 + Number(minutes);
 }

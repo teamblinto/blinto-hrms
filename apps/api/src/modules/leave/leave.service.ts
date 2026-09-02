@@ -7,7 +7,12 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { LeaveAccrual, LeaveBalance, LeaveRequest as LeaveRequestResponse } from '@repo/types';
+import type {
+  LeaveBalance,
+  LeaveType,
+  LeaveEntitlementBreakdown,
+  LeaveRequest as LeaveRequestResponse,
+} from '@repo/types';
 import {
   DataSource,
   In,
@@ -24,11 +29,12 @@ import {
   leaveYearOf,
 } from '../../common/time/business-date';
 import {
+  EmployeeTypeEntity,
   HolidayEntity,
-  LeaveAccrualProgressEntity,
   LeaveBalanceEntity,
   LeaveBalanceTransactionEntity,
   LeaveRequestDayEntity,
+  LeaveEntitlementEntity,
   LeaveRequestEntity,
   LeaveTypeEntity,
 } from '../../database/entities';
@@ -41,7 +47,9 @@ import {
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { NotificationEvent } from '../notifications/notification-events';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
+import { toLeaveType } from '../configuration/configuration.service';
 import { toPersonSummary } from '../users/user.mapper';
+import { leaveYearStart } from './working-calendar';
 import { UsersService } from '../users/users.service';
 
 /** Statuses that hold or consume balance, and so block an overlapping request. */
@@ -103,8 +111,10 @@ export class LeaveService {
     private readonly leaveTypes: Repository<LeaveTypeEntity>,
     @InjectRepository(HolidayEntity)
     private readonly holidays: Repository<HolidayEntity>,
-    @InjectRepository(LeaveAccrualProgressEntity)
-    private readonly accrualProgress: Repository<LeaveAccrualProgressEntity>,
+    @InjectRepository(EmployeeTypeEntity)
+    private readonly employeeTypes: Repository<EmployeeTypeEntity>,
+    @InjectRepository(LeaveEntitlementEntity)
+    private readonly entitlements: Repository<LeaveEntitlementEntity>,
     private readonly users: UsersService,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
@@ -120,10 +130,18 @@ export class LeaveService {
    */
   async balancesFor(userId: string, leaveYear?: number): Promise<LeaveBalance[]> {
     const year = leaveYear ?? (await this.currentLeaveYear());
-    const types = await this.leaveTypes.find({
+    const allowed = await this.allowedLeaveTypeIds(userId);
+    const allTypes = await this.leaveTypes.find({
       where: { isActive: true },
       order: { displayOrder: 'ASC' },
     });
+    /*
+     * A balance is only shown for leave the employee could actually take.
+     *
+     * A probationer seeing an Annual Leave card reading zero would be told, wrongly, that
+     * they have run out -- when the truth is that the type is not open to them at all.
+     */
+    const types = allTypes.filter((type) => !allowed || allowed.has(type.id));
     const stored = await this.balances.find({ where: { userId, leaveYear: year } });
 
     // Days consumed and days held are read from the requests themselves rather than by
@@ -141,10 +159,10 @@ export class LeaveService {
     // How far the accrual job has counted, for the types that earn rather than being granted.
     // Read here so one balance request answers both "how many days" and "how close to the
     // next one", which is what stops a number that grows on its own looking arbitrary.
-    const accrualRows = await this.accrualProgress.find({ where: { userId, leaveYear: year } });
+    const entitlementRows = await this.entitlements.find({ where: { userId, leaveYear: year } });
 
     const storedByType = new Map(stored.map((balance) => [balance.leaveTypeId, balance]));
-    const accrualByType = new Map(accrualRows.map((row) => [row.leaveTypeId, row]));
+    const entitlementByType = new Map(entitlementRows.map((row) => [row.leaveTypeId, row]));
 
     return types.map((type) => {
       const balance = storedByType.get(type.id);
@@ -189,9 +207,59 @@ export class LeaveService {
         // separately in `reserved` so a screen can show them, but a request that may yet
         // be refused must not read as though it had already been taken.
         remaining: allocated + carriedForward + adjustment - used,
-        accrual: accrues ? toAccrual(accrualRate, accrualByType.get(type.id) ?? null) : null,
+        entitlement: accrues
+          ? toEntitlementBreakdown(accrualRate, entitlementByType.get(type.id) ?? null)
+          : null,
       };
     });
+  }
+
+  /**
+   * The leave types this employee may apply for, or null when they may apply for any.
+   *
+   * Null rather than "every id" on purpose: the unrestricted case is the common one, and a
+   * set built from the whole table would have to be rebuilt every time a leave type was
+   * added. Null says "do not filter", which is both cheaper and what the empty join table
+   * actually means.
+   *
+   * The restriction lives on the employee *type*, so a probationer is limited because their
+   * employment says so, not because anything here knows what probation is. Widening it to
+   * include unpaid leave is a row, not a release.
+   */
+  private async allowedLeaveTypeIds(userId: string): Promise<ReadonlySet<string> | null> {
+    const user = await this.users.getById(userId);
+
+    if (!user.employeeTypeId) {
+      return null;
+    }
+
+    const employeeType = await this.employeeTypes.findOne({
+      where: { id: user.employeeTypeId },
+      relations: { allowedLeaveTypes: true },
+    });
+
+    if (!employeeType || employeeType.allowedLeaveTypes.length === 0) {
+      return null;
+    }
+
+    return new Set(employeeType.allowedLeaveTypes.map((type) => type.id));
+  }
+
+  /**
+   * The leave types this employee may actually apply for.
+   *
+   * The request form asks this rather than the configuration list, which is every type the
+   * organisation has. Offering a probationer a choice the server will refuse is worse than
+   * not offering it: they fill the form in before finding out.
+   */
+  async availableLeaveTypes(userId: string): Promise<LeaveType[]> {
+    const allowed = await this.allowedLeaveTypeIds(userId);
+    const types = await this.leaveTypes.find({
+      where: { isActive: true },
+      order: { displayOrder: 'ASC', name: 'ASC' },
+    });
+
+    return types.filter((type) => !allowed || allowed.has(type.id)).map(toLeaveType);
   }
 
   async findOne(id: string): Promise<LeaveRequestResponse> {
@@ -310,6 +378,8 @@ export class LeaveService {
     if (!leaveType) {
       throw new NotFoundException('Leave type not found or no longer available.');
     }
+
+    await this.assertLeaveTypeAllowed(input.userId, leaveType);
 
     await this.assertNoOverlap(input.userId, input.startDate, input.endDate);
 
@@ -941,6 +1011,26 @@ export class LeaveService {
     }
   }
 
+  /**
+   * Refuses a leave type this employee's employment does not open to them.
+   *
+   * Checked on the server as well as hidden in the form, because a form is a suggestion: the
+   * request could be replayed, and the type could be narrowed between somebody opening the
+   * page and submitting it.
+   */
+  private async assertLeaveTypeAllowed(userId: string, leaveType: LeaveTypeEntity): Promise<void> {
+    const allowed = await this.allowedLeaveTypeIds(userId);
+
+    if (!allowed || allowed.has(leaveType.id)) {
+      return;
+    }
+
+    throw new ForbiddenException({
+      code: 'LEAVE_TYPE_NOT_AVAILABLE',
+      message: `${leaveType.name} is not available on your employment type.`,
+    });
+  }
+
   private assertNotSelfReview(request: LeaveRequestEntity, actorUserId: string): void {
     if (request.userId === actorUserId) {
       throw new ForbiddenException('You cannot decide your own leave request.');
@@ -1037,25 +1127,32 @@ export class LeaveService {
 }
 
 /**
- * Progress toward the next earned day.
+ * How a year's entitlement was reached.
  *
- * An absent progress row is not an error: it simply means the accrual job has not looked at
- * this employee yet, so nothing has been counted and nothing earned.
+ * An absent row is not an error: it means the entitlement pass has not looked at this
+ * employee yet, which is the honest reading of "nothing computed yet".
  */
-function toAccrual(rate: number, progress: LeaveAccrualProgressEntity | null): LeaveAccrual {
-  const countedWorkingDays = progress?.countedWorkingDays ?? 0;
-  // Where in the current cycle they are. The remainder, not the total, is what a progress
-  // indicator has to show once more than one day has been earned.
-  const progressWorkingDays = countedWorkingDays % rate;
-
+function toEntitlementBreakdown(
+  cycleWorkingDays: number,
+  row: LeaveEntitlementEntity | null,
+): LeaveEntitlementBreakdown {
   return {
-    workingDaysPerDay: rate,
-    countedWorkingDays,
-    progressWorkingDays,
-    workingDaysUntilNext: rate - progressWorkingDays,
-    earnedDays: progress?.creditedDays ?? 0,
-    countingFrom: progress?.countingFrom ?? null,
-    countedThrough: progress?.lastCountedDate ?? null,
+    eligibilityStartDate: row?.eligibilityStartDate ?? null,
+    eligibleWorkingDays: row?.eligibleWorkingDays ?? 0,
+    // Falls back to the leave type's own cycle, so a screen can state the rule even before
+    // the first pass has computed anything for this employee.
+    cycleWorkingDays: row?.cycleWorkingDays ?? cycleWorkingDays,
+    roundingPolicy: row?.roundingPolicy ?? 'FLOOR',
+    /*
+     * A part year, judged by whether eligibility began after the leave year did.
+     *
+     * Decided here rather than left to the client, because the client would need the
+     * organisation's leave-year start month to work it out -- and a screen assuming January
+     * would quietly mislabel every entitlement under a fiscal year.
+     */
+    prorated: row?.eligibilityStartDate
+      ? row.eligibilityStartDate > leaveYearStart(row.leaveYear, 1)
+      : false,
   };
 }
 

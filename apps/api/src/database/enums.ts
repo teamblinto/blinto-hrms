@@ -113,6 +113,30 @@ export type LeaveTransactionType = (typeof LeaveTransactionType)[keyof typeof Le
 
 export const LEAVE_TRANSACTION_TYPE_VALUES = Object.values(LeaveTransactionType);
 
+/**
+ * How a fractional entitlement becomes a number of days.
+ *
+ * 240 working days over a 14-day cycle is 17.14, and what an organisation does with the
+ * remainder is a policy decision rather than an arithmetic one -- so it is stored and chosen
+ * rather than decided quietly in a service. FLOOR never grants a day that was not earned,
+ * which is why it is the default; the others exist because a company may prefer to round in
+ * the employee's favour, and that is not this system's call to make.
+ */
+export const LeaveRoundingPolicy = {
+  /** 17.14 becomes 17. Never grants an unearned day. */
+  FLOOR: 'FLOOR',
+  /** 17.14 becomes 18. */
+  CEIL: 'CEIL',
+  /** 17.14 becomes 17; 17.6 becomes 18. */
+  NEAREST: 'NEAREST',
+  /** 17.14 becomes 17.0; 17.4 becomes 17.5. Half-day granularity. */
+  HALF_DAY: 'HALF_DAY',
+} as const;
+
+export type LeaveRoundingPolicy = (typeof LeaveRoundingPolicy)[keyof typeof LeaveRoundingPolicy];
+
+export const LEAVE_ROUNDING_POLICY_VALUES = Object.values(LeaveRoundingPolicy);
+
 /** Why a calendar day inside a leave range was not counted against the balance. */
 export const NonWorkingReason = {
   WEEKEND: 'WEEKEND',

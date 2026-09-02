@@ -1,5 +1,12 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+
+import { resolveEmploymentDates } from './employment';
 import {
   DataSource,
   ILike,
@@ -22,6 +29,7 @@ import { nextEmployeeCode } from '../../database/employee-code';
 import {
   AttendancePolicyEntity,
   AttendancePolicyVersionEntity,
+  EmployeeTypeEntity,
   UserEntity,
   type User,
 } from '../../database/entities';
@@ -30,6 +38,10 @@ import { AuthErrorCode } from '../auth/auth.constants';
 
 export interface CreateUserInput {
   email: string;
+  employeeTypeId?: string | null;
+  employmentDurationMonths?: number | null;
+  employmentPeriodStartDate?: string | null;
+  employmentPeriodEndDate?: string | null;
   /** The company's own identifier. Null only for the seeded administrator. */
   employeeId?: string | null;
   /**
@@ -63,6 +75,8 @@ export interface GoogleSignupInput {
 export interface ApproveSignupInput {
   /** The company's own identifier, entered by the approver. */
   employeeId: string;
+  employeeTypeId: string;
+  employmentDurationMonths?: number | null;
   role: Role;
   departmentId: string | null;
   designationId: string | null;
@@ -71,7 +85,33 @@ export interface ApproveSignupInput {
   approvedById: string;
 }
 
+/** What the caller says about somebody's employment; the period dates are derived. */
+export interface EmploymentInput {
+  employeeTypeId: string;
+  joinedOn: string | null;
+  employmentDurationMonths?: number | null;
+  /**
+   * The period end this employee already had, when one is being replaced.
+   *
+   * Carries the intern-to-permanent case. A type that needs no duration of its own inherits
+   * the end of the period that just finished, so annual leave starts when the internship
+   * did, not when the person first walked in.
+   */
+  previousPeriodEndDate?: string | null;
+}
+
+/** The derived fields, ready to write. */
+export interface ResolvedEmployment {
+  employeeTypeId: string;
+  employmentDurationMonths: number | null;
+  employmentPeriodStartDate: string | null;
+  employmentPeriodEndDate: string | null;
+  annualLeaveEligibleFrom: string | null;
+}
+
 export interface UpdateUserInput {
+  employeeTypeId?: string;
+  employmentDurationMonths?: number | null;
   /** HR may correct it, and must be able to: existing accounts have none. */
   employeeId?: string;
   firstName?: string;
@@ -116,6 +156,8 @@ export class UsersService {
   constructor(
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
+    @InjectRepository(EmployeeTypeEntity)
+    private readonly employeeTypes: Repository<EmployeeTypeEntity>,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -139,6 +181,10 @@ export class UsersService {
           employeeCode: await nextEmployeeCode(manager),
           email: input.email,
           employeeId: input.employeeId ?? null,
+          employeeTypeId: input.employeeTypeId ?? null,
+          employmentDurationMonths: input.employmentDurationMonths ?? null,
+          employmentPeriodStartDate: input.employmentPeriodStartDate ?? null,
+          employmentPeriodEndDate: input.employmentPeriodEndDate ?? null,
           passwordHash: input.passwordHash ?? null,
           firstName: input.firstName,
           lastName: input.lastName,
@@ -172,6 +218,41 @@ export class UsersService {
 
       throw error;
     }
+  }
+
+  /**
+   * Turns a chosen employee type and a duration into the fields actually stored.
+   *
+   * The end date is never accepted from a caller: it is worked out here from the joining
+   * date and the duration, so the two can never disagree on screen. A type that demands a
+   * duration and is given none is refused by name, because "duration is required" tells
+   * somebody nothing about which of the five they picked.
+   */
+  async resolveEmployment(input: EmploymentInput): Promise<ResolvedEmployment> {
+    const type = await this.employeeTypes.findOne({ where: { id: input.employeeTypeId } });
+
+    if (!type) {
+      throw new NotFoundException('That employee type does not exist.');
+    }
+
+    const months = input.employmentDurationMonths ?? null;
+
+    if (type.requiresDuration && (months === null || months <= 0)) {
+      throw new BadRequestException({
+        code: 'EMPLOYMENT_DURATION_REQUIRED',
+        message: `${type.name} needs a duration in months, so the period end date can be worked out.`,
+      });
+    }
+
+    return {
+      employeeTypeId: type.id,
+      ...resolveEmploymentDates({
+        joinedOn: input.joinedOn,
+        durationMonths: months,
+        policy: type,
+        previousPeriodEndDate: input.previousPeriodEndDate ?? null,
+      }),
+    };
   }
 
   findByEmail(email: string): Promise<User | null> {
@@ -336,6 +417,11 @@ export class UsersService {
           designationId: input.designationId,
           joinedOn: input.joinedOn,
           employeeId: input.employeeId,
+          ...(await this.resolveEmployment({
+            employeeTypeId: input.employeeTypeId,
+            joinedOn: input.joinedOn,
+            employmentDurationMonths: input.employmentDurationMonths ?? null,
+          })),
           employeeCode: await nextEmployeeCode(manager),
           approvedById: input.approvedById,
           approvedAt: new Date(),
@@ -447,10 +533,23 @@ export class UsersService {
     return { items, total };
   }
 
-  /** Every active account, for the workforce board and head counts. */
-  findAllActive(): Promise<User[]> {
+  /**
+   * The workforce: every active account except the administrators.
+   *
+   * An administrator is the person who runs the system rather than somebody whose
+   * attendance the office tracks, and listing them on a board that answers "who is in"
+   * mixed the two up -- an owner who never clocks in sat among the staff as permanently
+   * absent, and the present-versus-total figures counted somebody nobody expected to be
+   * there. Excluded here rather than in each caller, so the board, its counters and the
+   * head count above them can never disagree about who is being counted.
+   *
+   * By role rather than by a flag on the row: the exclusion follows the account, so
+   * promoting an employee to administrator removes them from the board and demoting them
+   * puts them back, with nothing to remember to update.
+   */
+  findWorkforce(): Promise<User[]> {
     return this.users.find({
-      where: { status: UserStatus.ACTIVE },
+      where: { status: UserStatus.ACTIVE, role: Not(Role.ADMIN) },
       relations: PROFILE_RELATIONS,
       order: { firstName: 'ASC' },
     });
@@ -469,6 +568,39 @@ export class UsersService {
   }
 
   private async applyUpdate(id: string, input: UpdateUserInput): Promise<User> {
+    /*
+     * The period is re-derived whenever anything it depends on moves.
+     *
+     * Three inputs feed it -- the type, the duration, and the joining date -- and a change to
+     * any one of them makes a stored end date wrong. Correcting a joining date without this
+     * would leave a probation ending relative to the old one, which is exactly the kind of
+     * quietly stale figure the end date is computed rather than typed to avoid.
+     */
+    const touchesEmployment =
+      input.employeeTypeId !== undefined ||
+      input.employmentDurationMonths !== undefined ||
+      input.joinedOn !== undefined;
+
+    if (touchesEmployment) {
+      const current = await this.getById(id);
+      const employeeTypeId = input.employeeTypeId ?? current.employeeTypeId;
+
+      if (employeeTypeId) {
+        Object.assign(
+          input,
+          await this.resolveEmployment({
+            employeeTypeId,
+            joinedOn: input.joinedOn ?? current.joinedOn,
+            employmentDurationMonths:
+              input.employmentDurationMonths ?? current.employmentDurationMonths,
+            // What they were on before. Only read when the incoming type needs no duration
+            // of its own, which is exactly the promotion case.
+            previousPeriodEndDate: current.employmentPeriodEndDate,
+          }),
+        );
+      }
+    }
+
     await this.users.update({ id }, input);
 
     return this.getById(id);
@@ -550,8 +682,15 @@ export class UsersService {
     return this.users.countBy({ role, status: UserStatus.ACTIVE });
   }
 
-  countActive(): Promise<number> {
-    return this.users.countBy({ status: UserStatus.ACTIVE });
+  /**
+   * How many people the workforce board is about, counted the same way it lists them.
+   *
+   * Administrators excluded, matching {@link findWorkforce}. The head count sits directly
+   * above "present today", which comes from the board: counting a wider population here
+   * than the board counts there would put two figures side by side that cannot be compared.
+   */
+  countWorkforce(): Promise<number> {
+    return this.users.countBy({ status: UserStatus.ACTIVE, role: Not(Role.ADMIN) });
   }
 
   /**

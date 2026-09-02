@@ -60,6 +60,17 @@ export interface AuthenticatedUser extends PersonSummary {
   departmentId: string | null;
   designationId: string | null;
   joinedOn: string | null;
+  /** The kind of employment. Decides annual leave, and which leave can be applied for. */
+  employeeTypeId: string | null;
+  employeeTypeName: string | null;
+  /** Months of probation, internship, or contract. Null when the type needs none. */
+  employmentDurationMonths: number | null;
+  /**
+   * Last day of that period, computed from the joining date and the duration.
+   *
+   * Never entered by hand: a duration and an end date typed separately can disagree.
+   */
+  employmentPeriodEndDate: string | null;
   lastLoginAt: string | null;
   createdAt: string;
   /** Shift start from the attendance policy in force, e.g. "08:30". */
@@ -140,6 +151,10 @@ export interface PendingSignup {
  * anything for HR to type.
  */
 export interface CreateEmployeeInput {
+  /** The kind of employment. Required: annual leave cannot be computed without it. */
+  employeeTypeId: string;
+  /** Months of probation, internship, or contract. Required by the types that say so. */
+  employmentDurationMonths?: number;
   firstName: string;
   lastName: string;
   email: string;
@@ -157,6 +172,11 @@ export interface CreateEmployeeInput {
 export interface ApproveSignupInput {
   /** The company's own identifier for this person. Required, and unique across staff. */
   employeeId: string;
+  /** The kind of employment. Required: annual leave cannot be computed without it. */
+  employeeTypeId: string;
+  /** Months of probation, internship, or contract. Required by the types that say so. */
+  employmentDurationMonths?: number;
+
   role: Role;
   departmentId: string | null;
   designationId: string | null;

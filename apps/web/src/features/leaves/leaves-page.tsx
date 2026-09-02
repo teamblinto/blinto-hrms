@@ -38,8 +38,18 @@ const KIND_ICON: Record<LeaveKind, string> = {
   sick: leaveSick,
 };
 
-const ROW_ACTION_ICON = { approved: eyeIcon, pending: pencilIcon, rejected: infoIcon } as const;
-const ROW_ACTION_LABEL = { approved: 'View', pending: 'Edit', rejected: 'Details' } as const;
+const ROW_ACTION_ICON = {
+  approved: eyeIcon,
+  pending: pencilIcon,
+  rejected: infoIcon,
+  withdrawn: infoIcon,
+} as const;
+const ROW_ACTION_LABEL = {
+  approved: 'View',
+  pending: 'Edit',
+  rejected: 'Details',
+  withdrawn: 'Details',
+} as const;
 
 const PAGE_SIZE = 3;
 

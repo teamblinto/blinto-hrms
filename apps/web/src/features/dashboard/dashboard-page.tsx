@@ -69,6 +69,23 @@ export function DashboardPage(): React.JSX.Element {
     });
   }
 
+  /*
+   * Late Today is HR's and the administrators' panel, and the server decides that.
+   *
+   * `lateToday` is null for everybody else -- not an empty list, which would mean the office
+   * was punctual -- so there is nothing here to hide and nothing to hide it from. An employee
+   * sees their own arrival on their own card instead, where being late is a fact about them
+   * rather than a list of colleagues.
+   */
+  const board = (
+    <WorkforceStatusCard
+      members={members}
+      presentCount={data.workforce.presentCount}
+      onLeaveCount={data.workforce.onLeaveCount}
+    />
+  );
+  const lateToday = data.lateToday;
+
   const clockedIn = data.today.presence === 'CLOCKED_IN';
   const toggleClock = (): void => {
     clockFor(clockedIn ? 'out' : 'in');
@@ -98,6 +115,9 @@ export function DashboardPage(): React.JSX.Element {
         now", and neither needs half a screen to do it -- while the right half is the card
         about you.
 
+        For an employee, who is not shown the late arrivals, the board takes the left half
+        alone rather than sitting in a two-column grid with an empty column beside it.
+
         Stacked below that, and the card about you comes first. It is the only one on the
         dashboard with something to press: burying Clock In under two panels of other
         people's whereabouts meant scrolling most of a phone screen to start your own day.
@@ -120,14 +140,14 @@ export function DashboardPage(): React.JSX.Element {
           }}
         />
 
-        <div className="grid gap-5 sm:grid-cols-2 sm:gap-6">
-          <WorkforceStatusCard
-            members={members}
-            presentCount={data.workforce.presentCount}
-            onLeaveCount={data.workforce.onLeaveCount}
-          />
-          <LateArrivalsCard lateToday={data.lateToday} />
-        </div>
+        {lateToday === null ? (
+          board
+        ) : (
+          <div className="grid gap-5 sm:grid-cols-2 sm:gap-6">
+            {board}
+            <LateArrivalsCard lateToday={lateToday} />
+          </div>
+        )}
       </div>
 
       {/*

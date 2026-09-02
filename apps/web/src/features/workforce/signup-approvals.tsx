@@ -17,6 +17,7 @@ import {
 import { useCurrentUser } from '@/features/auth/session-context';
 
 import { assignableAccessLevels } from './access-levels';
+import { EmploymentTypeFields } from './employment-type-fields';
 import { useToast } from '@/components/ui/toast-context';
 import { ApiError } from '@/lib/api-client';
 
@@ -140,6 +141,7 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
   const approve = useApproveSignup();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
+  const [joinedOn, setJoinedOn] = useState('');
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -160,6 +162,10 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
         // afterwards. The joining date is the exception -- earned leave counts from it, so the
         // field is required and the server refuses an approval without one.
         employeeId: read('employeeId'),
+        employeeTypeId: read('employeeTypeId'),
+        ...(read('employmentDurationMonths')
+          ? { employmentDurationMonths: Number(read('employmentDurationMonths')) }
+          : {}),
         role: (read('role') || 'EMPLOYEE') as 'ADMIN' | 'HR' | 'EMPLOYEE',
         departmentId: read('departmentId') || null,
         designationId: read('designationId') || null,
@@ -256,10 +262,21 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
         <Field
           label="Joining Date"
           required
-          hint="Earned leave is counted from this date, so it cannot be left for later."
+          hint="Annual leave is counted from this date, so it cannot be left for later."
         >
-          {(props) => <Input {...props} required name="joinedOn" type="date" />}
+          {(props) => (
+            <Input
+              {...props}
+              required
+              name="joinedOn"
+              type="date"
+              value={joinedOn}
+              onChange={(event) => setJoinedOn(event.target.value)}
+            />
+          )}
         </Field>
+
+        <EmploymentTypeFields joinedOn={joinedOn} />
 
         <div className="flex flex-wrap justify-end gap-4">
           <Button variant="secondary" onClick={onClose}>

@@ -10,6 +10,7 @@ import { useCurrentUser } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
 
 import { assignableAccessLevels } from './access-levels';
+import { EmploymentTypeFields } from './employment-type-fields';
 
 export interface AddEmployeeDialogProps {
   onClose: () => void;
@@ -38,6 +39,8 @@ export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JS
   const designations = useDesignations();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
+  // Tracked so the duration field can show the period end as it is typed.
+  const [joinedOn, setJoinedOn] = useState('');
 
   const accessLevels = assignableAccessLevels(currentUser.role);
 
@@ -55,6 +58,10 @@ export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JS
     try {
       const employee = await create.mutateAsync({
         employeeId: read('employeeId'),
+        employeeTypeId: read('employeeTypeId'),
+        ...(read('employmentDurationMonths')
+          ? { employmentDurationMonths: Number(read('employmentDurationMonths')) }
+          : {}),
         firstName: read('firstName'),
         lastName: read('lastName'),
         email: read('email').toLowerCase(),
@@ -155,6 +162,8 @@ export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JS
           )}
         </Field>
 
+        <EmploymentTypeFields joinedOn={joinedOn} />
+
         <div className="grid gap-6 md:grid-cols-2">
           <Field label="Department">
             {(props) => (
@@ -188,9 +197,18 @@ export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JS
           <Field
             label="Joining Date"
             required
-            hint="Earned leave is counted from this date, so it cannot be left for later."
+            hint="Annual leave is counted from this date, so it cannot be left for later."
           >
-            {(props) => <Input {...props} required name="joinedOn" type="date" />}
+            {(props) => (
+              <Input
+                {...props}
+                required
+                name="joinedOn"
+                type="date"
+                value={joinedOn}
+                onChange={(event) => setJoinedOn(event.target.value)}
+              />
+            )}
           </Field>
           <Field label="Phone">
             {(props) => (

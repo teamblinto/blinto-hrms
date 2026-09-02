@@ -8,6 +8,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import type {
   AttendancePolicy,
+  EmployeeType,
   Holiday,
   LeaveType,
   NamedOption,
@@ -22,6 +23,7 @@ import {
   AttendancePolicyVersionEntity,
   DepartmentEntity,
   DesignationEntity,
+  EmployeeTypeEntity,
   HolidayEntity,
   LeaveTypeEntity,
 } from '../../database/entities';
@@ -61,6 +63,8 @@ export class ConfigurationService {
     private readonly designations: Repository<DesignationEntity>,
     @InjectRepository(LeaveTypeEntity)
     private readonly leaveTypes: Repository<LeaveTypeEntity>,
+    @InjectRepository(EmployeeTypeEntity)
+    private readonly employeeTypes: Repository<EmployeeTypeEntity>,
     @InjectRepository(HolidayEntity)
     private readonly holidays: Repository<HolidayEntity>,
     @InjectRepository(AttendancePolicyEntity)
@@ -110,6 +114,21 @@ export class ConfigurationService {
     await this.designations.update({ id }, changes);
 
     return toNamedOption(await this.getOrFail(this.designations, id, 'Designation'));
+  }
+
+  /**
+   * The kinds of employment on offer.
+   *
+   * Read-only for now, and seeded rather than managed: the five an organisation starts with
+   * cover the cases, and the table exists so a sixth needs no migration when one is wanted.
+   */
+  async listEmployeeTypes(includeInactive = false): Promise<EmployeeType[]> {
+    const rows = await this.employeeTypes.find({
+      where: includeInactive ? {} : { isActive: true },
+      order: { displayOrder: 'ASC', name: 'ASC' },
+    });
+
+    return rows.map(toEmployeeType);
   }
 
   async listLeaveTypes(includeInactive = false): Promise<LeaveType[]> {
@@ -436,7 +455,21 @@ function toNamedOption(row: DepartmentEntity | DesignationEntity): NamedOption {
   return { id: row.id, name: row.name, isActive: row.isActive };
 }
 
-function toLeaveType(row: LeaveTypeEntity): LeaveType {
+function toEmployeeType(row: EmployeeTypeEntity): EmployeeType {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    annualLeaveEligible: row.annualLeaveEligible,
+    eligibleAfterPeriod: row.eligibleAfterPeriod,
+    requiresDuration: row.requiresDuration,
+    displayOrder: row.displayOrder,
+    isActive: row.isActive,
+  };
+}
+
+/** Exported so the leave module can present the same shape without a second mapper. */
+export function toLeaveType(row: LeaveTypeEntity): LeaveType {
   return {
     id: row.id,
     code: row.code,

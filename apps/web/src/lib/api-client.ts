@@ -125,11 +125,34 @@ function filenameFrom(response: Response): string | null {
   return /filename="([^"]+)"/.exec(header ?? '')?.[1] ?? null;
 }
 
-/** The refresh-once-and-retry dance, shared by JSON requests and file downloads. */
+/**
+ * Routes that must never be retried after a 401, and the only ones.
+ *
+ * `/auth/refresh` because retrying it is the recursion this guard exists to prevent: a 401
+ * there means the session is genuinely over. `/auth/login` because a 401 there is a wrong
+ * password, and attempting a refresh before reporting it would only add a round trip to the
+ * one response a user is waiting on.
+ *
+ * Everything else under `/auth` is retried, and `/auth/me` most of all -- see below.
+ */
+const NO_RETRY_PATHS = ['/auth/refresh', '/auth/login'];
+
+/**
+ * The refresh-once-and-retry dance, shared by JSON requests and file downloads.
+ *
+ * The exclusion list used to be the whole `/auth/` namespace, which quietly signed people
+ * out. `/auth/me` is the first request the application makes on a cold start, and after the
+ * fifteen minutes an access token lives it answers 401 -- so a hard refresh found no session,
+ * declined to refresh because the path began with `/auth/`, and returned the user to the
+ * sign-in screen while their refresh token was still good for another week.
+ *
+ * It only ever happened on a cold start. With the tab open, the dashboard and notification
+ * queries hit ordinary paths, retried properly, and renewed the cookie before anybody noticed.
+ */
 async function sendWithRefresh(path: string, options: RequestOptions): Promise<Response> {
   const response = await send(path, options);
 
-  if (response.status !== 401 || path.startsWith('/auth/')) {
+  if (response.status !== 401 || NO_RETRY_PATHS.some((prefix) => path.startsWith(prefix))) {
     return response;
   }
 

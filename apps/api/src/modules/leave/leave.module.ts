@@ -4,16 +4,17 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   AttendancePolicyEntity,
   AttendancePolicyVersionEntity,
+  EmployeeTypeEntity,
   HolidayEntity,
-  LeaveAccrualProgressEntity,
   LeaveBalanceEntity,
   LeaveBalanceTransactionEntity,
   LeaveRequestEntity,
+  LeaveEntitlementEntity,
   LeaveTypeEntity,
   UserEntity,
 } from '../../database/entities';
 import { UsersModule } from '../users/users.module';
-import { LeaveAccrualService } from './leave-accrual.service';
+import { LeaveEntitlementService } from './leave-entitlement.service';
 import { LeaveController } from './leave.controller';
 import { LeaveService } from './leave.service';
 
@@ -25,17 +26,19 @@ import { LeaveService } from './leave.service';
       LeaveBalanceTransactionEntity,
       LeaveTypeEntity,
       HolidayEntity,
-      // Earned leave counts the office's working days, so it reads the roster, the holiday
+      // Entitlement counts the office's working days, so it reads the roster, the holiday
       // list, and the attendance policy that decides which weekdays the office is open.
-      LeaveAccrualProgressEntity,
+      LeaveEntitlementEntity,
       UserEntity,
+      // Which leave an employee may apply for is a property of their employment.
+      EmployeeTypeEntity,
       AttendancePolicyEntity,
       AttendancePolicyVersionEntity,
     ]),
     UsersModule,
   ],
   controllers: [LeaveController],
-  providers: [LeaveService, LeaveAccrualService],
-  exports: [LeaveService, LeaveAccrualService],
+  providers: [LeaveService, LeaveEntitlementService],
+  exports: [LeaveService, LeaveEntitlementService],
 })
 export class LeaveModule {}

@@ -50,6 +50,31 @@ export class CreateEmployeeDto {
   @Transform(trimmed)
   employeeId!: string;
 
+  /**
+   * What kind of employment this is.
+   *
+   * Required, because annual leave cannot be computed without it: a probationer earns
+   * nothing until probation ends and an intern earns nothing at all, and an account with no
+   * type would quietly fall back to earning from its joining date.
+   */
+  @ApiProperty({ format: 'uuid', description: 'From GET /configuration/employee-types.' })
+  @IsUUID()
+  employeeTypeId!: string;
+
+  /**
+   * How long a probation, internship, or contract runs.
+   *
+   * Required by the types that say so, and refused with the type named if it is missing. The
+   * period end date is worked out from this rather than entered, so the two cannot disagree.
+   */
+  @ApiPropertyOptional({ example: 3, minimum: 1, maximum: 120 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  employmentDurationMonths?: number;
+
   @ApiProperty({ example: 'Imran', maxLength: 100 })
   @IsString()
   @MinLength(1)
@@ -129,6 +154,20 @@ export class UpdateEmployeeDto {
   @MaxLength(30)
   @Transform(trimmed)
   employeeId?: string;
+
+  /** Changeable from the employee's own page: somebody moves from Probation to Full-Time. */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  employeeTypeId?: string;
+
+  @ApiPropertyOptional({ example: 3, minimum: 1, maximum: 120 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  employmentDurationMonths?: number;
 
   @ApiPropertyOptional({ maxLength: 100 })
   @IsOptional()
