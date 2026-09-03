@@ -19,6 +19,8 @@ import { useCurrentUser, useSession } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 
+import { TelegramSection } from './telegram-section';
+
 export function ProfilePage(): React.JSX.Element {
   const user = useCurrentUser();
   const navigate = useNavigate();
@@ -60,6 +62,7 @@ export function ProfilePage(): React.JSX.Element {
 
         <DetailsSection />
         <EmploymentSection />
+        <TelegramSection />
         <PasswordSection />
       </Card>
     </>

@@ -25,6 +25,8 @@ import {
   attendanceApi,
   calendarApi,
   configurationApi,
+  telegramApi,
+  type ReminderSettingsBody,
   dashboardApi,
   employeesApi,
   holidaysApi,
@@ -675,6 +677,41 @@ export function useOrganizationSettings() {
     queryFn: () => configurationApi.organization(),
     staleTime: 5 * 60_000,
   });
+}
+
+/** When the shift reminders go out. Read by the settings screen and by the profile card. */
+export function useReminderSettings() {
+  return useQuery({
+    queryKey: [...queryKeys.configuration, 'reminders'],
+    queryFn: () => configurationApi.reminders(),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useUpdateReminderSettings() {
+  const invalidate = useConfigurationInvalidation();
+
+  return useMutation({
+    mutationFn: (body: ReminderSettingsBody) => configurationApi.updateReminders(body),
+    onSuccess: invalidate,
+  });
+}
+
+/**
+ * Connecting and disconnecting Telegram.
+ *
+ * Neither invalidates a query here. What changes is a fact about the signed-in person --
+ * whether their reminders have somewhere to go -- and that lives in the session, which is
+ * owned by `SessionProvider` and refreshed through its `reload`. The caller does that, for
+ * the same reason editing your own name does: the header, the sidebar and every workforce
+ * list read the one cached copy.
+ */
+export function useConnectTelegram() {
+  return useMutation({ mutationFn: () => telegramApi.link() });
+}
+
+export function useDisconnectTelegram() {
+  return useMutation({ mutationFn: () => telegramApi.unlink() });
 }
 
 /**

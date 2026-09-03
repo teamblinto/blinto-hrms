@@ -228,3 +228,26 @@ export const NotificationType = {
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 
 export const NOTIFICATION_TYPE_VALUES = Object.values(NotificationType);
+
+/**
+ * Which of the day's four reminders a delivery was.
+ *
+ * Stored on the delivery row, and the reason it is an enum rather than free text is that the
+ * three of them together with the employee and the date are the uniqueness key that stops a
+ * reminder being sent twice -- after a restart, after a retry, after a minute the scheduler
+ * ran late and caught up on.
+ */
+export const ReminderKind = {
+  /** The shift is starting: clock in. */
+  SHIFT_START: 'SHIFT_START',
+  /** The grace has passed and there is still no clock-in. */
+  MISSING_CLOCK_IN: 'MISSING_CLOCK_IN',
+  /** The shift is over: clock out. */
+  SHIFT_END: 'SHIFT_END',
+  /** The shift ended a while ago and the session is still open. */
+  MISSING_CLOCK_OUT: 'MISSING_CLOCK_OUT',
+} as const;
+
+export type ReminderKind = (typeof ReminderKind)[keyof typeof ReminderKind];
+
+export const REMINDER_KIND_VALUES = Object.values(ReminderKind);

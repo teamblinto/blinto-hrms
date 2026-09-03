@@ -21,6 +21,8 @@ import { AuthModule } from './modules/auth/auth.module';
 import { CalendarModule } from './modules/calendar/calendar.module';
 import { ConfigurationModule } from './modules/configuration/configuration.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { RemindersModule } from './modules/reminders/reminders.module';
+import { TelegramModule } from './modules/telegram/telegram.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { LeaveModule } from './modules/leave/leave.module';
 import { MailModule } from './modules/mail/mail.module';
@@ -94,6 +96,8 @@ import { UsersModule } from './modules/users/users.module';
     AnnouncementsModule,
     CalendarModule,
     DashboardModule,
+    TelegramModule,
+    RemindersModule,
     HealthModule,
   ],
   controllers: [AppController],

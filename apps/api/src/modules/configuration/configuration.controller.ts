@@ -7,13 +7,16 @@ import type {
   LeaveType,
   NamedOption,
   OrganizationSettings,
+  ReminderSettings,
 } from '@repo/types';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import { Permission } from '../rbac/permission';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import { OrganizationSettingsEntity } from '../../database/entities';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
+import { TelegramService } from '../telegram/telegram.service';
 import { ConfigurationService, toAttendancePolicy } from './configuration.service';
 import {
   CreateHolidayDto,
@@ -26,6 +29,7 @@ import {
   UpdateLeaveTypeDto,
   UpdateNamedDto,
   UpdateOrganizationSettingsDto,
+  UpdateReminderSettingsDto,
 } from './dto/configuration.dto';
 
 /**
@@ -41,6 +45,7 @@ export class ConfigurationController {
   constructor(
     private readonly configuration: ConfigurationService,
     private readonly settings: OrganizationSettingsService,
+    private readonly telegram: TelegramService,
     private readonly audit: AuditService,
   ) {}
 
@@ -218,6 +223,59 @@ export class ConfigurationController {
   @ApiOperation({ summary: 'Organisation-wide settings, including the timezone' })
   async organization(): Promise<OrganizationSettings> {
     return this.settings.toResponse(await this.settings.get());
+  }
+
+  @Get('reminders')
+  @ApiOperation({
+    summary: 'When the shift reminders go out',
+    description:
+      'Readable by any signed-in user: the profile screen explains what connecting Telegram will actually send, and it cannot do that without knowing whether reminders are on.',
+  })
+  async reminders(): Promise<ReminderSettings> {
+    return this.toReminderSettings(await this.settings.get());
+  }
+
+  @Patch('reminders')
+  @Permissions(Permission.CONFIG_ATTENDANCE_POLICY)
+  @ApiOperation({
+    summary: 'Change when the shift reminders go out (Admin and HR)',
+    description:
+      'Guarded by the attendance-policy capability rather than the organisation one, because this is a decision about the working day and it belongs with the shift times it is measured from -- which HR owns.',
+  })
+  async updateReminders(
+    @Body() dto: UpdateReminderSettingsDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<ReminderSettings> {
+    const updated = await this.settings.update({
+      ...(dto.enabled === undefined ? {} : { remindersEnabled: dto.enabled }),
+      ...(dto.clockInReminderMinutes === undefined
+        ? {}
+        : { clockInReminderMinutes: dto.clockInReminderMinutes }),
+      ...(dto.clockOutReminderMinutes === undefined
+        ? {}
+        : { clockOutReminderMinutes: dto.clockOutReminderMinutes }),
+    });
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      newValues: dto as Record<string, unknown>,
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
+  private toReminderSettings(settings: OrganizationSettingsEntity): ReminderSettings {
+    return {
+      enabled: settings.remindersEnabled,
+      clockInReminderMinutes: settings.clockInReminderMinutes,
+      clockOutReminderMinutes: settings.clockOutReminderMinutes,
+      // From the environment rather than the row: whether a bot exists is a property of the
+      // deployment, and saying "on" while nothing can send would be the more expensive lie.
+      telegramConfigured: this.telegram.isConfigured,
+    };
   }
 
   @Patch('organization')

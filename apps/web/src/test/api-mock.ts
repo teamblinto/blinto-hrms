@@ -30,6 +30,10 @@ export function buildUser(
     employmentDurationMonths: null,
     employmentPeriodEndDate: null,
     annualLeaveEligibleFrom: null,
+    // Not connected by default: the reminders are opt-in, and a fixture that arrived
+    // connected would let a screen assume everybody is.
+    telegramLinked: false,
+    telegramUsername: null,
     firstName: 'Imran',
     lastName: 'Hossain',
     fullName: 'Imran Hossain',
@@ -250,6 +254,14 @@ export function mockApi(options: MockOptions = {}): void {
     '/leave/requests/pending': [],
     '/configuration/leave-types': LEAVE_TYPES,
     '/configuration/employee-types': EMPLOYEE_TYPES,
+    // Reminders on, with a bot configured: the interesting screens are the ones that say
+    // what will be sent, and the off and unconfigured states are overridden per test.
+    '/configuration/reminders': {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: true,
+    },
     '/configuration/departments': [],
     '/configuration/designations': [],
     '/users': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },

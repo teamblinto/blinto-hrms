@@ -60,6 +60,35 @@ export class OrganizationSettingsEntity {
   })
   leaveRoundingPolicy!: LeaveRoundingPolicy;
 
+  /**
+   * Whether the shift reminders go out at all.
+   *
+   * One switch for the whole feature rather than one per kind of reminder. The four are a
+   * single arrangement -- clock in, you did not clock in, clock out, you did not clock out --
+   * and an organisation that wants three of them has a different problem than a settings
+   * screen can solve. What it does need to be is switchable: the reminders reach people on
+   * their phones, and a bad shift time or a mistaken holiday would otherwise be untellable
+   * until somebody redeployed.
+   */
+  @Column({ type: 'boolean', default: true })
+  remindersEnabled!: boolean;
+
+  /**
+   * Minutes after the shift starts before somebody who has not clocked in is chased.
+   *
+   * Stored rather than fixed at thirty because it is a judgement about the office, not about
+   * the software: an organisation with a fifteen-minute grace period wants the nudge sooner
+   * than one that expects the commute to vary by an hour. It is deliberately independent of
+   * the policy's own grace window -- being told you have not clocked in is a favour, and the
+   * moment it stops being useful is not the moment lateness begins.
+   */
+  @Column({ type: 'smallint', default: 30 })
+  clockInReminderMinutes!: number;
+
+  /** The same, after the shift ends, for a session still left open. */
+  @Column({ type: 'smallint', default: 30 })
+  clockOutReminderMinutes!: number;
+
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt!: Date;
 }

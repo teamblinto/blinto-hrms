@@ -25,8 +25,10 @@ import type {
   PaginatedResponse,
   PendingSignup,
   PolicyBreakInput,
+  ReminderSettings,
   Role,
   TeamDashboard,
+  TelegramConnectLink,
   TodayAttendance,
   UserStatus,
   WorkforceStatus,
@@ -440,6 +442,40 @@ export const configurationApi = {
 
   updateOrganization: (body: Partial<OrganizationSettings>): Promise<OrganizationSettings> =>
     apiRequest('/configuration/organization', { method: 'PATCH', body }),
+
+  /**
+   * When the shift reminders go out.
+   *
+   * Readable by everyone, not only by HR: the profile screen explains what connecting
+   * Telegram will actually send, and it cannot say that without knowing whether reminders
+   * are switched on at all.
+   */
+  reminders: (): Promise<ReminderSettings> => apiRequest('/configuration/reminders'),
+
+  updateReminders: (body: ReminderSettingsBody): Promise<ReminderSettings> =>
+    apiRequest('/configuration/reminders', { method: 'PATCH', body }),
+};
+
+/** The three reminder settings HR may change. `telegramConfigured` is the server's to say. */
+export interface ReminderSettingsBody {
+  enabled?: boolean;
+  clockInReminderMinutes?: number;
+  clockOutReminderMinutes?: number;
+}
+
+export const telegramApi = {
+  /**
+   * Starts connecting the signed-in person's own Telegram account.
+   *
+   * There is no administrative equivalent, and there cannot be: a chat id is only ever
+   * learned from somebody messaging the bot themselves. That is Telegram's design rather
+   * than a rule here, and it happens to be the right consent model -- reminders arrive on a
+   * personal phone, and connecting is the only way to ask for them.
+   */
+  link: (): Promise<TelegramConnectLink> =>
+    apiRequest('/integrations/telegram/link', { method: 'POST' }),
+
+  unlink: (): Promise<void> => apiRequest('/integrations/telegram/link', { method: 'DELETE' }),
 };
 
 export const dashboardApi = {

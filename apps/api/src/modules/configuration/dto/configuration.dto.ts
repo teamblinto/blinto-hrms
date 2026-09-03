@@ -288,6 +288,38 @@ export class UpdateAttendancePolicyDto {
   effectiveFrom!: string;
 }
 
+/**
+ * When the shift reminders go out.
+ *
+ * The bounds on the two waits are deliberate rather than defensive. Zero would mean chasing
+ * somebody in the same minute their shift starts, which is the shift-start reminder they
+ * have already had; four hours is past the point where "you have not clocked in" is news to
+ * anybody. Both are wide enough for any office and narrow enough that a typo cannot turn the
+ * reminder into a message at midnight.
+ */
+export class UpdateReminderSettingsDto {
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @ApiPropertyOptional({ example: 30, minimum: 1, maximum: 240 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  clockInReminderMinutes?: number;
+
+  @ApiPropertyOptional({ example: 30, minimum: 1, maximum: 240 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  clockOutReminderMinutes?: number;
+}
+
 export class UpdateOrganizationSettingsDto {
   @ApiPropertyOptional({ example: 'Blinto', maxLength: 200 })
   @IsOptional()

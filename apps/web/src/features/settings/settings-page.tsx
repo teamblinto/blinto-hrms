@@ -11,6 +11,7 @@ import { useSession } from '@/features/auth/session-context';
 import { HolidaysSection } from './holidays-section';
 import { LeaveTypesSection } from './leave-types-section';
 import { OrganizationSection } from './organization-section';
+import { RemindersSection } from './reminders-section';
 import { type SettingsTab, TabStrip } from './settings-shared';
 import { ShiftPolicySection } from './shift-policy-section';
 
@@ -39,6 +40,9 @@ export function SettingsPage(): React.JSX.Element {
   const tabs: SettingsTab[] = [
     { id: 'leave-types', label: 'Leave Types' },
     { id: 'shift', label: 'Shift & Working Days' },
+    // Next to the shift, because that is where its times come from: reminders are measured
+    // from the working day this organisation has already described.
+    { id: 'reminders', label: 'Reminders' },
     { id: 'holidays', label: 'Holidays' },
     { id: 'organization', label: 'Organisation' },
     { id: 'account', label: 'Account' },
@@ -56,6 +60,7 @@ export function SettingsPage(): React.JSX.Element {
       <Card className="p-5 sm:p-6 lg:p-8">
         {active === 'leave-types' ? <LeaveTypesSection canEdit={canConfigureHr} /> : null}
         {active === 'shift' ? <ShiftPolicySection canEdit={canConfigureHr} /> : null}
+        {active === 'reminders' ? <RemindersSection canEdit={canConfigureHr} /> : null}
         {active === 'holidays' ? <HolidaysSection canEdit={canConfigureHr} /> : null}
         {active === 'organization' ? <OrganizationSection canEdit={isAdmin} /> : null}
         {active === 'account' ? (

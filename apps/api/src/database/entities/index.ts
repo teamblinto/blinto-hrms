@@ -20,7 +20,9 @@ import { LeaveTypeEntity } from './leave-type.entity';
 import { NotificationRecipientEntity } from './notification-recipient.entity';
 import { NotificationEntity } from './notification.entity';
 import { OrganizationSettingsEntity } from './organization-settings.entity';
+import { ReminderDeliveryEntity } from './reminder-delivery.entity';
 import { SessionEntity } from './session.entity';
+import { TelegramLinkTokenEntity } from './telegram-link-token.entity';
 import { UserEntity } from './user.entity';
 
 export { AnnouncementEntity } from './announcement.entity';
@@ -45,6 +47,8 @@ export { LeaveTypeEntity } from './leave-type.entity';
 export { NotificationRecipientEntity } from './notification-recipient.entity';
 export { NotificationEntity } from './notification.entity';
 export { OrganizationSettingsEntity } from './organization-settings.entity';
+export { ReminderDeliveryEntity } from './reminder-delivery.entity';
+export { TelegramLinkTokenEntity } from './telegram-link-token.entity';
 export { SessionEntity, type Session } from './session.entity';
 export { UserEntity, type User } from './user.entity';
 
@@ -94,6 +98,8 @@ export const ENTITIES = [
   NotificationEntity,
   NotificationRecipientEntity,
   OrganizationSettingsEntity,
+  ReminderDeliveryEntity,
   SessionEntity,
+  TelegramLinkTokenEntity,
   UserEntity,
 ];

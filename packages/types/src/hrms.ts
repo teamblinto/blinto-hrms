@@ -77,6 +77,39 @@ export interface OrganizationSettings {
   currencyCode: string;
 }
 
+/**
+ * When the shift reminders go out, and whether they go out at all.
+ *
+ * The shift times themselves are not here: they belong to the attendance policy, which is
+ * already the answer to "when does the working day start" for classification and for
+ * lateness. Reminders read that same policy per employee per date, so an organisation with
+ * two shifts needs nothing extra, and moving a shift moves its reminders with it. What is
+ * configurable here is only what the policy has no opinion about -- how long to wait before
+ * chasing somebody who has not clocked in or out.
+ */
+export interface ReminderSettings {
+  enabled: boolean;
+  /** Minutes after the shift starts before somebody with no clock-in is chased. */
+  clockInReminderMinutes: number;
+  /** Minutes after the shift ends before a session still open is chased. */
+  clockOutReminderMinutes: number;
+  /**
+   * Whether the server has a Telegram bot token at all.
+   *
+   * Read-only, and it is the difference between "switched off" and "cannot send". The
+   * settings screen says so outright, because the switch above reads as working otherwise
+   * and the first anybody would learn is that the reminders never arrived.
+   */
+  telegramConfigured: boolean;
+}
+
+/** A single-use deep link that connects the employee who asked for it to a Telegram chat. */
+export interface TelegramConnectLink {
+  /** `https://t.me/<bot>?start=<token>`. Opening it in Telegram does the rest. */
+  url: string;
+  expiresAt: string;
+}
+
 /** One named slot in the working day: a name and the time it runs. */
 export interface PolicyBreak {
   id: string;

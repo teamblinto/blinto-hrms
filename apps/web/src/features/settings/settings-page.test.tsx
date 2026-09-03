@@ -197,6 +197,74 @@ describe('settings screen', () => {
     expect(within(slots).queryByRole('button', { name: /^\+ Game$/ })).not.toBeInTheDocument();
   });
 
+  it('lets HR change how long to wait before chasing somebody', async () => {
+    /*
+     * The waits are a judgement about the office rather than about the software -- an
+     * organisation whose commute varies by an hour wants the nudge later than one with a
+     * fifteen-minute grace period -- which is why they are settings and not constants.
+     *
+     * The shift times are deliberately not on this tab: reminders are measured from the
+     * attendance policy next door, so moving a shift moves its reminders with it.
+     */
+    const user = userEvent.setup();
+    renderSettings('HR');
+
+    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+
+    expect(await screen.findByLabelText(/chase a missing clock-in after/i)).toHaveValue(30);
+    expect(screen.getByLabelText(/chase a missing clock-out after/i)).toHaveValue(30);
+    expect(screen.getByRole('button', { name: /turn reminders off/i })).toBeInTheDocument();
+  });
+
+  it('says outright when nothing can be sent, rather than reading as switched on', async () => {
+    // Switched off and unable to send are different states. A switch reading "on" above a
+    // channel with no bot behind it is a screen that lies, and the first anybody would learn
+    // of it is that the reminders never arrived.
+    const user = userEvent.setup();
+    mockApi({
+      user: buildUser('HR'),
+      routes: {
+        ...SETTINGS_ROUTES,
+        '/configuration/reminders': {
+          enabled: true,
+          clockInReminderMinutes: 30,
+          clockOutReminderMinutes: 30,
+          telegramConfigured: false,
+        },
+      },
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/settings']}>
+          <SessionProvider>
+            <App />
+          </SessionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+
+    expect(await screen.findByText(/no telegram bot is configured/i)).toBeInTheDocument();
+  });
+
+  it('lets an employee read when reminders go out but not change them', async () => {
+    // The rule governs them, so the page states it. What an employee does not get is the
+    // controls -- and it says who does, rather than showing an empty tab.
+    const user = userEvent.setup();
+    renderSettings('EMPLOYEE');
+
+    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+
+    expect(
+      await screen.findByText(/only hr and administrators can change when reminders go out/i),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/chase a missing clock-in after/i)).toBeDisabled();
+  });
+
   it('tells an employee who may change the rules instead of hiding them', async () => {
     const user = userEvent.setup();
     renderSettings('EMPLOYEE');

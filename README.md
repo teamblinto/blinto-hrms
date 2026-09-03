@@ -109,6 +109,22 @@ The design and its trade-offs are recorded in
 That document predates the move from Prisma to TypeORM; its authorization reasoning still
 holds, but the persistence snippets no longer match the code.
 
+## Shift reminders
+
+Four Telegram messages a day -- shift starting, no clock-in yet, shift over, still clocked in
+-- to whoever has connected a chat from their own profile. Nothing goes out on a holiday, a
+day off, or to somebody on approved leave, and the times come from the attendance policy
+rather than from a second copy of the working day.
+
+Setting it up is one value: create a bot with [@BotFather](https://t.me/BotFather) and put
+its token in `apps/api/.env` as `TELEGRAM_BOT_TOKEN`. Without it nothing is scheduled and the
+settings screen says so. HR sets how long to wait before chasing somebody under
+**Settings -> Reminders**.
+
+[`docs/shift-reminders.md`](docs/shift-reminders.md) covers the connect exchange, why the
+scheduler catches up rather than matching the minute, and why the bot polls instead of
+running a webhook.
+
 ## Workspace layout
 
 ```text
