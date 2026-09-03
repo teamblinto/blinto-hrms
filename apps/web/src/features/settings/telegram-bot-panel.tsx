@@ -74,10 +74,10 @@ export function TelegramBotPanel({ canEdit, settings }: TelegramBotPanelProps): 
         </div>
 
         {canEdit && settings.telegramConfigured && !editing ? (
-          <div className="flex shrink-0 flex-wrap gap-2">
+          <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
             <Button
               variant="secondary"
-              className="rounded-lg"
+              className="w-full rounded-lg sm:w-auto"
               onClick={() => {
                 setEditing(true);
               }}
@@ -92,7 +92,7 @@ export function TelegramBotPanel({ canEdit, settings }: TelegramBotPanelProps): 
             {settings.telegramTokenManaged ? (
               <Button
                 variant="secondary"
-                className="rounded-lg"
+                className="w-full rounded-lg sm:w-auto"
                 disabled={save.isPending}
                 onClick={() => void submit('')}
               >
@@ -143,11 +143,17 @@ export function TelegramBotPanel({ canEdit, settings }: TelegramBotPanelProps): 
 
           <SaveError message={error} />
 
-          <div className="flex flex-wrap justify-end gap-3">
+          {/*
+            Reversed on a phone: the primary action is first in the column, so it is the one
+            under the thumb rather than below Cancel. From `sm` up it is a row and the
+            conventional order -- Cancel then Save, on the right -- returns.
+          */}
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:flex-wrap sm:justify-end">
             {settings.telegramConfigured ? (
               <Button
                 variant="secondary"
                 type="button"
+                className="w-full sm:w-auto"
                 disabled={save.isPending}
                 onClick={() => {
                   setEditing(false);
@@ -158,7 +164,11 @@ export function TelegramBotPanel({ canEdit, settings }: TelegramBotPanelProps): 
                 Cancel
               </Button>
             ) : null}
-            <Button type="submit" disabled={token.trim().length === 0 || save.isPending}>
+            <Button
+              type="submit"
+              className="w-full sm:w-auto"
+              disabled={token.trim().length === 0 || save.isPending}
+            >
               {save.isPending ? 'Checking with Telegram…' : 'Save token'}
             </Button>
           </div>

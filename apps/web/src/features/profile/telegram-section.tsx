@@ -157,6 +157,7 @@ export function TelegramSection(): React.JSX.Element {
         {user.telegramLinked ? (
           <Button
             variant="secondary"
+            className="w-full sm:w-auto"
             onClick={() => void handleDisconnect()}
             disabled={disconnect.isPending}
           >
@@ -164,6 +165,7 @@ export function TelegramSection(): React.JSX.Element {
           </Button>
         ) : (
           <Button
+            className="w-full sm:w-auto"
             onClick={() => void handleConnect()}
             disabled={connect.isPending || watching || unavailable}
           >
@@ -206,7 +208,9 @@ export function TelegramSection(): React.JSX.Element {
             aria-hidden="true"
             className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-brand-500 border-t-transparent"
           />
-          <span>
+          {/* `min-w-0` so the sentence shrinks and wraps rather than forcing the row wider
+              than the card, which is what a flex item does by default. */}
+          <span className="min-w-0 flex-1">
             Press <strong>Start</strong> in Telegram. This page connects on its own the moment you
             do — you can come straight back.
           </span>

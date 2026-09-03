@@ -91,7 +91,7 @@ export function RemindersSection({
         canEdit ? (
           <Button
             variant={settings.enabled ? 'secondary' : 'primary'}
-            className="rounded-lg"
+            className="w-full rounded-lg sm:w-auto"
             disabled={update.isPending}
             onClick={() => void save({ enabled: !settings.enabled })}
           >
@@ -136,7 +136,7 @@ export function RemindersSection({
         {canEdit ? (
           <Button
             variant={settings.clockAlertsEnabled ? 'secondary' : 'primary'}
-            className="shrink-0 rounded-lg"
+            className="w-full shrink-0 rounded-lg sm:w-auto"
             disabled={update.isPending}
             onClick={() => void save({ clockAlerts: !settings.clockAlertsEnabled })}
           >
@@ -202,9 +202,12 @@ export function RemindersSection({
       <SaveError message={error} />
 
       {canEdit ? (
-        <div className="flex flex-wrap justify-end gap-3">
+        // Column-reverse on a phone so Save is the one under the thumb, a row in the
+        // conventional order from `sm` up.
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:flex-wrap sm:justify-end">
           <Button
             variant="secondary"
+            className="w-full sm:w-auto"
             disabled={!changed || update.isPending}
             onClick={() => {
               setDraft(null);
@@ -213,6 +216,7 @@ export function RemindersSection({
             Cancel
           </Button>
           <Button
+            className="w-full sm:w-auto"
             disabled={!changed || update.isPending}
             onClick={() =>
               void save({

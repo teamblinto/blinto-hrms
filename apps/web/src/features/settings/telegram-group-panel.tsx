@@ -77,10 +77,10 @@ export function TelegramGroupPanel({
         </div>
 
         {canEdit ? (
-          <div className="flex shrink-0 flex-wrap gap-2">
+          <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
             <Button
               variant="secondary"
-              className="rounded-lg"
+              className="w-full rounded-lg sm:w-auto"
               disabled={link.isPending || !settings.telegramConfigured}
               onClick={() => void connect()}
             >
@@ -89,7 +89,7 @@ export function TelegramGroupPanel({
             {settings.telegramGroupTitle ? (
               <Button
                 variant="secondary"
-                className="rounded-lg"
+                className="w-full rounded-lg sm:w-auto"
                 disabled={disconnect.isPending}
                 onClick={() => void remove()}
               >
@@ -110,11 +110,17 @@ export function TelegramGroupPanel({
             The fallback, and it is needed more often than it looks: `?startgroup=` does not
             re-add a bot that is already in the group, so for those the link appears to do
             nothing and this command is the way through.
+
+            On its own line and breaking anywhere, because it is a single unbroken
+            thirty-nine-character token: inline, it ran off the side of a phone and took the
+            panel's width with it. `select-all` because the next thing anybody does with it
+            is copy it into Telegram, and selecting half a wrapped token by dragging is
+            precisely the fiddly thing a phone is worst at.
           */}
-          <p>
-            If the bot is already in the group, send this message there instead:{' '}
-            <code className="font-semibold">{command}</code>
-          </p>
+          <p>If the bot is already in the group, send this message there instead:</p>
+          <code className="block rounded-md bg-white/70 px-2.5 py-1.5 font-semibold break-all select-all">
+            {command}
+          </code>
         </div>
       ) : null}
 

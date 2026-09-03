@@ -342,7 +342,18 @@ describe('settings screen', () => {
       'noopener,noreferrer',
     );
     expect(await screen.findByText(/if the bot is already in the group/i)).toBeInTheDocument();
-    expect(screen.getByText('/start grouptoken')).toBeInTheDocument();
+
+    /*
+     * The command is one unbroken thirty-nine-character token, and jsdom performs no layout,
+     * so this asserts the mechanism rather than the pixels: the class that lets it break.
+     *
+     * Inline and unbreakable, it ran off the side of a phone and dragged the panel's width
+     * with it -- the kind of overflow that is invisible on the desktop it was written on.
+     */
+    const command = screen.getByText('/start grouptoken');
+
+    expect(command.className).toMatch(/break-all/);
+    expect(command.className).toMatch(/select-all/);
   });
 
   it('names the connected group and promises not to post lateness in it', async () => {
