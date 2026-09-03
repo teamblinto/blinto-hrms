@@ -1,9 +1,10 @@
-import { Controller, Delete, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { TelegramConnectLink } from '@repo/types';
+import type { TelegramConnectLink, TelegramLinkStatus } from '@repo/types';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
+import type { RequestUser } from '../../common/types/request-user';
 import { Permission } from '../rbac/permission';
 import { TelegramLinkService } from './telegram-link.service';
 
@@ -33,6 +34,21 @@ export class TelegramController {
   @ApiOkResponse()
   link(@CurrentUser('id') userId: string): Promise<TelegramConnectLink> {
     return this.links.createLink(userId);
+  }
+
+  @Get('link')
+  @Permissions(Permission.USER_READ_SELF)
+  @ApiOperation({
+    summary: 'Whether your Telegram is connected yet',
+    description:
+      'Polled by the profile screen while somebody is in Telegram pressing Start: the browser cannot see that happen, because Telegram reports it to the bot rather than to the page. Deliberately two fields, so asking every couple of seconds costs nothing.',
+  })
+  @ApiOkResponse()
+  status(@CurrentUser() user: RequestUser): TelegramLinkStatus {
+    return {
+      linked: user.telegramChatId !== null,
+      username: user.telegramUsername,
+    };
   }
 
   @Delete('link')

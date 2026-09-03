@@ -734,6 +734,30 @@ export function useConnectTelegram() {
   return useMutation({ mutationFn: () => telegramApi.link() });
 }
 
+/**
+ * Watches for the moment somebody presses Start in Telegram.
+ *
+ * Enabled only while a connect link is outstanding, because the rest of the time the answer
+ * is already in the session and this would be a request every two seconds for nothing.
+ *
+ * `refetchIntervalInBackground` is left at its default, which is what makes this feel
+ * immediate rather than merely eventual: while the person is in the Telegram app the browser
+ * tab is hidden and nothing is polled, and returning to the tab refetches at once. So the
+ * common path -- switch app, press Start, switch back -- is answered by the focus refetch,
+ * and the interval is there for the case where both windows are visible at the same time.
+ */
+export function useTelegramLinkStatus(enabled: boolean) {
+  return useQuery({
+    queryKey: ['telegram', 'link-status'],
+    queryFn: () => telegramApi.status(),
+    enabled,
+    refetchInterval: enabled ? 2_500 : false,
+    // Never served from cache: the whole point is to notice a change made elsewhere.
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
 export function useDisconnectTelegram() {
   return useMutation({ mutationFn: () => telegramApi.unlink() });
 }

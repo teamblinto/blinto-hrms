@@ -1,11 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast-context';
-import { useConnectTelegram, useDisconnectTelegram, useReminderSettings } from '@/data/queries';
+import {
+  useConnectTelegram,
+  useDisconnectTelegram,
+  useReminderSettings,
+  useTelegramLinkStatus,
+} from '@/data/queries';
 import { useCurrentUser, useSession } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
+
+/**
+ * How long to keep watching for somebody to press Start.
+ *
+ * Two minutes is far longer than switching apps takes and far shorter than the fifteen the
+ * link is valid for, which is the point: the watch gives up long before the link does, so
+ * "we have not seen it" is followed by a button that re-checks rather than by a dead end.
+ */
+const WATCH_MS = 120_000;
 
 /**
  * Shift reminders on Telegram: connect, disconnect, and what will actually be sent.
@@ -15,10 +29,11 @@ import { ApiError } from '@/lib/api-client';
  * a day or forty, or whether it will happen on a Saturday. Saying it plainly before they
  * press anything is the difference between a feature people keep and one they mute.
  *
- * Connecting is deliberately a two-step exchange rather than a button that claims to have
- * done something. The application has no way to reach a Telegram account it has never been
- * messaged from -- that is Telegram's design -- so the link opens the bot, and the chat is
- * connected only once the person presses Start there.
+ * Connecting cannot be a single button that reports success, because the application has no
+ * way to reach a Telegram account it has never been messaged from -- that is Telegram's
+ * design. What it can do is notice. Pressing Start tells the bot, the bot writes the chat id,
+ * and this screen watches for that to happen: no second button to press, and nothing for
+ * anybody to confirm about their own actions.
  */
 export function TelegramSection(): React.JSX.Element {
   const user = useCurrentUser();
@@ -27,22 +42,77 @@ export function TelegramSection(): React.JSX.Element {
   const connect = useConnectTelegram();
   const disconnect = useDisconnectTelegram();
   const toast = useToast();
-  /** The link most recently minted, kept so the button can become "I have pressed Start". */
-  const [pending, setPending] = useState<string | null>(null);
+  /** The outstanding link, kept so "Open Telegram again" needs no new token. */
+  const [pendingUrl, setPendingUrl] = useState<string | null>(null);
+  const [watching, setWatching] = useState(false);
+  /** Set when the watch expired without seeing anything, which offers a way forward. */
+  const [unseen, setUnseen] = useState(false);
 
+  const status = useTelegramLinkStatus(watching);
   const settings = reminders.data;
   const unavailable = settings ? !settings.telegramConfigured : false;
 
+  /*
+   * The moment the bot reports the chat, this stops watching and re-reads the session.
+   *
+   * The session is what the card renders from -- and the header, the sidebar and every
+   * workforce list besides -- so it is refetched rather than patched from the poll's
+   * two-field answer.
+   */
+  useEffect(() => {
+    if (!watching || status.data?.linked !== true) {
+      return;
+    }
+
+    let cancelled = false;
+
+    void (async () => {
+      await reload();
+
+      if (!cancelled) {
+        setWatching(false);
+        setPendingUrl(null);
+        setUnseen(false);
+        toast.success('Telegram connected', {
+          description: 'Your shift reminders will arrive there.',
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [watching, status.data?.linked, reload, toast]);
+
+  /** Stops the watch eventually, so a link nobody opened does not poll all afternoon. */
+  useEffect(() => {
+    if (!watching) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setWatching(false);
+      setUnseen(true);
+    }, WATCH_MS);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [watching]);
+
   async function handleConnect(): Promise<void> {
+    setUnseen(false);
+
     try {
       const link = await connect.mutateAsync();
-      setPending(link.url);
+      setPendingUrl(link.url);
+      setWatching(true);
       /*
        * Opened in a new tab rather than navigating away.
        *
        * On a phone this hands over to the Telegram app and the browser stays where it was,
-       * so coming back finds the page still here with the confirm button on it. Navigating
-       * would lose the page behind an app switch.
+       * so coming back finds this page still here and already watching. Navigating would
+       * lose the page behind an app switch, and with it the thing doing the noticing.
        */
       window.open(link.url, '_blank', 'noopener,noreferrer');
     } catch (cause) {
@@ -50,13 +120,6 @@ export function TelegramSection(): React.JSX.Element {
         cause instanceof ApiError ? cause.message : 'Could not start connecting Telegram.';
       toast.error('Not connected', { description: message });
     }
-  }
-
-  async function handleConfirm(): Promise<void> {
-    // The bot has already written the chat id by the time somebody presses this; re-reading
-    // the session is what moves the card from "waiting" to "connected".
-    await reload();
-    setPending(null);
   }
 
   async function handleDisconnect(): Promise<void> {
@@ -99,13 +162,18 @@ export function TelegramSection(): React.JSX.Element {
           >
             {disconnect.isPending ? 'Disconnecting…' : 'Disconnect'}
           </Button>
-        ) : pending ? (
-          // The second half of the exchange. Pressing Start in Telegram is what connects the
-          // chat; this only re-reads the session so the card can catch up with it.
-          <Button onClick={() => void handleConfirm()}>I have pressed Start</Button>
         ) : (
-          <Button onClick={() => void handleConnect()} disabled={connect.isPending || unavailable}>
-            {connect.isPending ? 'Opening Telegram…' : 'Connect Telegram'}
+          <Button
+            onClick={() => void handleConnect()}
+            disabled={connect.isPending || watching || unavailable}
+          >
+            {watching
+              ? 'Waiting for Telegram…'
+              : connect.isPending
+                ? 'Opening Telegram…'
+                : unseen
+                  ? 'Try again'
+                  : 'Connect Telegram'}
           </Button>
         )}
       </div>
@@ -126,12 +194,71 @@ export function TelegramSection(): React.JSX.Element {
         </p>
       ) : null}
 
-      {pending && !user.telegramLinked ? (
-        <p className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-650">
-          Telegram should have opened with the Blinto bot. Press <strong>Start</strong> there, then
-          come back and press <strong>I have pressed Start</strong>. The link is good for fifteen
-          minutes.
+      {watching && !user.telegramLinked ? (
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-2 rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-650"
+        >
+          {/* Spins while the watch is live, so waiting reads as progress rather than as a
+              screen that stopped. `aria-hidden` because the sentence beside it already says
+              what is happening, and the whole paragraph is a live region. */}
+          <span
+            aria-hidden="true"
+            className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-brand-500 border-t-transparent"
+          />
+          <span>
+            Press <strong>Start</strong> in Telegram. This page connects on its own the moment you
+            do — you can come straight back.
+          </span>
+          {pendingUrl ? (
+            <a
+              href={pendingUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold underline"
+            >
+              Open Telegram again
+            </a>
+          ) : null}
         </p>
+      ) : null}
+
+      {unseen && !user.telegramLinked ? (
+        /*
+         * The watch expired without seeing anything.
+         *
+         * Auto-detection that quietly fails would be worse than the button it replaced, so
+         * this says so and offers both ways on: check once more -- the link is good for
+         * fifteen minutes, so pressing Start late still works -- or start over with a new one.
+         */
+        <div className="flex flex-col gap-2 rounded-lg bg-surface-subtle px-4 py-3 text-sm text-ink-600">
+          <p>
+            Nothing has arrived from Telegram yet. If you pressed Start, give it a moment and check
+            again; if the bot replied with a problem, it will be in that chat.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              className="font-semibold text-brand-650 underline"
+              onClick={() => {
+                setUnseen(false);
+                setWatching(true);
+              }}
+            >
+              Check again
+            </button>
+            {pendingUrl ? (
+              <a
+                href={pendingUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-brand-650 underline"
+              >
+                Reopen the link
+              </a>
+            ) : null}
+          </div>
+        </div>
       ) : null}
 
       <div className="rounded-xl border border-line-300 bg-surface-subtle px-4 py-3.5">
@@ -151,6 +278,9 @@ export function TelegramSection(): React.JSX.Element {
               ? `If you are still clocked in ${String(settings.clockOutReminderMinutes)} minutes after that.`
               : 'If you are still clocked in a while after that.'}
           </li>
+          {settings?.clockAlertsEnabled ? (
+            <li>A confirmation each time you clock in or out.</li>
+          ) : null}
         </ul>
         {/*
           The exclusions matter as much as the list. A reminder on a day off is the thing that

@@ -141,6 +141,22 @@ export interface TelegramConnectLink {
 }
 
 /**
+ * Whether the signed-in person's Telegram is connected yet.
+ *
+ * Deliberately tiny, because it is polled. After the connect link is opened, the browser has
+ * no way of knowing whether the person pressed Start -- that happens inside Telegram, and
+ * Telegram tells the bot rather than the page. So the page asks, every couple of seconds,
+ * until the answer changes. Keeping the response to two fields is what makes asking that
+ * often cost nothing, and is why this is not `/auth/me`, which loads relations and resolves
+ * a shift policy to answer the same question.
+ */
+export interface TelegramLinkStatus {
+  linked: boolean;
+  /** The connected account's @username, when Telegram exposes one. */
+  username: string | null;
+}
+
+/**
  * A single-use link that binds a Telegram group as the one clock-ins are posted to.
  *
  * Two ways to use it, because there are two situations. The URL uses Telegram's

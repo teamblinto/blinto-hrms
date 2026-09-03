@@ -30,6 +30,7 @@ import type {
   TeamDashboard,
   TelegramConnectLink,
   TelegramGroupLink,
+  TelegramLinkStatus,
   TodayAttendance,
   UserStatus,
   WorkforceStatus,
@@ -488,6 +489,15 @@ export interface ReminderSettingsBody {
 }
 
 export const telegramApi = {
+  /**
+   * Whether this person's Telegram is connected yet.
+   *
+   * Polled while they are in Telegram pressing Start. Small on purpose: the alternative is
+   * re-reading the whole session, which resolves relations and a shift policy to answer the
+   * same yes-or-no question.
+   */
+  status: (): Promise<TelegramLinkStatus> => apiRequest('/integrations/telegram/link'),
+
   /**
    * Starts connecting the signed-in person's own Telegram account.
    *

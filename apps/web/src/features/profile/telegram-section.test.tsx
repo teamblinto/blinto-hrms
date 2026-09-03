@@ -12,12 +12,21 @@ interface Overrides {
   linked?: boolean;
   telegramUsername?: string | null;
   reminders?: Record<string, unknown>;
+  /**
+   * What the status endpoint answers.
+   *
+   * The mock matches on path alone, so one entry serves both the POST that mints a link and
+   * the GET that watches for the chat -- which is exactly the pair a test of the automatic
+   * connection needs to control.
+   */
+  link?: Record<string, unknown>;
 }
 
 function renderProfile({
   linked = false,
   telegramUsername = null,
   reminders,
+  link,
 }: Overrides = {}): void {
   const user = buildUser('EMPLOYEE', { telegramLinked: linked, telegramUsername });
 
@@ -25,7 +34,7 @@ function renderProfile({
     user,
     routes: {
       '/users/me': user,
-      '/integrations/telegram/link': {
+      '/integrations/telegram/link': link ?? {
         url: 'https://t.me/blinto_hrms_bot?start=abc123',
         expiresAt: '2026-09-03T10:15:00.000Z',
       },
@@ -79,12 +88,12 @@ describe('connecting Telegram for shift reminders', () => {
     ).toBeInTheDocument();
   });
 
-  it('opens the bot rather than claiming to have connected anything', async () => {
+  it('opens the bot and then watches, rather than claiming to have connected', async () => {
     /*
      * The application cannot reach a Telegram account it has never been messaged from --
-     * that is Telegram's design, not a limitation here -- so connecting is genuinely a
-     * two-step exchange and the screen has to be honest about it. A button that reported
-     * success on its own would leave somebody certain they were connected and silent.
+     * that is Telegram's design, not a limitation here -- so connecting is a two-step
+     * exchange and the screen has to be honest about it. What it must not do is make the
+     * person confirm their own action: it watches for the chat instead.
      */
     const open = vi.fn();
     vi.stubGlobal('open', open);
@@ -98,10 +107,32 @@ describe('connecting Telegram for shift reminders', () => {
       '_blank',
       'noopener,noreferrer',
     );
-    expect(
-      await screen.findByText(/telegram should have opened with the blinto bot/i),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /i have pressed start/i })).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent(/press start in telegram/i);
+    expect(await screen.findByRole('status')).toHaveTextContent(/connects on its own/i);
+    // The button somebody used to have to press to confirm what they had just done.
+    expect(screen.queryByRole('button', { name: /i have pressed start/i })).not.toBeInTheDocument();
+  });
+
+  it('connects on its own the moment the bot reports the chat', async () => {
+    /*
+     * The whole point of the watch.
+     *
+     * The status endpoint is the only way the browser can learn that Start was pressed --
+     * Telegram tells the bot, not the page -- so the poll flipping to connected has to be
+     * what moves the card, with nothing for anybody to press.
+     */
+    const open = vi.fn();
+    vi.stubGlobal('open', open);
+    const user = userEvent.setup();
+
+    // Answers "connected" as soon as it is asked, which is the state a moment after Start.
+    renderProfile({ link: { linked: true, username: 'imran_h' } });
+
+    await user.click(await screen.findByRole('button', { name: /connect telegram/i }));
+
+    // `/users/me` still reports the unconnected fixture, so this can only have come from the
+    // status poll -- which is the assertion worth making.
+    expect(await screen.findByText(/telegram connected/i)).toBeInTheDocument();
   });
 
   it('shows the connected account, and the way out of it', async () => {
