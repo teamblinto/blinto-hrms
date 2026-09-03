@@ -1,10 +1,12 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { OnEvent } from '@nestjs/event-emitter';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { EntitlementRunSummary } from '@repo/types';
 import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
 
+import { DomainEvent, type EmploymentChangedEvent } from '../../common/domain-events';
 import { businessDate, leaveYearOf } from '../../common/time/business-date';
 import type { Environment } from '../../config/environment';
 import {
@@ -220,8 +222,37 @@ export class LeaveEntitlementService implements OnApplicationBootstrap {
     }
   }
 
-  /** Recomputes the current leave year for every employee and accruing leave type. */
-  async run(): Promise<EntitlementRunSummary> {
+  /**
+   * Recomputes one employee as soon as their employment changes, rather than on the hour.
+   *
+   * The hourly pass is the safety net; this is what makes the change visible. HR records
+   * that somebody's probation ended in 2025 and the balance they are looking at is still
+   * counted from the joining date until the next pass -- which reads as the edit not having
+   * worked, and invites them to do it again.
+   *
+   * Failures are logged and swallowed on purpose. This is a consequence of an edit that has
+   * already been saved and answered, so there is nobody left to tell, and the hourly run
+   * will reach the same row within the hour.
+   */
+  @OnEvent(DomainEvent.EMPLOYMENT_CHANGED)
+  async onEmploymentChanged({ userId }: EmploymentChangedEvent): Promise<void> {
+    try {
+      await this.run({ userId });
+    } catch (error) {
+      this.logger.error(
+        `Could not recompute entitlement for user ${userId} after an employment change; the hourly run will retry`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  /**
+   * Recomputes the current leave year for every accruing leave type.
+   *
+   * Every employee by default, or one when the caller knows which -- the same work either
+   * way, narrowed by the roster query, so a single edit does not sweep the organisation.
+   */
+  async run(options: { userId?: string } = {}): Promise<EntitlementRunSummary> {
     const summary: EntitlementRunSummary = { changed: 0, unresolved: 0, failed: 0 };
 
     const types = await this.leaveTypes.find({
@@ -238,7 +269,10 @@ export class LeaveEntitlementService implements OnApplicationBootstrap {
     const yearEnd = leaveYearEnd(leaveYear, settings.leaveYearStartMonth);
 
     const employees = await this.users.find({
-      where: { status: In([UserStatus.ACTIVE, UserStatus.SUSPENDED]) },
+      where: {
+        status: In([UserStatus.ACTIVE, UserStatus.SUSPENDED]),
+        ...(options.userId ? { id: options.userId } : {}),
+      },
       relations: { employeeType: true },
     });
 

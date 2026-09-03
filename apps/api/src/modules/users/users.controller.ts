@@ -33,6 +33,7 @@ import type {
 
 import { EventEmitter2 } from '@nestjs/event-emitter';
 
+import { DomainEvent, type EmploymentChangedEvent } from '../../common/domain-events';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -121,6 +122,10 @@ export class UsersController {
         employeeTypeId: dto.employeeTypeId,
         joinedOn: dto.joinedOn,
         employmentDurationMonths: dto.employmentDurationMonths ?? null,
+        // Somebody whose probation ended before this system existed: entered as permanent,
+        // with the day it ended, so annual leave counts from there and not from a joining
+        // date that may be years earlier.
+        periodEndDate: dto.employmentPeriodEndDate ?? null,
       })),
       firstName: dto.firstName,
       lastName: dto.lastName,
@@ -142,6 +147,13 @@ export class UsersController {
       entityId: user.id,
       newValues: { email: user.email, role, via: 'hr-onboarding' },
     });
+
+    // Their entitlement, straight away. Somebody onboarded now may have joined years ago,
+    // and a leave balance reading zero until the next hourly pass looks like a broken import
+    // rather than a figure on its way.
+    this.bus.emit(DomainEvent.EMPLOYMENT_CHANGED, {
+      userId: user.id,
+    } satisfies EmploymentChangedEvent);
 
     // The same event an approved signup emits, so the workforce board and the bell treat
     // both routes in as the one thing they are: somebody joined.
@@ -201,6 +213,7 @@ export class UsersController {
       employeeId: dto.employeeId,
       employeeTypeId: dto.employeeTypeId,
       employmentDurationMonths: dto.employmentDurationMonths ?? null,
+      employmentPeriodEndDate: dto.employmentPeriodEndDate ?? null,
       role,
       departmentId: dto.departmentId ?? null,
       designationId: dto.designationId ?? null,
@@ -215,6 +228,13 @@ export class UsersController {
       entityId: user.id,
       newValues: { role, via: 'google-signup' },
     });
+
+    // The approval is where the employment is configured, so it is also where entitlement
+    // first becomes computable: the account had no type, no joining date and no period
+    // until a moment ago.
+    this.bus.emit(DomainEvent.EMPLOYMENT_CHANGED, {
+      userId: user.id,
+    } satisfies EmploymentChangedEvent);
 
     // Announced only now. A signup is not news until somebody has decided it is real, and
     // this is the same event the workforce board and the bell already understand.
@@ -267,18 +287,32 @@ export class UsersController {
     @Body() dto: UpdateEmployeeDto,
     @CurrentUser() actor: RequestUser,
   ): Promise<AuthenticatedUser> {
-    // Department, designation, joining date, and the employee ID describe the employment
-    // rather than the person, so they stay with HR even though the rest of the profile is
-    // self-service. The ID especially: it is what every screen identifies somebody by, and an
-    // employee editing their own would be editing the company's record of who they are.
+    /*
+     * The profile is self-service; the employment is not.
+     *
+     * Department, job title, joining date and employee ID describe the employment rather than
+     * the person. The ID especially: it is what every screen identifies somebody by, and an
+     * employee editing their own would be editing the company's record of who they are.
+     *
+     * The employment type and its dates belong on the same list, and were missing from it.
+     * They decide annual leave -- the type says whether any is earned and after what
+     * qualifying period, and the period end is the day counting starts -- so an employee who
+     * sent them here could move themselves from Probation to Full-Time, or state that their
+     * probation ended on their joining date, and grant themselves the entitlement for every
+     * month it actually carried none. The fields exist to be set by HR on somebody's record,
+     * and this route is the one place where the record and the caller are the same person.
+     */
     if (
       dto.departmentId !== undefined ||
       dto.designationId !== undefined ||
       dto.joinedOn !== undefined ||
-      dto.employeeId !== undefined
+      dto.employeeId !== undefined ||
+      dto.employeeTypeId !== undefined ||
+      dto.employmentDurationMonths !== undefined ||
+      dto.employmentPeriodEndDate !== undefined
     ) {
       throw new ForbiddenException(
-        'Department, job title, joining date, and employee ID can only be changed by HR.',
+        'Department, job title, joining date, employee ID, and employment type can only be changed by HR.',
       );
     }
 
@@ -325,6 +359,30 @@ export class UsersController {
     @CurrentUser('id') actorUserId: string,
   ): Promise<AuthenticatedUser> {
     const updated = await this.users.update(id, dto);
+
+    /*
+     * Annual leave is recomputed now rather than on the hour.
+     *
+     * Four fields on this DTO decide it -- the type, the duration, the joining date, and the
+     * day a qualifying period ended -- and the entitlement is stored, not derived per
+     * request. Without this, HR records that somebody's probation ended in 2025 and the
+     * balance goes on reading as though it counted from their joining date until the hourly
+     * pass catches up, which reads as the edit having failed.
+     *
+     * Over the bus rather than by calling the entitlement service: the leave module already
+     * depends on this one for the roster, so the direct call would be a cycle.
+     */
+    if (
+      dto.employeeTypeId !== undefined ||
+      dto.employmentDurationMonths !== undefined ||
+      dto.employmentPeriodEndDate !== undefined ||
+      dto.joinedOn !== undefined
+    ) {
+      this.bus.emit(DomainEvent.EMPLOYMENT_CHANGED, {
+        userId: id,
+      } satisfies EmploymentChangedEvent);
+    }
+
     await this.audit.record({
       actorUserId,
       action: AuditAction.EMPLOYEE_UPDATED,

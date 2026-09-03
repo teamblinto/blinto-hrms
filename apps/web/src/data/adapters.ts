@@ -89,6 +89,8 @@ export function toCurrentUser(user: AuthenticatedUser): CurrentUser {
     mustChangePassword: user.mustChangePassword,
     hasPassword: user.hasPassword,
     hasGoogle: user.hasGoogle,
+    telegramLinked: user.telegramLinked,
+    telegramUsername: user.telegramUsername,
   };
 }
 

@@ -1,6 +1,7 @@
 import type {
   AuthenticatedUser,
   EmployeeDashboard,
+  EmployeeType,
   LateArrivalsToday,
   LeaveType,
   Role,
@@ -28,6 +29,11 @@ export function buildUser(
     employeeTypeName: null,
     employmentDurationMonths: null,
     employmentPeriodEndDate: null,
+    annualLeaveEligibleFrom: null,
+    // Not connected by default: the reminders are opt-in, and a fixture that arrived
+    // connected would let a screen assume everybody is.
+    telegramLinked: false,
+    telegramUsername: null,
     firstName: 'Imran',
     lastName: 'Hossain',
     fullName: 'Imran Hossain',
@@ -52,6 +58,36 @@ export function buildUser(
     ...overrides,
   };
 }
+
+/**
+ * The two kinds of employment the employment form behaves differently for.
+ *
+ * A permanent type derives no period of its own, so it is the one that asks when a probation
+ * ended; a probation derives its end from a duration, so it asks for months instead. Both are
+ * here because the interesting assertions are about which field appears.
+ */
+export const EMPLOYEE_TYPES: EmployeeType[] = [
+  {
+    id: 'aaaaaaa1-1111-4111-8111-111111111111',
+    name: 'Full-Time',
+    description: 'Permanent staff.',
+    annualLeaveEligible: true,
+    eligibleAfterPeriod: false,
+    requiresDuration: false,
+    displayOrder: 1,
+    isActive: true,
+  },
+  {
+    id: 'aaaaaaa2-2222-4222-8222-222222222222',
+    name: 'Probation',
+    description: 'Earns annual leave once probation ends.',
+    annualLeaveEligible: true,
+    eligibleAfterPeriod: true,
+    requiresDuration: true,
+    displayOrder: 2,
+    isActive: true,
+  },
+];
 
 export const LEAVE_TYPES: LeaveType[] = [
   {
@@ -217,6 +253,21 @@ export function mockApi(options: MockOptions = {}): void {
     '/leave/requests': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
     '/leave/requests/pending': [],
     '/configuration/leave-types': LEAVE_TYPES,
+    '/configuration/employee-types': EMPLOYEE_TYPES,
+    // Reminders on, with a bot configured: the interesting screens are the ones that say
+    // what will be sent, and the off and unconfigured states are overridden per test.
+    '/configuration/reminders': {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: true,
+      telegramBotUsername: 'blinto_hrms_bot',
+      telegramTokenManaged: true,
+      clockAlertsEnabled: true,
+      // No group by default: posting every arrival into a shared chat is something an
+      // organisation opts into, so the fixture should not assume it.
+      telegramGroupTitle: null,
+    },
     '/configuration/departments': [],
     '/configuration/designations': [],
     '/users': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },

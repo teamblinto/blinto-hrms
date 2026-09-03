@@ -170,6 +170,33 @@ export class UserEntity {
   @Column({ type: 'date', nullable: true })
   annualLeaveEligibleFrom!: string | null;
 
+  /**
+   * The Telegram chat this person's reminders are sent to, or null when they have not
+   * connected one.
+   *
+   * A chat id rather than a username: usernames are optional on Telegram, changeable by
+   * their owner, and cannot be messaged by a bot at all. The id is what the API accepts, and
+   * a bot only learns it once the person has messaged the bot -- which is the whole reason
+   * linking is a deliberate step and not something HR can fill in.
+   *
+   * Its presence is the opt-in. Nobody is messaged without a chat id here, and disconnecting
+   * clears it, so there is no separate preference to keep in step with it. Unique, because
+   * one Telegram account belonging to two employees would send both people's reminders to
+   * one phone.
+   *
+   * Text, not a number. Telegram's ids exceed the safe integer range for channels and are
+   * documented as being allowed to grow, and nothing here does arithmetic on one.
+   */
+  @Column({ type: 'varchar', length: 32, nullable: true, unique: true })
+  telegramChatId!: string | null;
+
+  /** For showing them which account is connected. Display only; may be null on Telegram. */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  telegramUsername!: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  telegramLinkedAt!: Date | null;
+
   /** Access level. Distinct from {@link designation}, which is the job title. */
   @Column({ type: 'enum', enum: ROLE_VALUES, enumName: 'users_role_enum', default: Role.EMPLOYEE })
   role!: Role;

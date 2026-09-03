@@ -89,6 +89,20 @@ export const environmentSchema = z
         value === undefined || value.length === 0 ? DEFAULT_GOOGLE_CLIENT_ID : value,
       ),
 
+    // Telegram, for the shift reminders. One value, and everything else about the bot --
+    // its username, which the connect link needs -- is asked of Telegram itself at startup
+    // rather than configured twice and left to disagree.
+    //
+    // Blank counts as unconfigured rather than invalid, exactly as the Resend key does: the
+    // example file ships it empty, a fresh checkout must boot, and a deployment that never
+    // wants Telegram must not be forced to invent a token. Nothing is sent while it is
+    // absent, and the reminder scheduler says so once instead of failing every minute.
+    TELEGRAM_BOT_TOKEN: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => (value === undefined || value.length === 0 ? undefined : value)),
+
     // Access tokens
     JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
     JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().positive().max(3_600).default(900),

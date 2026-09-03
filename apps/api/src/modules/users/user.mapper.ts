@@ -70,6 +70,11 @@ export function toAuthenticatedUser(
     employeeTypeName: user.employeeType?.name ?? null,
     employmentDurationMonths: user.employmentDurationMonths,
     employmentPeriodEndDate: user.employmentPeriodEndDate,
+    annualLeaveEligibleFrom: user.annualLeaveEligibleFrom,
+    // The presence of a chat id, not the id: a screen needs to know whether reminders are
+    // connected, and nothing anywhere needs the address they are delivered to.
+    telegramLinked: user.telegramChatId !== null && user.telegramChatId !== undefined,
+    telegramUsername: user.telegramUsername ?? null,
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
     createdAt: user.createdAt.toISOString(),
     shiftStartTime: relations.shiftStartTime ?? null,

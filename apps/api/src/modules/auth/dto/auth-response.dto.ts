@@ -37,9 +37,26 @@ export class AuthenticatedUserDto implements AuthenticatedUser {
   @ApiProperty({
     nullable: true,
     format: 'date',
-    description: 'Computed from the joining date and the duration; never entered by hand.',
+    description:
+      'Computed from the joining date and the duration for a type that has one; stated by HR for a permanent type, which is how a probation served before this system existed is recorded.',
   })
   employmentPeriodEndDate!: string | null;
+
+  @ApiProperty({
+    nullable: true,
+    format: 'date',
+    description: 'The day annual leave starts counting from. Null when none is earned.',
+  })
+  annualLeaveEligibleFrom!: string | null;
+
+  @ApiProperty({
+    example: false,
+    description: 'Whether shift reminders reach this person on Telegram.',
+  })
+  telegramLinked!: boolean;
+
+  @ApiProperty({ nullable: true, example: 'imran_h' })
+  telegramUsername!: string | null;
 
   employeeCode!: string | null;
 

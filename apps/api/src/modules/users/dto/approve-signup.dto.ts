@@ -67,6 +67,20 @@ export class ApproveSignupDto {
   @Max(120)
   employmentDurationMonths?: number;
 
+  /**
+   * The day a probation or internship ended, when the person being admitted served one
+   * before this system existed.
+   *
+   * Rarer on this route than on direct onboarding -- somebody presenting a Google identity
+   * is usually new -- but the form is the same form, and an organisation mid-adoption has
+   * existing staff signing in for the first time. Only read for a type that derives no
+   * period of its own.
+   */
+  @ApiPropertyOptional({ format: 'date', example: '2025-07-14' })
+  @IsOptional()
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  employmentPeriodEndDate?: string;
+
   @ApiPropertyOptional({ enum: ['ADMIN', 'HR', 'EMPLOYEE'], default: 'EMPLOYEE' })
   @IsOptional()
   @IsEnum(Role)

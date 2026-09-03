@@ -75,6 +75,28 @@ export class CreateEmployeeDto {
   @Max(120)
   employmentDurationMonths?: number;
 
+  /**
+   * The day a probation or internship ended, for somebody who served one before this system
+   * existed.
+   *
+   * The case it is here for: an organisation adopting this software enters staff who joined
+   * years ago. Their probation is long over, so they are entered as Full-Time -- and annual
+   * leave must count from the day probation ended, not from the day they walked in, which
+   * would grant them months the probation carried none for.
+   *
+   * Only read for a type that derives no period of its own. A probation still running
+   * computes its end from its duration, and the two can never disagree because only one of
+   * them is ever consulted.
+   */
+  @ApiPropertyOptional({
+    format: 'date',
+    example: '2025-07-14',
+    description: 'Only for permanent types. Annual leave counts from this day.',
+  })
+  @IsOptional()
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  employmentPeriodEndDate?: string;
+
   @ApiProperty({ example: 'Imran', maxLength: 100 })
   @IsString()
   @MinLength(1)
@@ -168,6 +190,29 @@ export class UpdateEmployeeDto {
   @Min(1)
   @Max(120)
   employmentDurationMonths?: number;
+
+  /**
+   * The day a probation or internship ended, recorded after the fact.
+   *
+   * Clearable, unlike the joining date, and the distinction matters: a date entered here by
+   * mistake has to be retractable, and an explicit null is the retraction -- it says there
+   * was no qualifying period, which puts annual leave back on the joining date. An absent
+   * field changes nothing, as everywhere else on this DTO.
+   *
+   * `@ValidateIf` rather than `@IsOptional()`, which would skip null as well as undefined
+   * and let the two mean the same thing.
+   */
+  @ApiPropertyOptional({
+    format: 'date',
+    nullable: true,
+    description: 'Null clears it: annual leave then counts from the joining date.',
+  })
+  @ValidateIf(
+    (dto: UpdateEmployeeDto) =>
+      dto.employmentPeriodEndDate !== undefined && dto.employmentPeriodEndDate !== null,
+  )
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  employmentPeriodEndDate?: string | null;
 
   @ApiPropertyOptional({ maxLength: 100 })
   @IsOptional()

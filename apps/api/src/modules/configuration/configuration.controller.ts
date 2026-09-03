@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
   AttendancePolicy,
@@ -7,13 +18,18 @@ import type {
   LeaveType,
   NamedOption,
   OrganizationSettings,
+  ReminderSettings,
+  TelegramGroupLink,
 } from '@repo/types';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import { Permission } from '../rbac/permission';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import { OrganizationSettingsEntity } from '../../database/entities';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
+import { TelegramLinkService } from '../telegram/telegram-link.service';
+import { TelegramService } from '../telegram/telegram.service';
 import { ConfigurationService, toAttendancePolicy } from './configuration.service';
 import {
   CreateHolidayDto,
@@ -26,6 +42,8 @@ import {
   UpdateLeaveTypeDto,
   UpdateNamedDto,
   UpdateOrganizationSettingsDto,
+  UpdateReminderSettingsDto,
+  UpdateTelegramTokenDto,
 } from './dto/configuration.dto';
 
 /**
@@ -41,6 +59,8 @@ export class ConfigurationController {
   constructor(
     private readonly configuration: ConfigurationService,
     private readonly settings: OrganizationSettingsService,
+    private readonly telegram: TelegramService,
+    private readonly links: TelegramLinkService,
     private readonly audit: AuditService,
   ) {}
 
@@ -218,6 +238,156 @@ export class ConfigurationController {
   @ApiOperation({ summary: 'Organisation-wide settings, including the timezone' })
   async organization(): Promise<OrganizationSettings> {
     return this.settings.toResponse(await this.settings.get());
+  }
+
+  @Get('reminders')
+  @ApiOperation({
+    summary: 'When the shift reminders go out',
+    description:
+      'Readable by any signed-in user: the profile screen explains what connecting Telegram will actually send, and it cannot do that without knowing whether reminders are on.',
+  })
+  async reminders(): Promise<ReminderSettings> {
+    return this.toReminderSettings(await this.settings.get());
+  }
+
+  @Patch('reminders')
+  @Permissions(Permission.CONFIG_ATTENDANCE_POLICY)
+  @ApiOperation({
+    summary: 'Change when the shift reminders go out (Admin and HR)',
+    description:
+      'Guarded by the attendance-policy capability rather than the organisation one, because this is a decision about the working day and it belongs with the shift times it is measured from -- which HR owns.',
+  })
+  async updateReminders(
+    @Body() dto: UpdateReminderSettingsDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<ReminderSettings> {
+    const updated = await this.settings.update({
+      ...(dto.enabled === undefined ? {} : { remindersEnabled: dto.enabled }),
+      ...(dto.clockAlerts === undefined ? {} : { clockAlertsEnabled: dto.clockAlerts }),
+      ...(dto.clockInReminderMinutes === undefined
+        ? {}
+        : { clockInReminderMinutes: dto.clockInReminderMinutes }),
+      ...(dto.clockOutReminderMinutes === undefined
+        ? {}
+        : { clockOutReminderMinutes: dto.clockOutReminderMinutes }),
+    });
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      newValues: dto as Record<string, unknown>,
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
+  @Post('telegram-group')
+  @Permissions(Permission.CONFIG_SETTINGS)
+  @ApiOperation({
+    summary: 'Start connecting the group that clock-ins are posted to (Admin)',
+    description:
+      'Returns a single-use link that adds the bot to a chosen group and binds it, plus the command to paste if the bot is already a member. Administrators only: the group is where the whole organisation reads who arrived.',
+  })
+  @ApiOkResponse()
+  groupLink(@CurrentUser('id') userId: string): Promise<TelegramGroupLink> {
+    return this.links.createGroupLink(userId);
+  }
+
+  @Delete('telegram-group')
+  @Permissions(Permission.CONFIG_SETTINGS)
+  @ApiOperation({
+    summary: 'Stop posting clock-ins to the group (Admin)',
+    description: 'Removing the bot from the group has the same effect.',
+  })
+  @ApiOkResponse()
+  async disconnectGroup(@CurrentUser('id') actorUserId: string): Promise<ReminderSettings> {
+    await this.links.disconnectGroup();
+    const updated = await this.settings.get();
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      newValues: { telegramGroup: null },
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
+  @Patch('telegram-token')
+  @Permissions(Permission.CONFIG_SETTINGS)
+  @ApiOperation({
+    summary: 'Save or remove the Telegram bot token (Admin)',
+    description:
+      'Administrators only, because the token is a credential that can send as the bot to every employee who has connected a chat. Telegram is asked to confirm it before it is stored, and an empty value removes it. The token itself is never returned by any endpoint.',
+  })
+  @ApiOkResponse()
+  async setTelegramToken(
+    @Body() dto: UpdateTelegramTokenDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<ReminderSettings> {
+    const token = dto.token.trim();
+
+    /*
+     * Verified with Telegram before it is stored, not after.
+     *
+     * A mistyped or revoked token that saved successfully would look configured on this
+     * screen and be discovered days later by an employee whose reminders never arrived --
+     * and by then nobody would connect the two. Asking `getMe` costs one round trip and
+     * turns that into a sentence while the administrator is still looking at the field.
+     */
+    if (token) {
+      const username = await this.telegram.verify(token);
+
+      if (!username) {
+        throw new BadRequestException({
+          code: 'TELEGRAM_TOKEN_REJECTED',
+          message:
+            'Telegram did not accept that token. Check it against the one @BotFather sent you, or use /revoke there to issue a new one.',
+        });
+      }
+    }
+
+    const updated = await this.settings.update({ telegramBotToken: token || null });
+    // The service caches the token and the username derived from it, and both are now stale.
+    this.telegram.forget();
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      // The bot, never the token. An audit log is read by people and kept for years, and a
+      // credential written into one is a credential that has leaked.
+      newValues: { telegramBot: token ? await this.telegram.username() : null },
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
+  private async toReminderSettings(
+    settings: OrganizationSettingsEntity,
+  ): Promise<ReminderSettings> {
+    const source = await this.telegram.tokenSource();
+
+    return {
+      enabled: settings.remindersEnabled,
+      clockInReminderMinutes: settings.clockInReminderMinutes,
+      clockOutReminderMinutes: settings.clockOutReminderMinutes,
+      // Whether anything can be sent at all, which is not the same question as whether
+      // reminders are switched on -- saying "on" while nothing can send is the more
+      // expensive lie.
+      telegramConfigured: source !== null,
+      telegramBotUsername: await this.telegram.username(),
+      telegramTokenManaged: source === 'settings',
+      clockAlertsEnabled: settings.clockAlertsEnabled,
+      // The name, never the chat id: it is an address, and naming the chat is all a screen
+      // needs in order to say where clock-ins are going.
+      telegramGroupTitle: settings.telegramGroupTitle,
+    };
   }
 
   @Patch('organization')

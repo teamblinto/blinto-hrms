@@ -66,11 +66,34 @@ export interface AuthenticatedUser extends PersonSummary {
   /** Months of probation, internship, or contract. Null when the type needs none. */
   employmentDurationMonths: number | null;
   /**
-   * Last day of that period, computed from the joining date and the duration.
+   * Last day of that period.
    *
-   * Never entered by hand: a duration and an end date typed separately can disagree.
+   * Computed from the joining date and the duration for a type that has one, so the two
+   * cannot disagree -- only the duration is typed. For a permanent type there is no duration
+   * to compute from, and this is the day HR states a probation ended: the case of an
+   * organisation entering staff who served theirs before this system existed.
    */
   employmentPeriodEndDate: string | null;
+  /**
+   * The day annual leave starts counting from, or null when this employment earns none.
+   *
+   * Derived on the server from the type and the period, and published because it is the
+   * answer HR is actually checking after recording somebody's history -- the entitlement is
+   * counted in office working days from this date, so a wrong one is a wrong balance. Equal
+   * to the joining date for somebody permanent from day one, and to the period end for
+   * anybody who served a probation or an internship first.
+   */
+  annualLeaveEligibleFrom: string | null;
+  /**
+   * Whether shift reminders reach this person on Telegram.
+   *
+   * The chat id itself is deliberately not published: it is of no use to any screen, and it
+   * is the address somebody's phone notifications are delivered to. What the profile needs
+   * is whether a chat is connected and which account it is, which is these two.
+   */
+  telegramLinked: boolean;
+  /** The connected account's @username, when Telegram exposes one. Display only. */
+  telegramUsername: string | null;
   lastLoginAt: string | null;
   createdAt: string;
   /** Shift start from the attendance policy in force, e.g. "08:30". */
@@ -155,6 +178,11 @@ export interface CreateEmployeeInput {
   employeeTypeId: string;
   /** Months of probation, internship, or contract. Required by the types that say so. */
   employmentDurationMonths?: number;
+  /**
+   * The day a probation or internship ended, for somebody who served one before this system
+   * existed. Only read for a permanent type, which derives no period of its own.
+   */
+  employmentPeriodEndDate?: string;
   firstName: string;
   lastName: string;
   email: string;
@@ -176,6 +204,11 @@ export interface ApproveSignupInput {
   employeeTypeId: string;
   /** Months of probation, internship, or contract. Required by the types that say so. */
   employmentDurationMonths?: number;
+  /**
+   * The day a probation or internship ended, for somebody who served one before this system
+   * existed. Only read for a permanent type, which derives no period of its own.
+   */
+  employmentPeriodEndDate?: string;
 
   role: Role;
   departmentId: string | null;
