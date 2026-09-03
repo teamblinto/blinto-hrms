@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import { cn } from '@/lib/cn';
 
+import { fittedWidth } from './google-button-width';
+
 /** Google Identity Services, loaded from Google's CDN and attached to `window`. */
 const GSI_SRC = 'https://accounts.google.com/gsi/client';
 
@@ -87,6 +89,8 @@ export function GoogleSignInButton({
 }: GoogleSignInButtonProps): React.JSX.Element | null {
   const container = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
+  /** Null until the container has been measured, which is what the button is sized from. */
+  const [buttonWidth, setButtonWidth] = useState<number | null>(null);
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
   // Held in a ref so the effect below does not re-run -- and re-render Google's button --
@@ -98,8 +102,53 @@ export function GoogleSignInButton({
     callback.current = onCredential;
   }, [onCredential]);
 
+  /*
+   * Measures the space the button has, and keeps measuring.
+   *
+   * This is the fix for a page that opened on a phone looking zoomed in. The width below was
+   * pinned to 400 -- Google's maximum, chosen to match the form column on a desktop -- and a
+   * 360px phone gives this column about 320. A 400px child cannot shrink, so the page came
+   * out wider than the screen and the browser scaled the whole thing down to fit, which is
+   * what "zoomed in" actually was. Nothing else on the sign-in screen has a fixed width, so
+   * this was the only thing holding the page open.
+   *
+   * A ResizeObserver rather than a one-off read, because the column changes width on a
+   * rotation, on a desktop resize, and at the `lg` breakpoint where the brand panel appears
+   * and takes 38% of the page with it.
+   */
   useEffect(() => {
-    if (!clientId) {
+    const node = container.current;
+
+    if (!node) {
+      return;
+    }
+
+    const measure = (): void => {
+      // The container is a block-level flex box, so its width is its parent's and cannot be
+      // pushed out by the button inside it -- which is what makes observing it stable.
+      const available = node.clientWidth;
+
+      if (available > 0) {
+        setButtonWidth((current) => {
+          const next = fittedWidth(available);
+
+          return current === next ? current : next;
+        });
+      }
+    };
+
+    measure();
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!clientId || buttonWidth === null) {
       return;
     }
 
@@ -120,15 +169,20 @@ export function GoogleSignInButton({
           },
         });
 
+        // Google appends its own markup, so anything from a previous width is cleared
+        // first: re-rendering without this leaves two buttons stacked up.
+        container.current.replaceChildren();
+
         window.google.accounts.id.renderButton(container.current, {
           theme: 'outline',
           size: 'large',
           text: 'continue_with',
           shape: 'rectangular',
-          // 400 is the maximum Google's widget accepts, and it matches the form column it
-          // sits above -- a narrower button beside full-width fields is the detail that
-          // makes a sign-in screen look assembled from parts.
-          width: 400,
+          // Measured rather than fixed. It still fills the form column on a desktop, where
+          // that column is 400px or wider -- a narrower button beside full-width fields is
+          // the detail that makes a sign-in screen look assembled from parts -- and on a
+          // phone it is the width of the column instead of overflowing the screen.
+          width: buttonWidth,
         });
       })
       .catch(() => {
@@ -140,7 +194,7 @@ export function GoogleSignInButton({
     return () => {
       cancelled = true;
     };
-  }, [clientId]);
+  }, [clientId, buttonWidth]);
 
   if (!clientId) {
     /*
@@ -177,7 +231,13 @@ export function GoogleSignInButton({
   return (
     <div
       ref={container}
-      className={cn('flex justify-start', disabled && 'pointer-events-none opacity-60')}
+      // `max-w-full` and the clipping are a guard rather than the fix: the width is measured
+      // above, and this makes certain that if it is ever wrong again the button is cropped
+      // instead of the page being scaled down to fit it.
+      className={cn(
+        'flex max-w-full justify-start overflow-hidden',
+        disabled && 'pointer-events-none opacity-60',
+      )}
     />
   );
 }
