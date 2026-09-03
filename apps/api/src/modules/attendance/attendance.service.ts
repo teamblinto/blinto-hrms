@@ -6,6 +6,7 @@ import type {
   LateArrivalsToday,
   LateReport,
   LateReportRow,
+  PresenceState,
   TodayAttendance,
   WorkforceStatus,
 } from '@repo/types';
@@ -37,6 +38,27 @@ const RECENT_DAY_COUNT = 5;
 
 /** How far back to look when assembling those days, allowing for weekends and holidays. */
 const RECENT_LOOKBACK_DAYS = 21;
+
+/** Where one person stood on one date: the workforce row without the person attached. */
+export interface PresenceToday {
+  presence: PresenceState;
+  firstClockInAt: string | null;
+  /** Name of the leave type when `presence` is `ON_LEAVE`. */
+  leaveTypeName: string | null;
+}
+
+/**
+ * Expected, and nothing recorded: no clock-in, no leave.
+ *
+ * A constant rather than a value built per caller, because it is the answer for everybody
+ * who is missing from the presence map and there are as many of those as there are
+ * employees on a quiet morning.
+ */
+const ABSENT: PresenceToday = {
+  presence: 'NOT_STARTED',
+  firstClockInAt: null,
+  leaveTypeName: null,
+};
 
 export interface ClockContext {
   /** Set when HR acts on someone else's behalf. */
@@ -343,31 +365,12 @@ export class AttendanceService {
     const today = businessDate(timezone, new Date());
     const employees = await this.users.findWorkforce();
 
-    const records = await this.records.find({
-      where: { attendanceDate: today },
-      relations: { sessions: true },
-    });
-    const recordByUser = new Map(records.map((record) => [record.userId, record]));
-    const onLeave = await this.leaveTypeNamesOn(today);
+    const presence = await this.presenceOn(today);
 
-    const members = employees.map((employee) => {
-      const record = recordByUser.get(employee.id);
-      const isOpen = record?.sessions.some((session) => session.endedAt === null) ?? false;
-      const leaveTypeName = onLeave.get(employee.id) ?? null;
-
-      return {
-        employee: toPersonSummary(employee),
-        presence: isOpen
-          ? ('CLOCKED_IN' as const)
-          : leaveTypeName
-            ? ('ON_LEAVE' as const)
-            : record
-              ? ('CLOCKED_OUT' as const)
-              : ('NOT_STARTED' as const),
-        firstClockInAt: record?.firstClockInAt?.toISOString() ?? null,
-        leaveTypeName,
-      };
-    });
+    const members = employees.map((employee) => ({
+      employee: toPersonSummary(employee),
+      ...(presence.get(employee.id) ?? ABSENT),
+    }));
 
     return {
       presentCount: members.filter((member) => member.presence === 'CLOCKED_IN').length,
@@ -375,6 +378,57 @@ export class AttendanceService {
       totalCount: members.length,
       members,
     };
+  }
+
+  /**
+   * Where everybody stood on one date, in two queries rather than one per person.
+   *
+   * Only the people with something recorded against the date appear: a row in the map means
+   * an attendance record, approved leave, or both. Everybody else was expected and did not
+   * come in, which is {@link ABSENT} and needs no row -- so a caller reads
+   * `presence.get(id) ?? ABSENT` and the query stays proportional to what happened rather
+   * than to the size of the organisation.
+   *
+   * Shared by the workforce board and the reminder scheduler, which is the point. The two
+   * ask the same question -- is this person in, out, on leave, or yet to arrive -- and while
+   * each had its own version of the answer, "still clocked in" could mean one thing on the
+   * dashboard and another to whatever decided to message somebody about it.
+   */
+  async presenceOn(date: string): Promise<Map<string, PresenceToday>> {
+    const records = await this.records.find({
+      where: { attendanceDate: date },
+      relations: { sessions: true },
+    });
+    const onLeave = await this.leaveTypeNamesOn(date);
+    const presence = new Map<string, PresenceToday>();
+
+    for (const record of records) {
+      const isOpen = record.sessions.some((session) => session.endedAt === null);
+      const leaveTypeName = onLeave.get(record.userId) ?? null;
+
+      presence.set(record.userId, {
+        /*
+         * An open session wins over approved leave, deliberately.
+         *
+         * Somebody who clocked in on a day they had booked off is at work, whatever the
+         * leave record says, and both readers of this need that: the board should show them
+         * present, and the scheduler should remind them to clock out rather than treat them
+         * as away.
+         */
+        presence: isOpen ? 'CLOCKED_IN' : leaveTypeName ? 'ON_LEAVE' : 'CLOCKED_OUT',
+        firstClockInAt: record.firstClockInAt?.toISOString() ?? null,
+        leaveTypeName,
+      });
+    }
+
+    for (const [userId, leaveTypeName] of onLeave) {
+      // On leave and never clocked in, which is the ordinary case and has no record at all.
+      if (!presence.has(userId)) {
+        presence.set(userId, { presence: 'ON_LEAVE', firstClockInAt: null, leaveTypeName });
+      }
+    }
+
+    return presence;
   }
 
   /**

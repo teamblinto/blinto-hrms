@@ -77,6 +77,100 @@ export interface OrganizationSettings {
   currencyCode: string;
 }
 
+/**
+ * When the shift reminders go out, and whether they go out at all.
+ *
+ * The shift times themselves are not here: they belong to the attendance policy, which is
+ * already the answer to "when does the working day start" for classification and for
+ * lateness. Reminders read that same policy per employee per date, so an organisation with
+ * two shifts needs nothing extra, and moving a shift moves its reminders with it. What is
+ * configurable here is only what the policy has no opinion about -- how long to wait before
+ * chasing somebody who has not clocked in or out.
+ */
+export interface ReminderSettings {
+  enabled: boolean;
+  /** Minutes after the shift starts before somebody with no clock-in is chased. */
+  clockInReminderMinutes: number;
+  /** Minutes after the shift ends before a session still open is chased. */
+  clockOutReminderMinutes: number;
+  /**
+   * Whether a Telegram bot is configured at all.
+   *
+   * Read-only, and it is the difference between "switched off" and "cannot send". The
+   * settings screen says so outright, because the switch above reads as working otherwise
+   * and the first anybody would learn is that the reminders never arrived.
+   */
+  telegramConfigured: boolean;
+  /**
+   * The bot's public @username, when one is configured.
+   *
+   * The token itself is never published: it is a credential, and a screen only needs to show
+   * which bot employees will be talking to.
+   */
+  telegramBotUsername: string | null;
+  /**
+   * Whether clocking in and out is announced -- to the group, and to the person.
+   *
+   * Separate from `enabled` because they are different things to an employee: a reminder
+   * tells you something about your own day, an announcement tells the office you arrived.
+   */
+  clockAlertsEnabled: boolean;
+  /**
+   * The connected group's name, or null when clock-ins are posted nowhere.
+   *
+   * The chat id is not published, for the same reason an employee's is not: it is an address
+   * messages are delivered to, and no screen needs it.
+   */
+  telegramGroupTitle: string | null;
+  /**
+   * Whether the token in use was saved from these settings, rather than living in the
+   * server's environment.
+   *
+   * What it decides is whether an administrator may remove it. A token in the environment is
+   * not theirs to delete from a browser, and a Remove button that silently did nothing would
+   * be worse than its absence.
+   */
+  telegramTokenManaged: boolean;
+}
+
+/** A single-use deep link that connects the employee who asked for it to a Telegram chat. */
+export interface TelegramConnectLink {
+  /** `https://t.me/<bot>?start=<token>`. Opening it in Telegram does the rest. */
+  url: string;
+  expiresAt: string;
+}
+
+/**
+ * Whether the signed-in person's Telegram is connected yet.
+ *
+ * Deliberately tiny, because it is polled. After the connect link is opened, the browser has
+ * no way of knowing whether the person pressed Start -- that happens inside Telegram, and
+ * Telegram tells the bot rather than the page. So the page asks, every couple of seconds,
+ * until the answer changes. Keeping the response to two fields is what makes asking that
+ * often cost nothing, and is why this is not `/auth/me`, which loads relations and resolves
+ * a shift policy to answer the same question.
+ */
+export interface TelegramLinkStatus {
+  linked: boolean;
+  /** The connected account's @username, when Telegram exposes one. */
+  username: string | null;
+}
+
+/**
+ * A single-use link that binds a Telegram group as the one clock-ins are posted to.
+ *
+ * Two ways to use it, because there are two situations. The URL uses Telegram's
+ * `?startgroup=` parameter, which adds the bot to a chosen group and delivers the command
+ * there -- joining and identifying the group in one step. A bot already in the group is not
+ * re-added by that flow, so the command is given as text to paste into the group instead.
+ */
+export interface TelegramGroupLink {
+  url: string;
+  /** `/start <token>`, for a bot that is already a member. */
+  command: string;
+  expiresAt: string;
+}
+
 /** One named slot in the working day: a name and the time it runs. */
 export interface PolicyBreak {
   id: string;

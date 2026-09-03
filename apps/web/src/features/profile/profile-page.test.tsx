@@ -89,9 +89,17 @@ describe('your profile', () => {
     renderProfile();
 
     await screen.findByRole('heading', { name: /^employment$/i });
-    // Attendance policy rather than profile: the dashboard banner already states it, and
-    // repeating it here made the page look like somewhere it could be changed.
-    expect(screen.queryByText(/shift start/i)).not.toBeInTheDocument();
+    /*
+     * Attendance policy rather than profile: the dashboard banner already states it, and
+     * repeating it here made the page look like somewhere it could be changed.
+     *
+     * The assertion is the time itself rather than the words "shift start", which it used to
+     * be. The reminders section talks about shifts in prose -- it has to, since what it is
+     * asking somebody to switch on is a message when their shift starts -- and matching on
+     * the phrase would fail on a sentence that states no time at all and offers no field.
+     */
+    expect(screen.queryByText(/8:30 am/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/shift/i)).not.toBeInTheDocument();
   });
 
   it('is the same for HR and administrators, who also cannot self-serve these', async () => {

@@ -25,6 +25,8 @@ import {
   attendanceApi,
   calendarApi,
   configurationApi,
+  telegramApi,
+  type ReminderSettingsBody,
   dashboardApi,
   employeesApi,
   holidaysApi,
@@ -675,6 +677,89 @@ export function useOrganizationSettings() {
     queryFn: () => configurationApi.organization(),
     staleTime: 5 * 60_000,
   });
+}
+
+/** When the shift reminders go out. Read by the settings screen and by the profile card. */
+export function useReminderSettings() {
+  return useQuery({
+    queryKey: [...queryKeys.configuration, 'reminders'],
+    queryFn: () => configurationApi.reminders(),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useUpdateReminderSettings() {
+  const invalidate = useConfigurationInvalidation();
+
+  return useMutation({
+    mutationFn: (body: ReminderSettingsBody) => configurationApi.updateReminders(body),
+    onSuccess: invalidate,
+  });
+}
+
+/** Connecting or disconnecting the group clock-ins are posted to. Administrators only. */
+export function useTelegramGroupLink() {
+  return useMutation({ mutationFn: () => configurationApi.telegramGroupLink() });
+}
+
+export function useDisconnectTelegramGroup() {
+  const invalidate = useConfigurationInvalidation();
+
+  return useMutation({
+    mutationFn: () => configurationApi.disconnectTelegramGroup(),
+    onSuccess: invalidate,
+  });
+}
+
+/** Saving the bot token, or clearing it with an empty string. Administrators only. */
+export function useSetTelegramToken() {
+  const invalidate = useConfigurationInvalidation();
+
+  return useMutation({
+    mutationFn: (token: string) => configurationApi.setTelegramToken(token),
+    onSuccess: invalidate,
+  });
+}
+
+/**
+ * Connecting and disconnecting Telegram.
+ *
+ * Neither invalidates a query here. What changes is a fact about the signed-in person --
+ * whether their reminders have somewhere to go -- and that lives in the session, which is
+ * owned by `SessionProvider` and refreshed through its `reload`. The caller does that, for
+ * the same reason editing your own name does: the header, the sidebar and every workforce
+ * list read the one cached copy.
+ */
+export function useConnectTelegram() {
+  return useMutation({ mutationFn: () => telegramApi.link() });
+}
+
+/**
+ * Watches for the moment somebody presses Start in Telegram.
+ *
+ * Enabled only while a connect link is outstanding, because the rest of the time the answer
+ * is already in the session and this would be a request every two seconds for nothing.
+ *
+ * `refetchIntervalInBackground` is left at its default, which is what makes this feel
+ * immediate rather than merely eventual: while the person is in the Telegram app the browser
+ * tab is hidden and nothing is polled, and returning to the tab refetches at once. So the
+ * common path -- switch app, press Start, switch back -- is answered by the focus refetch,
+ * and the interval is there for the case where both windows are visible at the same time.
+ */
+export function useTelegramLinkStatus(enabled: boolean) {
+  return useQuery({
+    queryKey: ['telegram', 'link-status'],
+    queryFn: () => telegramApi.status(),
+    enabled,
+    refetchInterval: enabled ? 2_500 : false,
+    // Never served from cache: the whole point is to notice a change made elsewhere.
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export function useDisconnectTelegram() {
+  return useMutation({ mutationFn: () => telegramApi.unlink() });
 }
 
 /**

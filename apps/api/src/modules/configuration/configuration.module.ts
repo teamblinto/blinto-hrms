@@ -11,6 +11,7 @@ import {
   HolidayEntity,
   LeaveTypeEntity,
 } from '../../database/entities';
+import { TelegramModule } from '../telegram/telegram.module';
 import { ConfigurationController } from './configuration.controller';
 import { ConfigurationService } from './configuration.service';
 
@@ -26,6 +27,9 @@ import { ConfigurationService } from './configuration.service';
       AttendancePolicyVersionEntity,
       AttendancePolicyBreakEntity,
     ]),
+    // For one read: whether a bot token exists, which is the difference between reminders
+    // being switched off and being unable to send.
+    TelegramModule,
   ],
   controllers: [ConfigurationController],
   providers: [ConfigurationService],

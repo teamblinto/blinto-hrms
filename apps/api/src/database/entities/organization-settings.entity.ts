@@ -60,6 +60,83 @@ export class OrganizationSettingsEntity {
   })
   leaveRoundingPolicy!: LeaveRoundingPolicy;
 
+  /**
+   * The Telegram bot token, when an administrator has saved one here.
+   *
+   * Stored so that adding a bot is something an administrator can do from a screen. The
+   * alternative -- and what this replaces -- was an environment variable, which meant shell
+   * access to the host and a restart, and put a feature nobody in the organisation could
+   * switch on behind whoever owned the deployment.
+   *
+   * Null falls back to `TELEGRAM_BOT_TOKEN`, so a deployment can still arrive configured and
+   * an installation already using it keeps working.
+   *
+   * Never leaves the server. It is a credential -- anybody holding it can send as the bot --
+   * so no response includes it: the settings endpoint publishes whether one is configured
+   * and the bot's public @username, which is all any screen needs. It is also deliberately
+   * absent from the audit entry that records the change, for the same reason.
+   */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  telegramBotToken!: string | null;
+
+  /**
+   * The group chat that clock-ins and clock-outs are posted to, when one is connected.
+   *
+   * A negative number as a string, which is what Telegram uses for group chats -- and the
+   * reason the column is text is the same as for an employee's: nothing does arithmetic on
+   * one, and the ids exceed the safe integer range.
+   *
+   * Its presence is the switch. No group connected means nothing is posted anywhere, so
+   * there is no separate preference to keep in step with it.
+   */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  telegramGroupChatId!: string | null;
+
+  /** The group's name as Telegram reported it, so a screen can say which chat is connected. */
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  telegramGroupTitle!: string | null;
+
+  /**
+   * Whether clocking in and out is announced at all.
+   *
+   * Separate from {@link remindersEnabled} because the two are different things to an
+   * employee. A reminder is a favour -- it tells you something you wanted to know about your
+   * own day. An announcement is visibility: it tells the office you arrived. An organisation
+   * may reasonably want one and not the other, and the switch that turns off the nudges
+   * should not quietly turn off the attendance feed the office relies on, or the reverse.
+   */
+  @Column({ type: 'boolean', default: true })
+  clockAlertsEnabled!: boolean;
+
+  /**
+   * Whether the shift reminders go out at all.
+   *
+   * One switch for the whole feature rather than one per kind of reminder. The four are a
+   * single arrangement -- clock in, you did not clock in, clock out, you did not clock out --
+   * and an organisation that wants three of them has a different problem than a settings
+   * screen can solve. What it does need to be is switchable: the reminders reach people on
+   * their phones, and a bad shift time or a mistaken holiday would otherwise be untellable
+   * until somebody redeployed.
+   */
+  @Column({ type: 'boolean', default: true })
+  remindersEnabled!: boolean;
+
+  /**
+   * Minutes after the shift starts before somebody who has not clocked in is chased.
+   *
+   * Stored rather than fixed at thirty because it is a judgement about the office, not about
+   * the software: an organisation with a fifteen-minute grace period wants the nudge sooner
+   * than one that expects the commute to vary by an hour. It is deliberately independent of
+   * the policy's own grace window -- being told you have not clocked in is a favour, and the
+   * moment it stops being useful is not the moment lateness begins.
+   */
+  @Column({ type: 'smallint', default: 30 })
+  clockInReminderMinutes!: number;
+
+  /** The same, after the shift ends, for a session still left open. */
+  @Column({ type: 'smallint', default: 30 })
+  clockOutReminderMinutes!: number;
+
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt!: Date;
 }

@@ -288,6 +288,71 @@ export class UpdateAttendancePolicyDto {
   effectiveFrom!: string;
 }
 
+/**
+ * When the shift reminders go out.
+ *
+ * The bounds on the two waits are deliberate rather than defensive. Zero would mean chasing
+ * somebody in the same minute their shift starts, which is the shift-start reminder they
+ * have already had; four hours is past the point where "you have not clocked in" is news to
+ * anybody. Both are wide enough for any office and narrow enough that a typo cannot turn the
+ * reminder into a message at midnight.
+ */
+export class UpdateReminderSettingsDto {
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  /** The clock-in and clock-out announcements, which are switched separately. */
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  clockAlerts?: boolean;
+
+  @ApiPropertyOptional({ example: 30, minimum: 1, maximum: 240 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  clockInReminderMinutes?: number;
+
+  @ApiPropertyOptional({ example: 30, minimum: 1, maximum: 240 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  clockOutReminderMinutes?: number;
+}
+
+/**
+ * The Telegram bot token, saved by an administrator.
+ *
+ * An empty string clears it, which is how the integration is switched off without anybody
+ * touching the host -- and it then falls back to the environment, if that is where the
+ * deployment keeps one.
+ *
+ * The shape is checked loosely on purpose: `<digits>:<secret>` is what @BotFather issues,
+ * and it catches the paste that picked up a stray word without this becoming the place that
+ * decides what Telegram accepts. Telegram is asked to confirm the token before it is stored,
+ * which is the check that actually matters.
+ */
+export class UpdateTelegramTokenDto {
+  @ApiProperty({
+    example: '8123456789:AAFq7mK-abcdefghijklmnopqrstuvwxyz',
+    description: 'Empty to remove the token.',
+    maxLength: 200,
+  })
+  @IsString()
+  @MaxLength(200)
+  @Matches(/^$|^\d{5,}:[A-Za-z0-9_-]{20,}$/, {
+    message: 'must look like the token @BotFather issues, or be empty to remove it',
+  })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  token!: string;
+}
+
 export class UpdateOrganizationSettingsDto {
   @ApiPropertyOptional({ example: 'Blinto', maxLength: 200 })
   @IsOptional()

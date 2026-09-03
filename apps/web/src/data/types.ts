@@ -80,6 +80,10 @@ export interface CurrentUser extends Person {
   hasPassword: boolean;
   /** Whether a Google account is linked. Both can be true; at least one always is. */
   hasGoogle: boolean;
+  /** Whether shift reminders reach this person on Telegram. Connecting is the opt-in. */
+  telegramLinked: boolean;
+  /** The connected account's @username, when Telegram exposes one. Display only. */
+  telegramUsername: string | null;
 }
 
 /**

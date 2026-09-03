@@ -100,7 +100,10 @@ export function DashboardPage(): React.JSX.Element {
           <Button
             variant="onBrand"
             size="lg"
-            className="min-w-[240px]"
+            // Full width on a phone, matching the leave screen's hero. A 240px button
+            // left-aligned in a full-width column reads as unfinished rather than as a
+            // deliberate size, and this is the one control on the dashboard.
+            className="w-full sm:w-auto sm:min-w-[240px]"
             onClick={toggleClock}
             disabled={clock.isPending}
           >

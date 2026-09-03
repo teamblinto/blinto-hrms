@@ -197,6 +197,233 @@ describe('settings screen', () => {
     expect(within(slots).queryByRole('button', { name: /^\+ Game$/ })).not.toBeInTheDocument();
   });
 
+  it('lets HR change how long to wait before chasing somebody', async () => {
+    /*
+     * The waits are a judgement about the office rather than about the software -- an
+     * organisation whose commute varies by an hour wants the nudge later than one with a
+     * fifteen-minute grace period -- which is why they are settings and not constants.
+     *
+     * The shift times are deliberately not on this tab: reminders are measured from the
+     * attendance policy next door, so moving a shift moves its reminders with it.
+     */
+    const user = userEvent.setup();
+    renderSettings('HR');
+
+    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+
+    expect(await screen.findByLabelText(/chase a missing clock-in after/i)).toHaveValue(30);
+    expect(screen.getByLabelText(/chase a missing clock-out after/i)).toHaveValue(30);
+    expect(screen.getByRole('button', { name: /turn reminders off/i })).toBeInTheDocument();
+  });
+
+  /** The reminders tab, with the bot state the test cares about. */
+  async function openReminders(
+    role: 'ADMIN' | 'HR' | 'EMPLOYEE',
+    reminders?: Record<string, unknown>,
+  ): Promise<void> {
+    const user = userEvent.setup();
+
+    mockApi({
+      user: buildUser(role),
+      routes: {
+        ...SETTINGS_ROUTES,
+        '/configuration/telegram-group': {
+          url: 'https://t.me/blinto_hrms_bot?startgroup=grouptoken',
+          command: '/start grouptoken',
+          expiresAt: '2026-09-03T10:15:00.000Z',
+        },
+        ...(reminders ? { '/configuration/reminders': reminders } : {}),
+      },
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/settings']}>
+          <SessionProvider>
+            <App />
+          </SessionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+  }
+
+  it('says outright when nothing can be sent, rather than reading as switched on', async () => {
+    // Switched off and unable to send are different states. A switch reading "on" above a
+    // channel with no bot behind it is a screen that lies, and the first anybody would learn
+    // of it is that the reminders never arrived.
+    await openReminders('HR', {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: false,
+      telegramBotUsername: null,
+      telegramTokenManaged: false,
+    });
+
+    expect(await screen.findByText(/no telegram bot is set up yet/i)).toBeInTheDocument();
+  });
+
+  it('lets an administrator add the bot token from the screen', async () => {
+    /*
+     * The point of keeping the token here rather than in the server's environment: adding a
+     * bot needed shell access to a host and a restart, which put a feature nobody in the
+     * organisation could switch on behind whoever owned the deployment.
+     */
+    await openReminders('ADMIN', {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: false,
+      telegramBotUsername: null,
+      telegramTokenManaged: false,
+    });
+
+    expect(await screen.findByLabelText(/bot token/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /save token/i })).toBeInTheDocument();
+  });
+
+  it('keeps the token away from HR, who owns the timings but not the credential', async () => {
+    /*
+     * The split this tab enforces. The waits are a judgement about the working day and
+     * belong to HR; the token can send as the bot to every employee who has connected a
+     * chat, which makes it a credential and an administrator's.
+     *
+     * HR is still told why nothing is sending, and who to ask -- the alternative leaves them
+     * looking at reminders that are switched on and silent with no explanation.
+     */
+    await openReminders('HR', {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: false,
+      telegramBotUsername: null,
+      telegramTokenManaged: false,
+    });
+
+    expect(
+      await screen.findByText(/only an administrator can add the bot token/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/bot token/i)).not.toBeInTheDocument();
+    // The part that is theirs is still editable.
+    expect(screen.getByLabelText(/chase a missing clock-in after/i)).toBeEnabled();
+  });
+
+  it('names the bot employees will be connecting to, and never shows the token', async () => {
+    // No endpoint returns the token, so there is nothing to display and an input pre-filled
+    // with dots would suggest the value could be recovered. What matters is which bot it is.
+    await openReminders('ADMIN');
+
+    expect(await screen.findByText(/@blinto_hrms_bot/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /replace token/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^remove$/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/bot token/i)).not.toBeInTheDocument();
+  });
+
+  it('lets an administrator connect the group clock-ins are posted to', async () => {
+    /*
+     * A bot is only ever told which chat it is in by somebody messaging it there, so the
+     * group has to identify itself -- and the screen has to offer both ways through, because
+     * Telegram's add-to-group link does not re-add a bot that is already a member.
+     */
+    const open = vi.fn();
+    vi.stubGlobal('open', open);
+    const user = userEvent.setup();
+    await openReminders('ADMIN');
+
+    await user.click(await screen.findByRole('button', { name: /connect a group/i }));
+
+    expect(open).toHaveBeenCalledWith(
+      'https://t.me/blinto_hrms_bot?startgroup=grouptoken',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(await screen.findByText(/if the bot is already in the group/i)).toBeInTheDocument();
+
+    /*
+     * The command is one unbroken thirty-nine-character token, and jsdom performs no layout,
+     * so this asserts the mechanism rather than the pixels: the class that lets it break.
+     *
+     * Inline and unbreakable, it ran off the side of a phone and dragged the panel's width
+     * with it -- the kind of overflow that is invisible on the desktop it was written on.
+     */
+    const command = screen.getByText('/start grouptoken');
+
+    expect(command.className).toMatch(/break-all/);
+    expect(command.className).toMatch(/select-all/);
+  });
+
+  it('names the connected group and promises not to post lateness in it', async () => {
+    // The line the feature must not cross, stated where an administrator decides to turn it
+    // on: lateness stays with HR and on the person's own card.
+    await openReminders('ADMIN', {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: true,
+      telegramBotUsername: 'blinto_hrms_bot',
+      telegramTokenManaged: true,
+      clockAlertsEnabled: true,
+      telegramGroupTitle: 'Blinto Attendance',
+    });
+
+    expect(await screen.findByText(/posted to Blinto Attendance/i)).toBeInTheDocument();
+    expect(screen.getByText(/never how late anybody was/i)).toBeInTheDocument();
+  });
+
+  it('switches the announcements separately from the reminders', async () => {
+    // Different things to an employee: a reminder tells you about your own day, an
+    // announcement tells the office you arrived. One switch for both would mean turning off
+    // the nudges silently stopped the attendance feed.
+    await openReminders('HR');
+
+    expect(
+      await screen.findByRole('button', { name: /turn announcements off/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /turn reminders off/i })).toBeInTheDocument();
+  });
+
+  it('keeps the group out of HR\u2019s hands, as with the token', async () => {
+    await openReminders('HR');
+
+    expect(await screen.findByText(/group feed/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /connect a group/i })).not.toBeInTheDocument();
+  });
+
+  it('does not offer to remove a token that lives in the server environment', async () => {
+    // Not an administrator's to delete from a browser, and a button that silently did
+    // nothing would be worse than its absence.
+    await openReminders('ADMIN', {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: true,
+      telegramBotUsername: 'blinto_hrms_bot',
+      telegramTokenManaged: false,
+    });
+
+    expect(await screen.findByRole('button', { name: /replace token/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^remove$/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/comes from the server/i)).toBeInTheDocument();
+  });
+
+  it('lets an employee read when reminders go out but not change them', async () => {
+    // The rule governs them, so the page states it. What an employee does not get is the
+    // controls -- and it says who does, rather than showing an empty tab.
+    const user = userEvent.setup();
+    renderSettings('EMPLOYEE');
+
+    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+
+    expect(
+      await screen.findByText(/only hr and administrators can change when reminders go out/i),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/chase a missing clock-in after/i)).toBeDisabled();
+  });
+
   it('tells an employee who may change the rules instead of hiding them', async () => {
     const user = userEvent.setup();
     renderSettings('EMPLOYEE');

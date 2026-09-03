@@ -49,6 +49,15 @@ export class AuthenticatedUserDto implements AuthenticatedUser {
   })
   annualLeaveEligibleFrom!: string | null;
 
+  @ApiProperty({
+    example: false,
+    description: 'Whether shift reminders reach this person on Telegram.',
+  })
+  telegramLinked!: boolean;
+
+  @ApiProperty({ nullable: true, example: 'imran_h' })
+  telegramUsername!: string | null;
+
   employeeCode!: string | null;
 
   @ApiProperty({ example: 'ada.lovelace@example.com' })

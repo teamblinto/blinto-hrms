@@ -25,8 +25,12 @@ import type {
   PaginatedResponse,
   PendingSignup,
   PolicyBreakInput,
+  ReminderSettings,
   Role,
   TeamDashboard,
+  TelegramConnectLink,
+  TelegramGroupLink,
+  TelegramLinkStatus,
   TodayAttendance,
   UserStatus,
   WorkforceStatus,
@@ -440,6 +444,72 @@ export const configurationApi = {
 
   updateOrganization: (body: Partial<OrganizationSettings>): Promise<OrganizationSettings> =>
     apiRequest('/configuration/organization', { method: 'PATCH', body }),
+
+  /**
+   * When the shift reminders go out.
+   *
+   * Readable by everyone, not only by HR: the profile screen explains what connecting
+   * Telegram will actually send, and it cannot say that without knowing whether reminders
+   * are switched on at all.
+   */
+  reminders: (): Promise<ReminderSettings> => apiRequest('/configuration/reminders'),
+
+  updateReminders: (body: ReminderSettingsBody): Promise<ReminderSettings> =>
+    apiRequest('/configuration/reminders', { method: 'PATCH', body }),
+
+  /**
+   * Saves the Telegram bot token, or removes it with an empty string.
+   *
+   * Administrators only -- the server refuses it for anybody else. There is no matching read:
+   * the token is a credential and no endpoint returns it, so the response says whether one is
+   * configured and which bot it belongs to.
+   */
+  setTelegramToken: (token: string): Promise<ReminderSettings> =>
+    apiRequest('/configuration/telegram-token', { method: 'PATCH', body: { token } }),
+
+  /**
+   * Starts connecting the group that clock-ins are posted to. Administrators only.
+   *
+   * Returns both ways of using the link, because there are two situations: the URL adds the
+   * bot to a group and binds it in one step, and the command is what to paste if the bot is
+   * already a member of the group.
+   */
+  telegramGroupLink: (): Promise<TelegramGroupLink> =>
+    apiRequest('/configuration/telegram-group', { method: 'POST' }),
+
+  disconnectTelegramGroup: (): Promise<ReminderSettings> =>
+    apiRequest('/configuration/telegram-group', { method: 'DELETE' }),
+};
+
+/** The three reminder settings HR may change. `telegramConfigured` is the server's to say. */
+export interface ReminderSettingsBody {
+  enabled?: boolean;
+  clockInReminderMinutes?: number;
+  clockOutReminderMinutes?: number;
+}
+
+export const telegramApi = {
+  /**
+   * Whether this person's Telegram is connected yet.
+   *
+   * Polled while they are in Telegram pressing Start. Small on purpose: the alternative is
+   * re-reading the whole session, which resolves relations and a shift policy to answer the
+   * same yes-or-no question.
+   */
+  status: (): Promise<TelegramLinkStatus> => apiRequest('/integrations/telegram/link'),
+
+  /**
+   * Starts connecting the signed-in person's own Telegram account.
+   *
+   * There is no administrative equivalent, and there cannot be: a chat id is only ever
+   * learned from somebody messaging the bot themselves. That is Telegram's design rather
+   * than a rule here, and it happens to be the right consent model -- reminders arrive on a
+   * personal phone, and connecting is the only way to ask for them.
+   */
+  link: (): Promise<TelegramConnectLink> =>
+    apiRequest('/integrations/telegram/link', { method: 'POST' }),
+
+  unlink: (): Promise<void> => apiRequest('/integrations/telegram/link', { method: 'DELETE' }),
 };
 
 export const dashboardApi = {

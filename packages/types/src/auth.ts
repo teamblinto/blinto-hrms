@@ -84,6 +84,16 @@ export interface AuthenticatedUser extends PersonSummary {
    * anybody who served a probation or an internship first.
    */
   annualLeaveEligibleFrom: string | null;
+  /**
+   * Whether shift reminders reach this person on Telegram.
+   *
+   * The chat id itself is deliberately not published: it is of no use to any screen, and it
+   * is the address somebody's phone notifications are delivered to. What the profile needs
+   * is whether a chat is connected and which account it is, which is these two.
+   */
+  telegramLinked: boolean;
+  /** The connected account's @username, when Telegram exposes one. Display only. */
+  telegramUsername: string | null;
   lastLoginAt: string | null;
   createdAt: string;
   /** Shift start from the attendance policy in force, e.g. "08:30". */
