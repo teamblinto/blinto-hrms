@@ -1,5 +1,7 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 
+import { TELEGRAM_LINK_PURPOSE_VALUES, TelegramLinkPurpose } from '../enums';
+
 /**
  * A single-use token that proves a Telegram chat belongs to a particular employee.
  *
@@ -23,6 +25,22 @@ export class TelegramLinkTokenEntity {
 
   @Column({ type: 'uuid' })
   userId!: string;
+
+  /**
+   * Whether this connects one employee's chat or the organisation's group.
+   *
+   * Recorded rather than inferred from wherever the token is redeemed. The two carry
+   * different authority -- a personal token connects one person's reminders, a group token
+   * points the whole clock-in feed at a chat -- and inferring from the chat type would let
+   * any employee's link, pasted into a group, rebind that feed.
+   */
+  @Column({
+    type: 'enum',
+    enum: TELEGRAM_LINK_PURPOSE_VALUES,
+    enumName: 'telegram_link_purpose_enum',
+    default: TelegramLinkPurpose.EMPLOYEE,
+  })
+  purpose!: TelegramLinkPurpose;
 
   /** Random, URL-safe, and unique: it travels as the `?start=` payload of a public link. */
   @Column({ type: 'varchar', length: 64, unique: true })

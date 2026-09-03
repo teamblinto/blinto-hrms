@@ -109,6 +109,20 @@ export interface ReminderSettings {
    */
   telegramBotUsername: string | null;
   /**
+   * Whether clocking in and out is announced -- to the group, and to the person.
+   *
+   * Separate from `enabled` because they are different things to an employee: a reminder
+   * tells you something about your own day, an announcement tells the office you arrived.
+   */
+  clockAlertsEnabled: boolean;
+  /**
+   * The connected group's name, or null when clock-ins are posted nowhere.
+   *
+   * The chat id is not published, for the same reason an employee's is not: it is an address
+   * messages are delivered to, and no screen needs it.
+   */
+  telegramGroupTitle: string | null;
+  /**
    * Whether the token in use was saved from these settings, rather than living in the
    * server's environment.
    *
@@ -123,6 +137,21 @@ export interface ReminderSettings {
 export interface TelegramConnectLink {
   /** `https://t.me/<bot>?start=<token>`. Opening it in Telegram does the rest. */
   url: string;
+  expiresAt: string;
+}
+
+/**
+ * A single-use link that binds a Telegram group as the one clock-ins are posted to.
+ *
+ * Two ways to use it, because there are two situations. The URL uses Telegram's
+ * `?startgroup=` parameter, which adds the bot to a chosen group and delivers the command
+ * there -- joining and identifying the group in one step. A bot already in the group is not
+ * re-added by that flow, so the command is given as text to paste into the group instead.
+ */
+export interface TelegramGroupLink {
+  url: string;
+  /** `/start <token>`, for a bot that is already a member. */
+  command: string;
   expiresAt: string;
 }
 

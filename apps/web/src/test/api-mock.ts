@@ -263,6 +263,10 @@ export function mockApi(options: MockOptions = {}): void {
       telegramConfigured: true,
       telegramBotUsername: 'blinto_hrms_bot',
       telegramTokenManaged: true,
+      clockAlertsEnabled: true,
+      // No group by default: posting every arrival into a shared chat is something an
+      // organisation opts into, so the fixture should not assume it.
+      telegramGroupTitle: null,
     },
     '/configuration/departments': [],
     '/configuration/designations': [],

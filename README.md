@@ -109,12 +109,17 @@ The design and its trade-offs are recorded in
 That document predates the move from Prisma to TypeORM; its authorization reasoning still
 holds, but the persistence snippets no longer match the code.
 
-## Shift reminders
+## Shift reminders and clock-in alerts
 
 Four Telegram messages a day -- shift starting, no clock-in yet, shift over, still clocked in
 -- to whoever has connected a chat from their own profile. Nothing goes out on a holiday, a
 day off, or to somebody on approved leave, and the times come from the attendance policy
 rather than from a second copy of the working day.
+
+Separately, each clock-in and clock-out is announced: to a Telegram group if an administrator
+has connected one, naming the person and the time, and to the person themselves as a receipt.
+The group is never told how late anybody was -- that stays with HR and on the employee's own
+card, which is where the figure means something.
 
 Setting it up is one paste: create a bot with [@BotFather](https://t.me/BotFather) and put
 its token into **Settings -> Reminders**, which an administrator can do without touching the

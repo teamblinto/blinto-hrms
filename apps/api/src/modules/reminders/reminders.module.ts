@@ -5,10 +5,12 @@ import { HolidayEntity, ReminderDeliveryEntity, UserEntity } from '../../databas
 import { AttendanceModule } from '../attendance/attendance.module';
 import { TelegramModule } from '../telegram/telegram.module';
 import { UsersModule } from '../users/users.module';
+import { ClockAlertService } from './clock-alert.service';
 import { ShiftReminderService } from './shift-reminder.service';
 
 /**
- * The scheduler that decides what is worth telling somebody about their shift.
+ * Outbound messaging about attendance: the scheduled reminders, and the announcements when
+ * somebody clocks in or out.
  *
  * It sits above both the channel and attendance rather than inside either: Telegram knows
  * how to send and nothing about shifts, attendance knows where people stand and nothing
@@ -23,7 +25,7 @@ import { ShiftReminderService } from './shift-reminder.service';
     TelegramModule,
     UsersModule,
   ],
-  providers: [ShiftReminderService],
-  exports: [ShiftReminderService],
+  providers: [ClockAlertService, ShiftReminderService],
+  exports: [ClockAlertService, ShiftReminderService],
 })
 export class RemindersModule {}

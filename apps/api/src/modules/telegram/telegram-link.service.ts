@@ -10,14 +10,30 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, LessThan, Repository } from 'typeorm';
 
+import type { TelegramGroupLink } from '@repo/types';
+
 import type { Environment } from '../../config/environment';
 import { TelegramLinkTokenEntity, UserEntity } from '../../database/entities';
+import { TelegramLinkPurpose } from '../../database/enums';
+import { Permission } from '../rbac/permission';
+import { roleHasPermission } from '../rbac/role-permissions';
+import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { escapeHtml, TelegramService } from './telegram.service';
 
 /** What the client needs to send somebody to the bot. */
 export interface TelegramConnectLink {
   url: string;
   expiresAt: string;
+}
+
+/** The chat a token was presented in, which decides what the token may do. */
+interface RedeemingChat {
+  id: string;
+  type: string;
+  /** The group's name, when it is one. */
+  title: string | null;
+  /** The sender's @username, for a private chat. */
+  username: string | null;
 }
 
 /** How long a connect link is good for. Long enough to switch apps, short enough to matter. */
@@ -68,6 +84,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
     private readonly telegram: TelegramService,
+    private readonly settings: OrganizationSettingsService,
     config: ConfigService<Environment, true>,
   ) {
     this.appUrl = config.getOrThrow<string>('APP_URL');
@@ -113,7 +130,15 @@ export class TelegramLinkService implements OnApplicationBootstrap {
     const token = randomBytes(TOKEN_BYTES).toString('base64url');
     const expiresAt = new Date(Date.now() + LINK_TTL_MINUTES * 60_000);
 
-    await this.tokens.save(this.tokens.create({ userId, token, expiresAt, usedAt: null }));
+    await this.tokens.save(
+      this.tokens.create({
+        userId,
+        token,
+        expiresAt,
+        usedAt: null,
+        purpose: TelegramLinkPurpose.EMPLOYEE,
+      }),
+    );
 
     return {
       // `?start=` is Telegram's own deep-link parameter: opening this in Telegram shows the
@@ -121,6 +146,59 @@ export class TelegramLinkService implements OnApplicationBootstrap {
       url: `https://t.me/${username}?start=${token}`,
       expiresAt: expiresAt.toISOString(),
     };
+  }
+
+  /**
+   * Mints a link that binds a Telegram group as the one clock-ins are posted to.
+   *
+   * `?startgroup=` rather than `?start=`: Telegram opens a chooser, adds the bot to the group
+   * the administrator picks, and delivers `/start <token>` there -- so joining the group and
+   * identifying it are the same step. The code is returned alongside the link because a bot
+   * already in the group is not re-added by that flow, and pasting `/start <code>` into the
+   * group does the same thing.
+   *
+   * The token is marked as a group token, and only somebody who may change settings can ask
+   * for one. Without that distinction any employee's personal link, pasted into a group,
+   * would repoint the whole organisation's attendance feed.
+   */
+  async createGroupLink(userId: string): Promise<TelegramGroupLink> {
+    const username = await this.telegram.username();
+
+    if (!username) {
+      throw new BadRequestException({
+        code: 'TELEGRAM_NOT_CONFIGURED',
+        message: 'Add a Telegram bot first, under Settings, Reminders.',
+      });
+    }
+
+    await this.tokens.update(
+      { userId, usedAt: IsNull(), purpose: TelegramLinkPurpose.GROUP },
+      { expiresAt: new Date() },
+    );
+
+    const token = randomBytes(TOKEN_BYTES).toString('base64url');
+    const expiresAt = new Date(Date.now() + LINK_TTL_MINUTES * 60_000);
+
+    await this.tokens.save(
+      this.tokens.create({
+        userId,
+        token,
+        expiresAt,
+        usedAt: null,
+        purpose: TelegramLinkPurpose.GROUP,
+      }),
+    );
+
+    return {
+      url: `https://t.me/${username}?startgroup=${token}`,
+      command: `/start ${token}`,
+      expiresAt: expiresAt.toISOString(),
+    };
+  }
+
+  /** Stops posting to the group. Removing the bot from the chat has the same effect. */
+  async disconnectGroup(): Promise<void> {
+    await this.settings.update({ telegramGroupChatId: null, telegramGroupTitle: null });
   }
 
   /** Disconnects a chat, which is also the way somebody turns reminders off. */
@@ -139,11 +217,33 @@ export class TelegramLinkService implements OnApplicationBootstrap {
    * only feedback they can see is the bot's reply. Every refusal is a sentence rather than a
    * code for the same reason.
    */
-  async redeem(token: string, chatId: string, username: string | null): Promise<string> {
+  async redeem(token: string, chat: RedeemingChat): Promise<string> {
     const row = await this.tokens.findOne({ where: { token } });
 
     if (row?.usedAt !== null || row.expiresAt.getTime() < Date.now()) {
       return 'That link has expired or has already been used. Open Blinto HRMS and press Connect Telegram again.';
+    }
+
+    const inGroup = chat.type === 'group' || chat.type === 'supergroup';
+
+    /*
+     * A token is only good for the kind of chat it was minted for.
+     *
+     * Both directions matter. A personal token redeemed in a group would connect an
+     * employee's reminders to a chat the whole office reads, and a group token redeemed in a
+     * private chat would point the attendance feed at one person. Neither is something the
+     * person doing it would have intended, so both are refused by name.
+     */
+    if (row.purpose === TelegramLinkPurpose.GROUP && !inGroup) {
+      return 'That link is for connecting a group. Add me to the group and send it there instead.';
+    }
+
+    if (row.purpose === TelegramLinkPurpose.EMPLOYEE && inGroup) {
+      return 'That link connects one person, and this is a group. Send it to me in a private chat instead.';
+    }
+
+    if (row.purpose === TelegramLinkPurpose.GROUP) {
+      return this.bindGroup(row, chat);
     }
 
     /*
@@ -154,7 +254,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
      * database error rather than as something anybody could act on. Two people sharing a
      * phone is not the case worth supporting; somebody connecting the wrong account is.
      */
-    const existing = await this.users.findOne({ where: { telegramChatId: chatId } });
+    const existing = await this.users.findOne({ where: { telegramChatId: chat.id } });
 
     if (existing && existing.id !== row.userId) {
       return 'This Telegram account is already connected to another employee. Disconnect it there first.';
@@ -169,12 +269,37 @@ export class TelegramLinkService implements OnApplicationBootstrap {
     await this.tokens.update({ id: row.id }, { usedAt: new Date() });
     await this.users.update(
       { id: user.id },
-      { telegramChatId: chatId, telegramUsername: username, telegramLinkedAt: new Date() },
+      { telegramChatId: chat.id, telegramUsername: chat.username, telegramLinkedAt: new Date() },
     );
 
     this.logger.log(`Telegram connected for user ${user.id}`);
 
     return `Connected. ${escapeHtml(user.firstName)}, you will get your shift reminders here. Send /stop to disconnect.`;
+  }
+
+  /**
+   * Binds this group as the one clock-ins are announced in.
+   *
+   * The authority is checked here rather than only when the link was minted, because the
+   * minting and the redeeming are minutes and one app apart: an administrator could be
+   * demoted in between, and the token would still be sitting in somebody's clipboard.
+   */
+  private async bindGroup(row: TelegramLinkTokenEntity, chat: RedeemingChat): Promise<string> {
+    const actor = await this.users.findOne({ where: { id: row.userId } });
+
+    if (!actor || !roleHasPermission(actor.role, Permission.CONFIG_SETTINGS)) {
+      return 'Only an administrator can connect a group.';
+    }
+
+    await this.tokens.update({ id: row.id }, { usedAt: new Date() });
+    await this.settings.update({
+      telegramGroupChatId: chat.id,
+      telegramGroupTitle: chat.title,
+    });
+
+    this.logger.log(`Telegram group connected: ${chat.title ?? chat.id}`);
+
+    return 'Connected. Clock-ins and clock-outs will be posted here.';
   }
 
   /**
@@ -212,7 +337,15 @@ export class TelegramLinkService implements OnApplicationBootstrap {
           this.offset = Math.max(this.offset, update.updateId + 1);
 
           if (update.chatId) {
-            await this.handle(update.chatId, update.username, update.text.trim());
+            await this.handle(
+              {
+                id: update.chatId,
+                type: update.chatType,
+                title: update.chatTitle,
+                username: update.username,
+              },
+              update.text.trim(),
+            );
           }
         }
       } catch (error) {
@@ -225,37 +358,71 @@ export class TelegramLinkService implements OnApplicationBootstrap {
   }
 
   /** The bot's whole vocabulary: connect, disconnect, and an explanation of both. */
-  private async handle(chatId: string, username: string | null, text: string): Promise<void> {
-    if (text.startsWith('/start')) {
-      const payload = text.slice('/start'.length).trim();
+  private async handle(chat: RedeemingChat, text: string): Promise<void> {
+    const inGroup = chat.type === 'group' || chat.type === 'supergroup';
+
+    // Telegram appends `@the_bot` to commands sent in groups, which is how a group with
+    // several bots in it addresses one of them. Stripped so the same handling works in both.
+    const command = text.replace(/^(\/[a-z_]+)@[A-Za-z0-9_]+/, '$1');
+
+    if (command.startsWith('/start')) {
+      const payload = command.slice('/start'.length).trim();
 
       await this.telegram.send(
-        chatId,
+        chat.id,
         payload
-          ? await this.redeem(payload, chatId, username)
-          : 'Open Blinto HRMS, go to your profile, and press <b>Connect Telegram</b>. That link brings you back here already connected.',
+          ? await this.redeem(payload, chat)
+          : inGroup
+            ? 'To post clock-ins here, an administrator connects this group from Settings, Reminders in Blinto HRMS.'
+            : 'Open Blinto HRMS, go to your profile, and press <b>Connect Telegram</b>. That link brings you back here already connected.',
       );
 
       return;
     }
 
-    if (text === '/stop' || text === '/unlink') {
-      const user = await this.users.findOne({ where: { telegramChatId: chatId } });
+    if (command === '/stop' || command === '/unlink') {
+      if (inGroup) {
+        // In a group, stopping means stopping the feed -- but only if this is the group the
+        // feed points at, so a bot sitting in some other chat cannot switch it off.
+        const settings = await this.settings.get();
+
+        if (settings.telegramGroupChatId === chat.id) {
+          await this.disconnectGroup();
+          await this.telegram.send(
+            chat.id,
+            'Stopped. Clock-ins will not be posted here any more. An administrator can connect this group again from Settings, Reminders.',
+          );
+
+          return;
+        }
+
+        await this.telegram.send(chat.id, 'Nothing is being posted to this group.');
+
+        return;
+      }
+
+      const user = await this.users.findOne({ where: { telegramChatId: chat.id } });
 
       if (user) {
         await this.disconnect(user.id);
       }
 
       await this.telegram.send(
-        chatId,
+        chat.id,
         'Disconnected. You will not get shift reminders here any more. Connect again from your profile in Blinto HRMS whenever you like.',
       );
 
       return;
     }
 
+    if (inGroup) {
+      // Deliberately silent otherwise. A bot that answers every stray message in a group
+      // chat is a bot somebody mutes, and then the clock-in feed goes unread with it.
+      return;
+    }
+
     await this.telegram.send(
-      chatId,
+      chat.id,
       `I only send shift reminders, and I do not read replies. Your attendance lives in Blinto HRMS: ${escapeHtml(this.appUrl)}\n\nSend /stop to disconnect.`,
     );
   }

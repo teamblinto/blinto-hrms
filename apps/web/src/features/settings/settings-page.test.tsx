@@ -227,6 +227,11 @@ describe('settings screen', () => {
       user: buildUser(role),
       routes: {
         ...SETTINGS_ROUTES,
+        '/configuration/telegram-group': {
+          url: 'https://t.me/blinto_hrms_bot?startgroup=grouptoken',
+          command: '/start grouptoken',
+          expiresAt: '2026-09-03T10:15:00.000Z',
+        },
         ...(reminders ? { '/configuration/reminders': reminders } : {}),
       },
     });
@@ -316,6 +321,65 @@ describe('settings screen', () => {
     expect(screen.getByRole('button', { name: /replace token/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^remove$/i })).toBeInTheDocument();
     expect(screen.queryByLabelText(/bot token/i)).not.toBeInTheDocument();
+  });
+
+  it('lets an administrator connect the group clock-ins are posted to', async () => {
+    /*
+     * A bot is only ever told which chat it is in by somebody messaging it there, so the
+     * group has to identify itself -- and the screen has to offer both ways through, because
+     * Telegram's add-to-group link does not re-add a bot that is already a member.
+     */
+    const open = vi.fn();
+    vi.stubGlobal('open', open);
+    const user = userEvent.setup();
+    await openReminders('ADMIN');
+
+    await user.click(await screen.findByRole('button', { name: /connect a group/i }));
+
+    expect(open).toHaveBeenCalledWith(
+      'https://t.me/blinto_hrms_bot?startgroup=grouptoken',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(await screen.findByText(/if the bot is already in the group/i)).toBeInTheDocument();
+    expect(screen.getByText('/start grouptoken')).toBeInTheDocument();
+  });
+
+  it('names the connected group and promises not to post lateness in it', async () => {
+    // The line the feature must not cross, stated where an administrator decides to turn it
+    // on: lateness stays with HR and on the person's own card.
+    await openReminders('ADMIN', {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: true,
+      telegramBotUsername: 'blinto_hrms_bot',
+      telegramTokenManaged: true,
+      clockAlertsEnabled: true,
+      telegramGroupTitle: 'Blinto Attendance',
+    });
+
+    expect(await screen.findByText(/posted to Blinto Attendance/i)).toBeInTheDocument();
+    expect(screen.getByText(/never how late anybody was/i)).toBeInTheDocument();
+  });
+
+  it('switches the announcements separately from the reminders', async () => {
+    // Different things to an employee: a reminder tells you about your own day, an
+    // announcement tells the office you arrived. One switch for both would mean turning off
+    // the nudges silently stopped the attendance feed.
+    await openReminders('HR');
+
+    expect(
+      await screen.findByRole('button', { name: /turn announcements off/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /turn reminders off/i })).toBeInTheDocument();
+  });
+
+  it('keeps the group out of HR\u2019s hands, as with the token', async () => {
+    await openReminders('HR');
+
+    expect(await screen.findByText(/group feed/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /connect a group/i })).not.toBeInTheDocument();
   });
 
   it('does not offer to remove a token that lives in the server environment', async () => {

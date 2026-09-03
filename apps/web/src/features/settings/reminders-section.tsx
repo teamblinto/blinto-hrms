@@ -9,6 +9,7 @@ import { ApiError } from '@/lib/api-client';
 
 import { SaveError, SettingsPanel } from './settings-shared';
 import { TelegramBotPanel } from './telegram-bot-panel';
+import { TelegramGroupPanel } from './telegram-group-panel';
 
 export interface RemindersSectionProps {
   /** HR and administrators: the two waits, and the switch. */
@@ -62,6 +63,7 @@ export function RemindersSection({
 
   async function save(changes: {
     enabled?: boolean;
+    clockAlerts?: boolean;
     clockInReminderMinutes?: number;
     clockOutReminderMinutes?: number;
   }): Promise<void> {
@@ -81,7 +83,7 @@ export function RemindersSection({
   return (
     <SettingsPanel
       title="Reminders"
-      description="Telegram messages when a shift starts and ends, and a nudge for anyone who has not clocked in or out. Nothing is sent on a day off, on a holiday, or to somebody on approved leave."
+      description="Telegram messages when a shift starts and ends, a nudge for anyone who has not clocked in or out, and an announcement each time somebody clocks. Nothing is sent on a day off, on a holiday, or to somebody on approved leave."
       readOnlyNote={
         canEdit ? undefined : 'Only HR and administrators can change when reminders go out.'
       }
@@ -114,6 +116,34 @@ export function RemindersSection({
       )}
 
       <TelegramBotPanel settings={settings} canEdit={canEditToken} />
+      <TelegramGroupPanel settings={settings} canEdit={canEditToken} />
+
+      {/*
+        Announcements are switched separately from reminders, because they are different
+        things to an employee: a reminder tells you about your own day, an announcement tells
+        the office you arrived. Turning off the nudges should not quietly turn off the
+        attendance feed colleagues rely on, or the reverse.
+      */}
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line-300 bg-surface-subtle px-4 py-4">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-ink-800">Clock-in announcements</p>
+          <p className="mt-1 max-w-prose text-sm text-ink-500">
+            {settings.clockAlertsEnabled
+              ? 'On. Each clock-in and clock-out is posted to the group, if one is connected, and confirmed to the person who clocked.'
+              : 'Off. Nothing is announced when somebody clocks in or out, whatever is connected.'}
+          </p>
+        </div>
+        {canEdit ? (
+          <Button
+            variant={settings.clockAlertsEnabled ? 'secondary' : 'primary'}
+            className="shrink-0 rounded-lg"
+            disabled={update.isPending}
+            onClick={() => void save({ clockAlerts: !settings.clockAlertsEnabled })}
+          >
+            {settings.clockAlertsEnabled ? 'Turn announcements off' : 'Turn announcements on'}
+          </Button>
+        ) : null}
+      </div>
 
       <p
         className={

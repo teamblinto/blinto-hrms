@@ -303,6 +303,12 @@ export class UpdateReminderSettingsDto {
   @IsBoolean()
   enabled?: boolean;
 
+  /** The clock-in and clock-out announcements, which are switched separately. */
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  clockAlerts?: boolean;
+
   @ApiPropertyOptional({ example: 30, minimum: 1, maximum: 240 })
   @IsOptional()
   @Type(() => Number)

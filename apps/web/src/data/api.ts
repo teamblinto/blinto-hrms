@@ -29,6 +29,7 @@ import type {
   Role,
   TeamDashboard,
   TelegramConnectLink,
+  TelegramGroupLink,
   TodayAttendance,
   UserStatus,
   WorkforceStatus,
@@ -464,6 +465,19 @@ export const configurationApi = {
    */
   setTelegramToken: (token: string): Promise<ReminderSettings> =>
     apiRequest('/configuration/telegram-token', { method: 'PATCH', body: { token } }),
+
+  /**
+   * Starts connecting the group that clock-ins are posted to. Administrators only.
+   *
+   * Returns both ways of using the link, because there are two situations: the URL adds the
+   * bot to a group and binds it in one step, and the command is what to paste if the bot is
+   * already a member of the group.
+   */
+  telegramGroupLink: (): Promise<TelegramGroupLink> =>
+    apiRequest('/configuration/telegram-group', { method: 'POST' }),
+
+  disconnectTelegramGroup: (): Promise<ReminderSettings> =>
+    apiRequest('/configuration/telegram-group', { method: 'DELETE' }),
 };
 
 /** The three reminder settings HR may change. `telegramConfigured` is the server's to say. */

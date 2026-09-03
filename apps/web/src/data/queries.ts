@@ -697,6 +697,20 @@ export function useUpdateReminderSettings() {
   });
 }
 
+/** Connecting or disconnecting the group clock-ins are posted to. Administrators only. */
+export function useTelegramGroupLink() {
+  return useMutation({ mutationFn: () => configurationApi.telegramGroupLink() });
+}
+
+export function useDisconnectTelegramGroup() {
+  const invalidate = useConfigurationInvalidation();
+
+  return useMutation({
+    mutationFn: () => configurationApi.disconnectTelegramGroup(),
+    onSuccess: invalidate,
+  });
+}
+
 /** Saving the bot token, or clearing it with an empty string. Administrators only. */
 export function useSetTelegramToken() {
   const invalidate = useConfigurationInvalidation();

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -18,6 +19,7 @@ import type {
   NamedOption,
   OrganizationSettings,
   ReminderSettings,
+  TelegramGroupLink,
 } from '@repo/types';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -26,6 +28,7 @@ import { Permission } from '../rbac/permission';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { OrganizationSettingsEntity } from '../../database/entities';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
+import { TelegramLinkService } from '../telegram/telegram-link.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { ConfigurationService, toAttendancePolicy } from './configuration.service';
 import {
@@ -57,6 +60,7 @@ export class ConfigurationController {
     private readonly configuration: ConfigurationService,
     private readonly settings: OrganizationSettingsService,
     private readonly telegram: TelegramService,
+    private readonly links: TelegramLinkService,
     private readonly audit: AuditService,
   ) {}
 
@@ -259,6 +263,7 @@ export class ConfigurationController {
   ): Promise<ReminderSettings> {
     const updated = await this.settings.update({
       ...(dto.enabled === undefined ? {} : { remindersEnabled: dto.enabled }),
+      ...(dto.clockAlerts === undefined ? {} : { clockAlertsEnabled: dto.clockAlerts }),
       ...(dto.clockInReminderMinutes === undefined
         ? {}
         : { clockInReminderMinutes: dto.clockInReminderMinutes }),
@@ -273,6 +278,40 @@ export class ConfigurationController {
       entityType: 'organization_settings',
       entityId: updated.id,
       newValues: dto as Record<string, unknown>,
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
+  @Post('telegram-group')
+  @Permissions(Permission.CONFIG_SETTINGS)
+  @ApiOperation({
+    summary: 'Start connecting the group that clock-ins are posted to (Admin)',
+    description:
+      'Returns a single-use link that adds the bot to a chosen group and binds it, plus the command to paste if the bot is already a member. Administrators only: the group is where the whole organisation reads who arrived.',
+  })
+  @ApiOkResponse()
+  groupLink(@CurrentUser('id') userId: string): Promise<TelegramGroupLink> {
+    return this.links.createGroupLink(userId);
+  }
+
+  @Delete('telegram-group')
+  @Permissions(Permission.CONFIG_SETTINGS)
+  @ApiOperation({
+    summary: 'Stop posting clock-ins to the group (Admin)',
+    description: 'Removing the bot from the group has the same effect.',
+  })
+  @ApiOkResponse()
+  async disconnectGroup(@CurrentUser('id') actorUserId: string): Promise<ReminderSettings> {
+    await this.links.disconnectGroup();
+    const updated = await this.settings.get();
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      newValues: { telegramGroup: null },
     });
 
     return this.toReminderSettings(updated);
@@ -344,6 +383,10 @@ export class ConfigurationController {
       telegramConfigured: source !== null,
       telegramBotUsername: await this.telegram.username(),
       telegramTokenManaged: source === 'settings',
+      clockAlertsEnabled: settings.clockAlertsEnabled,
+      // The name, never the chat id: it is an address, and naming the chat is all a screen
+      // needs in order to say where clock-ins are going.
+      telegramGroupTitle: settings.telegramGroupTitle,
     };
   }
 

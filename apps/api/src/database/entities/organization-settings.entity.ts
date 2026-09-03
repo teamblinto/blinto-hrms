@@ -80,6 +80,35 @@ export class OrganizationSettingsEntity {
   telegramBotToken!: string | null;
 
   /**
+   * The group chat that clock-ins and clock-outs are posted to, when one is connected.
+   *
+   * A negative number as a string, which is what Telegram uses for group chats -- and the
+   * reason the column is text is the same as for an employee's: nothing does arithmetic on
+   * one, and the ids exceed the safe integer range.
+   *
+   * Its presence is the switch. No group connected means nothing is posted anywhere, so
+   * there is no separate preference to keep in step with it.
+   */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  telegramGroupChatId!: string | null;
+
+  /** The group's name as Telegram reported it, so a screen can say which chat is connected. */
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  telegramGroupTitle!: string | null;
+
+  /**
+   * Whether clocking in and out is announced at all.
+   *
+   * Separate from {@link remindersEnabled} because the two are different things to an
+   * employee. A reminder is a favour -- it tells you something you wanted to know about your
+   * own day. An announcement is visibility: it tells the office you arrived. An organisation
+   * may reasonably want one and not the other, and the switch that turns off the nudges
+   * should not quietly turn off the attendance feed the office relies on, or the reverse.
+   */
+  @Column({ type: 'boolean', default: true })
+  clockAlertsEnabled!: boolean;
+
+  /**
    * Whether the shift reminders go out at all.
    *
    * One switch for the whole feature rather than one per kind of reminder. The four are a

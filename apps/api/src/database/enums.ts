@@ -230,6 +230,25 @@ export type NotificationType = (typeof NotificationType)[keyof typeof Notificati
 export const NOTIFICATION_TYPE_VALUES = Object.values(NotificationType);
 
 /**
+ * What a Telegram connect token is for.
+ *
+ * Stored on the token rather than inferred from the chat it is redeemed in, because the two
+ * carry different authority: an employee's token connects their own notifications, and a
+ * group token points the whole organisation's clock-in feed at a chat. Inferring would mean
+ * any employee's personal link, pasted into a group, could rebind that feed.
+ */
+export const TelegramLinkPurpose = {
+  /** One employee connecting their own chat. */
+  EMPLOYEE: 'EMPLOYEE',
+  /** An administrator binding the group that clock-ins are posted to. */
+  GROUP: 'GROUP',
+} as const;
+
+export type TelegramLinkPurpose = (typeof TelegramLinkPurpose)[keyof typeof TelegramLinkPurpose];
+
+export const TELEGRAM_LINK_PURPOSE_VALUES = Object.values(TelegramLinkPurpose);
+
+/**
  * Which of the day's four reminders a delivery was.
  *
  * Stored on the delivery row, and the reason it is an enum rather than free text is that the

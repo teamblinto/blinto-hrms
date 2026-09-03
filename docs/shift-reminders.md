@@ -1,4 +1,51 @@
-# Shift reminders over Telegram
+# Shift reminders and clock-in alerts over Telegram
+
+Two separate things, switched separately, over one bot.
+
+## Clock-in announcements
+
+Every clock-in and clock-out is posted twice: once to the office group, if one is connected,
+and once to the person who clocked, as a receipt.
+
+```
+🟢 Mukta Rahman clocked in at 8:42 am        → the group
+✅ You clocked in at 8:42 am                  → Mukta
+```
+
+The group is told **who and when, never how late**. That is deliberate and it matches a
+decision made elsewhere in the product: the Late Today panel is HR-only, and somebody's own
+minutes appear on their own dashboard card, because lateness is a person's record rather than
+a shared fact about the day. A feed that added "12m late" beside a name would undo that in the
+one place every colleague reads.
+
+Somebody who has connected their own chat is mentioned with a `tg://user?id=` link, so the
+name pings them; everybody else appears in bold. Both read the same in the chat.
+
+Driven by the event the attendance service already emits, so a clock-in from the dashboard and
+one entered by HR both announce themselves, and the clock-in path knows nothing about Telegram.
+A failure is logged and swallowed — the clock-in has already been recorded and answered, and a
+Telegram outage must not turn somebody's arrival into an error.
+
+### Connecting the group
+
+An administrator, from **Settings → Reminders → Group feed**. A bot is only ever told which
+chat it is in by somebody messaging it there, so the group has to identify itself, and there
+are two ways through:
+
+- **Connect a group** opens Telegram's `?startgroup=` chooser, which adds the bot to the group
+  you pick and delivers the command there — joining and identifying in one step.
+- If the bot is **already in the group**, that flow does not re-add it, so the screen also
+  gives you `/start <token>` to paste into the group.
+
+Either way the bot replies "Clock-ins and clock-outs will be posted here." Sending `/stop` in
+the group unbinds it, and so does removing the bot — the next failed post reads that as the
+instruction it is and disconnects.
+
+The token is marked as a group token when it is minted, and the binding re-checks that the
+person who asked still holds `config:settings`. Without that, any employee's personal connect
+link, pasted into a group, would repoint the whole organisation's feed.
+
+## Shift reminders
 
 Four messages a day, to whoever has connected a chat:
 
@@ -19,7 +66,7 @@ from a reminder setting. An organisation running two shifts therefore gets two s
 timings for free, moving a shift moves its reminders with it, and there is no second copy of
 the working day to drift out of step.
 
-## Setting it up
+## Setting up the bot
 
 Create a bot by messaging [@BotFather](https://t.me/BotFather) on Telegram with `/newbot`,
 then paste the token it gives you into **Settings → Reminders → Telegram bot**. An

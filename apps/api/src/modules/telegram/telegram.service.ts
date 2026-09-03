@@ -32,6 +32,20 @@ export type SendResult = SentMessage | FailedMessage;
 export interface TelegramUpdate {
   updateId: number;
   chatId: string;
+  /**
+   * Whether this arrived in a one-to-one chat or in a group.
+   *
+   * It decides what a `/start` may do: a private chat can connect the person who sent it, a
+   * group can be bound as the one clock-ins are posted to.
+   *
+   * Telegram's own string, not a narrowed union. The documented values are `private`,
+   * `group`, `supergroup` and `channel` -- both `group` and `supergroup` are groups, and a
+   * fifth kind arriving one day must not be silently read as one of these four, which is
+   * what a union with a fallback would do.
+   */
+  chatType: string;
+  /** The group's name, when it is a group. Shown back so a screen can name the chat. */
+  chatTitle: string | null;
   /** Telegram's optional @username, for showing somebody which account they connected. */
   username: string | null;
   /** The message text, e.g. `/start abc123`. Empty for anything that is not text. */
@@ -253,7 +267,7 @@ export class TelegramService {
         update_id: number;
         message?: {
           text?: string;
-          chat?: { id?: number | string };
+          chat?: { id?: number | string; type?: string; title?: string };
           from?: { username?: string };
         };
       }[]
@@ -274,6 +288,8 @@ export class TelegramService {
       // Anything that is not a message in a chat still yields a row, because the update id
       // has to advance the caller's offset. An empty chat id is simply not acted on.
       chatId: update.message?.chat?.id === undefined ? '' : String(update.message.chat.id),
+      chatType: update.message?.chat?.type ?? 'private',
+      chatTitle: update.message?.chat?.title ?? null,
       username: update.message?.from?.username ?? null,
       text: update.message?.text ?? '',
     }));
