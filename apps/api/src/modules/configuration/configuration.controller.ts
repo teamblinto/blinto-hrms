@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
   AttendancePolicy,
@@ -30,6 +40,7 @@ import {
   UpdateNamedDto,
   UpdateOrganizationSettingsDto,
   UpdateReminderSettingsDto,
+  UpdateTelegramTokenDto,
 } from './dto/configuration.dto';
 
 /**
@@ -267,14 +278,72 @@ export class ConfigurationController {
     return this.toReminderSettings(updated);
   }
 
-  private toReminderSettings(settings: OrganizationSettingsEntity): ReminderSettings {
+  @Patch('telegram-token')
+  @Permissions(Permission.CONFIG_SETTINGS)
+  @ApiOperation({
+    summary: 'Save or remove the Telegram bot token (Admin)',
+    description:
+      'Administrators only, because the token is a credential that can send as the bot to every employee who has connected a chat. Telegram is asked to confirm it before it is stored, and an empty value removes it. The token itself is never returned by any endpoint.',
+  })
+  @ApiOkResponse()
+  async setTelegramToken(
+    @Body() dto: UpdateTelegramTokenDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<ReminderSettings> {
+    const token = dto.token.trim();
+
+    /*
+     * Verified with Telegram before it is stored, not after.
+     *
+     * A mistyped or revoked token that saved successfully would look configured on this
+     * screen and be discovered days later by an employee whose reminders never arrived --
+     * and by then nobody would connect the two. Asking `getMe` costs one round trip and
+     * turns that into a sentence while the administrator is still looking at the field.
+     */
+    if (token) {
+      const username = await this.telegram.verify(token);
+
+      if (!username) {
+        throw new BadRequestException({
+          code: 'TELEGRAM_TOKEN_REJECTED',
+          message:
+            'Telegram did not accept that token. Check it against the one @BotFather sent you, or use /revoke there to issue a new one.',
+        });
+      }
+    }
+
+    const updated = await this.settings.update({ telegramBotToken: token || null });
+    // The service caches the token and the username derived from it, and both are now stale.
+    this.telegram.forget();
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      // The bot, never the token. An audit log is read by people and kept for years, and a
+      // credential written into one is a credential that has leaked.
+      newValues: { telegramBot: token ? await this.telegram.username() : null },
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
+  private async toReminderSettings(
+    settings: OrganizationSettingsEntity,
+  ): Promise<ReminderSettings> {
+    const source = await this.telegram.tokenSource();
+
     return {
       enabled: settings.remindersEnabled,
       clockInReminderMinutes: settings.clockInReminderMinutes,
       clockOutReminderMinutes: settings.clockOutReminderMinutes,
-      // From the environment rather than the row: whether a bot exists is a property of the
-      // deployment, and saying "on" while nothing can send would be the more expensive lie.
-      telegramConfigured: this.telegram.isConfigured,
+      // Whether anything can be sent at all, which is not the same question as whether
+      // reminders are switched on -- saying "on" while nothing can send is the more
+      // expensive lie.
+      telegramConfigured: source !== null,
+      telegramBotUsername: await this.telegram.username(),
+      telegramTokenManaged: source === 'settings',
     };
   }
 

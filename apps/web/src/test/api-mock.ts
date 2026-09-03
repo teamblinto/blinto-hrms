@@ -261,6 +261,8 @@ export function mockApi(options: MockOptions = {}): void {
       clockInReminderMinutes: 30,
       clockOutReminderMinutes: 30,
       telegramConfigured: true,
+      telegramBotUsername: 'blinto_hrms_bot',
+      telegramTokenManaged: true,
     },
     '/configuration/departments': [],
     '/configuration/designations': [],

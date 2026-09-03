@@ -94,13 +94,29 @@ export interface ReminderSettings {
   /** Minutes after the shift ends before a session still open is chased. */
   clockOutReminderMinutes: number;
   /**
-   * Whether the server has a Telegram bot token at all.
+   * Whether a Telegram bot is configured at all.
    *
    * Read-only, and it is the difference between "switched off" and "cannot send". The
    * settings screen says so outright, because the switch above reads as working otherwise
    * and the first anybody would learn is that the reminders never arrived.
    */
   telegramConfigured: boolean;
+  /**
+   * The bot's public @username, when one is configured.
+   *
+   * The token itself is never published: it is a credential, and a screen only needs to show
+   * which bot employees will be talking to.
+   */
+  telegramBotUsername: string | null;
+  /**
+   * Whether the token in use was saved from these settings, rather than living in the
+   * server's environment.
+   *
+   * What it decides is whether an administrator may remove it. A token in the environment is
+   * not theirs to delete from a browser, and a Remove button that silently did nothing would
+   * be worse than its absence.
+   */
+  telegramTokenManaged: boolean;
 }
 
 /** A single-use deep link that connects the employee who asked for it to a Telegram chat. */

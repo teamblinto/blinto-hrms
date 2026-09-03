@@ -21,19 +21,31 @@ the working day to drift out of step.
 
 ## Setting it up
 
-One value. Create a bot by messaging [@BotFather](https://t.me/BotFather) on Telegram with
-`/newbot`, and put the token it gives you in `apps/api/.env` (and in the deployment's own
-`.env`):
+Create a bot by messaging [@BotFather](https://t.me/BotFather) on Telegram with `/newbot`,
+then paste the token it gives you into **Settings → Reminders → Telegram bot**. An
+administrator only: the token can send as the bot to every employee who has connected a chat,
+which makes it a credential rather than a preference, so it is guarded by `config:settings`
+while HR keeps the two waits beside it.
 
-```ini
-TELEGRAM_BOT_TOKEN=123456789:AA...
-```
+Nothing needs restarting. The token is verified with Telegram before it is stored — a typo is
+refused while the administrator is still looking at the field, rather than discovered days
+later by an employee whose reminders never arrived — and the polling loop picks it up on its
+next turn.
 
-The bot's `@username` is deliberately **not** configured: the API asks Telegram for it, so
-the connect link cannot end up pointing at a different bot than the token belongs to.
+`TELEGRAM_BOT_TOKEN` in the API environment still works and is the fallback when no token has
+been saved, so a deployment can arrive already configured. A token saved in settings takes
+precedence, and the screen says which of the two is in use: one from the environment cannot be
+removed from a browser, so no Remove button is offered for it.
 
-Without a token nothing is scheduled, nobody can connect a chat, and the settings screen says
-so rather than showing a switch that appears to work. Restart the API after adding it.
+The bot's `@username` is never configured. The API asks Telegram for it, so the connect link
+cannot end up pointing at a different bot than the token belongs to.
+
+The token itself is never returned by any endpoint. The settings response publishes whether a
+bot is configured and its public username, and the audit entry recording a change stores the
+bot rather than the credential.
+
+Without a token nothing is scheduled, nobody can connect a chat, and both the settings screen
+and the profile card say so rather than showing controls that appear to work.
 
 ## How somebody connects
 

@@ -60,7 +60,13 @@ export function SettingsPage(): React.JSX.Element {
       <Card className="p-5 sm:p-6 lg:p-8">
         {active === 'leave-types' ? <LeaveTypesSection canEdit={canConfigureHr} /> : null}
         {active === 'shift' ? <ShiftPolicySection canEdit={canConfigureHr} /> : null}
-        {active === 'reminders' ? <RemindersSection canEdit={canConfigureHr} /> : null}
+        {active === 'reminders' ? (
+          // Two gates, because the tab holds two different kinds of decision. HR owns the
+          // timings, which are a judgement about the working day; the bot token is a
+          // credential that can message every employee who has connected a chat, so it stays
+          // with an administrator -- the same split the server enforces.
+          <RemindersSection canEdit={canConfigureHr} canEditToken={isAdmin} />
+        ) : null}
         {active === 'holidays' ? <HolidaysSection canEdit={canConfigureHr} /> : null}
         {active === 'organization' ? <OrganizationSection canEdit={isAdmin} /> : null}
         {active === 'account' ? (

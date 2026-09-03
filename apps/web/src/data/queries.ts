@@ -697,6 +697,16 @@ export function useUpdateReminderSettings() {
   });
 }
 
+/** Saving the bot token, or clearing it with an empty string. Administrators only. */
+export function useSetTelegramToken() {
+  const invalidate = useConfigurationInvalidation();
+
+  return useMutation({
+    mutationFn: (token: string) => configurationApi.setTelegramToken(token),
+    onSuccess: invalidate,
+  });
+}
+
 /**
  * Connecting and disconnecting Telegram.
  *

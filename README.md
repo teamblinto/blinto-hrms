@@ -116,10 +116,12 @@ Four Telegram messages a day -- shift starting, no clock-in yet, shift over, sti
 day off, or to somebody on approved leave, and the times come from the attendance policy
 rather than from a second copy of the working day.
 
-Setting it up is one value: create a bot with [@BotFather](https://t.me/BotFather) and put
-its token in `apps/api/.env` as `TELEGRAM_BOT_TOKEN`. Without it nothing is scheduled and the
-settings screen says so. HR sets how long to wait before chasing somebody under
-**Settings -> Reminders**.
+Setting it up is one paste: create a bot with [@BotFather](https://t.me/BotFather) and put
+its token into **Settings -> Reminders**, which an administrator can do without touching the
+server. It is checked with Telegram before being stored, and nothing needs restarting.
+`TELEGRAM_BOT_TOKEN` in the API environment remains the fallback. HR sets how long to wait
+before chasing somebody on the same screen; the token stays with an administrator, because it
+can message every employee who has connected a chat.
 
 [`docs/shift-reminders.md`](docs/shift-reminders.md) covers the connect exchange, why the
 scheduler catches up rather than matching the minute, and why the bot polls instead of

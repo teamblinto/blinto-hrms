@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import type { Environment } from '../../config/environment';
+import { OrganizationSettingsService } from '../settings/organization-settings.service';
 
 /** What Telegram answers when a message is accepted. */
 export interface SentMessage {
@@ -57,16 +58,91 @@ const API_ROOT = 'https://api.telegram.org';
 @Injectable()
 export class TelegramService {
   private readonly logger = new Logger(TelegramService.name);
-  private readonly token: string | undefined;
+  /** The token from the environment, which is the fallback rather than the first answer. */
+  private readonly environmentToken: string | undefined;
+  /** `undefined` means not yet resolved; `null` means resolved to nothing. */
+  private cachedToken: string | null | undefined;
   /** Asked of Telegram once and remembered, because the connect link is built from it. */
   private botUsername: string | null = null;
 
-  constructor(config: ConfigService<Environment, true>) {
-    this.token = config.get('TELEGRAM_BOT_TOKEN', { infer: true });
+  constructor(
+    private readonly settings: OrganizationSettingsService,
+    config: ConfigService<Environment, true>,
+  ) {
+    this.environmentToken = config.get('TELEGRAM_BOT_TOKEN', { infer: true });
   }
 
-  get isConfigured(): boolean {
-    return Boolean(this.token);
+  /**
+   * The bot token: the one an administrator saved, or the environment's if they have not.
+   *
+   * Two sources, in that order, and the order is the point. Settings first, because an
+   * administrator adding a bot from a screen should not need shell access to a host and a
+   * restart -- which is what the environment alone required, and it put a feature nobody
+   * could switch on behind whoever owned the deployment. The environment stays supported
+   * because it is how a deployment can arrive already configured, and because a running
+   * installation that already uses it must not break.
+   *
+   * Cached, and the cache is dropped by {@link forget} whenever the row changes, exactly as
+   * the settings row's own cache is. A token read on every send would be a query per
+   * message.
+   */
+  private async token(): Promise<string | null> {
+    if (this.cachedToken === undefined) {
+      const stored = (await this.settings.get()).telegramBotToken?.trim();
+      // An empty stored value is a token an administrator removed, which falls through to
+      // the environment rather than counting as one -- hence the length check and not `??`.
+      this.cachedToken = stored?.length ? stored : (this.environmentToken ?? null);
+    }
+
+    return this.cachedToken;
+  }
+
+  async isConfigured(): Promise<boolean> {
+    return Boolean(await this.token());
+  }
+
+  /**
+   * Where the token in use came from, so a screen can say whether it may be removed.
+   *
+   * An administrator can delete one they saved; one that lives in the environment is not
+   * theirs to delete from a browser, and a Remove button that silently did nothing would be
+   * worse than its absence.
+   */
+  async tokenSource(): Promise<'settings' | 'environment' | null> {
+    const stored = (await this.settings.get()).telegramBotToken?.trim();
+
+    if (stored) {
+      return 'settings';
+    }
+
+    return this.environmentToken ? 'environment' : null;
+  }
+
+  /**
+   * Drops the cached token and everything derived from it.
+   *
+   * Called after an administrator saves or clears one. The username matters as much as the
+   * token: it is cached from `getMe`, so a new bot with the old username still remembered
+   * would hand out connect links pointing at the previous bot -- a link that opens a chat
+   * which answers nothing.
+   */
+  forget(): void {
+    this.cachedToken = undefined;
+    this.botUsername = null;
+  }
+
+  /**
+   * Asks Telegram whether a candidate token is real, and whose bot it is.
+   *
+   * Called before one is stored, so a typo is refused while the administrator is still
+   * looking at the field rather than discovered days later by an employee whose reminders
+   * never arrived. It also answers with the username, which is the thing a connect link
+   * needs, so verifying and configuring are one round trip rather than two.
+   */
+  async verify(candidate: string): Promise<string | null> {
+    const me = await this.call<{ username?: string }>('getMe', {}, candidate);
+
+    return me?.username ?? null;
   }
 
   /**
@@ -78,7 +154,7 @@ export class TelegramService {
    * nothing and leaves the employee certain they have done it correctly.
    */
   async username(): Promise<string | null> {
-    if (!this.token || this.botUsername) {
+    if (this.botUsername || !(await this.token())) {
       return this.botUsername;
     }
 
@@ -100,12 +176,14 @@ export class TelegramService {
    * where an underscore in somebody's name silently starts italics.
    */
   async send(chatId: string, text: string): Promise<SendResult> {
-    if (!this.token) {
-      return { ok: false, reason: 'TELEGRAM_BOT_TOKEN is not set', permanent: false };
+    const token = await this.token();
+
+    if (!token) {
+      return { ok: false, reason: 'No Telegram bot is configured', permanent: false };
     }
 
     try {
-      const response = await fetch(`${API_ROOT}/bot${this.token}/sendMessage`, {
+      const response = await fetch(`${API_ROOT}/bot${token}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -166,7 +244,7 @@ export class TelegramService {
    * request per second.
    */
   async updates(offset: number, timeoutSeconds = 25): Promise<TelegramUpdate[]> {
-    if (!this.token) {
+    if (!(await this.token())) {
       return [];
     }
 
@@ -201,14 +279,26 @@ export class TelegramService {
     }));
   }
 
-  /** One POST to a bot method, with every failure reduced to null and logged. */
-  private async call<T>(method: string, body: Record<string, unknown>): Promise<T | null> {
-    if (!this.token) {
+  /**
+   * One POST to a bot method, with every failure reduced to null and logged.
+   *
+   * `candidate` is for {@link verify}, which has to call `getMe` with a token that is not
+   * the configured one -- and must not become the configured one if it turns out to be
+   * wrong.
+   */
+  private async call<T>(
+    method: string,
+    body: Record<string, unknown>,
+    candidate?: string,
+  ): Promise<T | null> {
+    const token = candidate ?? (await this.token());
+
+    if (!token) {
       return null;
     }
 
     try {
-      const response = await fetch(`${API_ROOT}/bot${this.token}/${method}`, {
+      const response = await fetch(`${API_ROOT}/bot${token}/${method}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

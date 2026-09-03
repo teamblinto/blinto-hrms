@@ -26,6 +26,18 @@ const LINK_TTL_MINUTES = 15;
 /** Telegram's `/start` payload is limited to 64 characters, which this fits inside. */
 const TOKEN_BYTES = 24;
 
+/** How long to wait before looking again for a bot token nobody has saved yet. */
+const IDLE_POLL_MS = 30_000;
+
+/** And after a failed pass, so a Telegram outage is not hammered. */
+const RETRY_POLL_MS = 5_000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 /**
  * Connects an employee's account to a Telegram chat, and keeps the connection honest.
  *
@@ -62,9 +74,16 @@ export class TelegramLinkService implements OnApplicationBootstrap {
     this.isTest = config.get('NODE_ENV', { infer: true }) === 'test';
   }
 
-  /** Starts listening for `/start` once the application is up, if there is a bot to listen as. */
+  /**
+   * Starts listening for `/start` once the application is up.
+   *
+   * Started whether or not a bot is configured yet, which is the change that makes the token
+   * an administrator's to set: they save one in Settings and the loop picks it up on its next
+   * turn, rather than the API needing a restart before anybody can connect. The loop idles
+   * cheaply while there is nothing to listen as.
+   */
   onApplicationBootstrap(): void {
-    if (this.isTest || !this.telegram.isConfigured) {
+    if (this.isTest) {
       return;
     }
 
@@ -170,6 +189,20 @@ export class TelegramLinkService implements OnApplicationBootstrap {
   private async poll(): Promise<void> {
     while (this.polling) {
       try {
+        if (!(await this.telegram.isConfigured())) {
+          /*
+           * No bot yet, so there is nothing to listen as.
+           *
+           * Waiting rather than returning is what lets an administrator add a token from
+           * Settings and have it work: the next turn of this loop finds it. Returning would
+           * mean the connect exchange stayed dead until somebody restarted the API, which is
+           * exactly the dependency moving the token out of the environment was meant to
+           * remove.
+           */
+          await sleep(IDLE_POLL_MS);
+          continue;
+        }
+
         const updates = await this.telegram.updates(this.offset);
 
         for (const update of updates) {
@@ -186,7 +219,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
         this.logger.warn(
           `Telegram polling failed; retrying: ${error instanceof Error ? error.message : String(error)}`,
         );
-        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        await sleep(RETRY_POLL_MS);
       }
     }
   }

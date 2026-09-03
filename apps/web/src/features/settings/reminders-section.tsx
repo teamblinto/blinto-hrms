@@ -8,9 +8,13 @@ import { useReminderSettings, useUpdateReminderSettings } from '@/data/queries';
 import { ApiError } from '@/lib/api-client';
 
 import { SaveError, SettingsPanel } from './settings-shared';
+import { TelegramBotPanel } from './telegram-bot-panel';
 
 export interface RemindersSectionProps {
+  /** HR and administrators: the two waits, and the switch. */
   canEdit: boolean;
+  /** Administrators only: the bot token, which is a credential rather than a preference. */
+  canEditToken: boolean;
 }
 
 /**
@@ -23,7 +27,10 @@ export interface RemindersSectionProps {
  * organisation running two shifts needs nothing extra here. What is configurable is only
  * what the policy has no opinion about: how long to wait before chasing somebody.
  */
-export function RemindersSection({ canEdit }: RemindersSectionProps): React.JSX.Element {
+export function RemindersSection({
+  canEdit,
+  canEditToken,
+}: RemindersSectionProps): React.JSX.Element {
   const reminders = useReminderSettings();
   const update = useUpdateReminderSettings();
   const toast = useToast();
@@ -99,10 +106,14 @@ export function RemindersSection({ canEdit }: RemindersSectionProps): React.JSX.
       */}
       {settings.telegramConfigured ? null : (
         <p className="rounded-xl border border-warning-100 bg-warning-50 px-4 py-3 text-sm text-warning-900">
-          No Telegram bot is configured on this server, so nothing can be sent yet. An administrator
-          needs to add <code>TELEGRAM_BOT_TOKEN</code> to the API environment.
+          No Telegram bot is set up yet, so nothing can be sent.{' '}
+          {canEditToken
+            ? 'Add one below and reminders start working immediately — no restart, and nothing to change on the server.'
+            : 'An administrator can add one from this screen.'}
         </p>
       )}
+
+      <TelegramBotPanel settings={settings} canEdit={canEditToken} />
 
       <p
         className={

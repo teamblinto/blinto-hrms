@@ -454,6 +454,16 @@ export const configurationApi = {
 
   updateReminders: (body: ReminderSettingsBody): Promise<ReminderSettings> =>
     apiRequest('/configuration/reminders', { method: 'PATCH', body }),
+
+  /**
+   * Saves the Telegram bot token, or removes it with an empty string.
+   *
+   * Administrators only -- the server refuses it for anybody else. There is no matching read:
+   * the token is a credential and no endpoint returns it, so the response says whether one is
+   * configured and which bot it belongs to.
+   */
+  setTelegramToken: (token: string): Promise<ReminderSettings> =>
+    apiRequest('/configuration/telegram-token', { method: 'PATCH', body: { token } }),
 };
 
 /** The three reminder settings HR may change. `telegramConfigured` is the server's to say. */

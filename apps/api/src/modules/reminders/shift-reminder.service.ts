@@ -84,7 +84,7 @@ export class ShiftReminderService {
       return 0;
     }
 
-    if (!this.telegram.isConfigured) {
+    if (!(await this.telegram.isConfigured())) {
       if (!this.warnedUnconfigured) {
         this.logger.warn(
           'Shift reminders are enabled but TELEGRAM_BOT_TOKEN is not set; nothing will be sent',

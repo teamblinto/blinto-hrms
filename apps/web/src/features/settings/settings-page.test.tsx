@@ -216,21 +216,18 @@ describe('settings screen', () => {
     expect(screen.getByRole('button', { name: /turn reminders off/i })).toBeInTheDocument();
   });
 
-  it('says outright when nothing can be sent, rather than reading as switched on', async () => {
-    // Switched off and unable to send are different states. A switch reading "on" above a
-    // channel with no bot behind it is a screen that lies, and the first anybody would learn
-    // of it is that the reminders never arrived.
+  /** The reminders tab, with the bot state the test cares about. */
+  async function openReminders(
+    role: 'ADMIN' | 'HR' | 'EMPLOYEE',
+    reminders?: Record<string, unknown>,
+  ): Promise<void> {
     const user = userEvent.setup();
+
     mockApi({
-      user: buildUser('HR'),
+      user: buildUser(role),
       routes: {
         ...SETTINGS_ROUTES,
-        '/configuration/reminders': {
-          enabled: true,
-          clockInReminderMinutes: 30,
-          clockOutReminderMinutes: 30,
-          telegramConfigured: false,
-        },
+        ...(reminders ? { '/configuration/reminders': reminders } : {}),
       },
     });
 
@@ -247,8 +244,95 @@ describe('settings screen', () => {
     );
 
     await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+  }
 
-    expect(await screen.findByText(/no telegram bot is configured/i)).toBeInTheDocument();
+  it('says outright when nothing can be sent, rather than reading as switched on', async () => {
+    // Switched off and unable to send are different states. A switch reading "on" above a
+    // channel with no bot behind it is a screen that lies, and the first anybody would learn
+    // of it is that the reminders never arrived.
+    await openReminders('HR', {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: false,
+      telegramBotUsername: null,
+      telegramTokenManaged: false,
+    });
+
+    expect(await screen.findByText(/no telegram bot is set up yet/i)).toBeInTheDocument();
+  });
+
+  it('lets an administrator add the bot token from the screen', async () => {
+    /*
+     * The point of keeping the token here rather than in the server's environment: adding a
+     * bot needed shell access to a host and a restart, which put a feature nobody in the
+     * organisation could switch on behind whoever owned the deployment.
+     */
+    await openReminders('ADMIN', {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: false,
+      telegramBotUsername: null,
+      telegramTokenManaged: false,
+    });
+
+    expect(await screen.findByLabelText(/bot token/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /save token/i })).toBeInTheDocument();
+  });
+
+  it('keeps the token away from HR, who owns the timings but not the credential', async () => {
+    /*
+     * The split this tab enforces. The waits are a judgement about the working day and
+     * belong to HR; the token can send as the bot to every employee who has connected a
+     * chat, which makes it a credential and an administrator's.
+     *
+     * HR is still told why nothing is sending, and who to ask -- the alternative leaves them
+     * looking at reminders that are switched on and silent with no explanation.
+     */
+    await openReminders('HR', {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: false,
+      telegramBotUsername: null,
+      telegramTokenManaged: false,
+    });
+
+    expect(
+      await screen.findByText(/only an administrator can add the bot token/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/bot token/i)).not.toBeInTheDocument();
+    // The part that is theirs is still editable.
+    expect(screen.getByLabelText(/chase a missing clock-in after/i)).toBeEnabled();
+  });
+
+  it('names the bot employees will be connecting to, and never shows the token', async () => {
+    // No endpoint returns the token, so there is nothing to display and an input pre-filled
+    // with dots would suggest the value could be recovered. What matters is which bot it is.
+    await openReminders('ADMIN');
+
+    expect(await screen.findByText(/@blinto_hrms_bot/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /replace token/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^remove$/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/bot token/i)).not.toBeInTheDocument();
+  });
+
+  it('does not offer to remove a token that lives in the server environment', async () => {
+    // Not an administrator's to delete from a browser, and a button that silently did
+    // nothing would be worse than its absence.
+    await openReminders('ADMIN', {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: true,
+      telegramBotUsername: 'blinto_hrms_bot',
+      telegramTokenManaged: false,
+    });
+
+    expect(await screen.findByRole('button', { name: /replace token/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^remove$/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/comes from the server/i)).toBeInTheDocument();
   });
 
   it('lets an employee read when reminders go out but not change them', async () => {

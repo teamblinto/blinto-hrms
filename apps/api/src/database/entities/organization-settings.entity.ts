@@ -61,6 +61,25 @@ export class OrganizationSettingsEntity {
   leaveRoundingPolicy!: LeaveRoundingPolicy;
 
   /**
+   * The Telegram bot token, when an administrator has saved one here.
+   *
+   * Stored so that adding a bot is something an administrator can do from a screen. The
+   * alternative -- and what this replaces -- was an environment variable, which meant shell
+   * access to the host and a restart, and put a feature nobody in the organisation could
+   * switch on behind whoever owned the deployment.
+   *
+   * Null falls back to `TELEGRAM_BOT_TOKEN`, so a deployment can still arrive configured and
+   * an installation already using it keeps working.
+   *
+   * Never leaves the server. It is a credential -- anybody holding it can send as the bot --
+   * so no response includes it: the settings endpoint publishes whether one is configured
+   * and the bot's public @username, which is all any screen needs. It is also deliberately
+   * absent from the audit entry that records the change, for the same reason.
+   */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  telegramBotToken!: string | null;
+
+  /**
    * Whether the shift reminders go out at all.
    *
    * One switch for the whole feature rather than one per kind of reminder. The four are a
