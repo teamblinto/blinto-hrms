@@ -124,6 +124,32 @@ export class ListLeaveRequestsDto {
   @IsOptional()
   @IsUUID()
   userId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Restrict to one kind of leave.' })
+  @IsOptional()
+  @IsUUID()
+  leaveTypeId?: string;
+
+  /**
+   * The window a request must touch, by overlap rather than by start date.
+   *
+   * A leave running 28 August to 3 September belongs to September as much as to August, and
+   * somebody asking what leave was taken in September means to see it. Filtering on the start
+   * date alone would hide exactly the requests that span the boundary somebody is asking
+   * about.
+   *
+   * Either end may be given on its own: a `from` with no `to` is everything since, which is
+   * the common case of "this year so far".
+   */
+  @ApiPropertyOptional({ format: 'date', example: '2026-01-01' })
+  @IsOptional()
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  from?: string;
+
+  @ApiPropertyOptional({ format: 'date', example: '2026-12-31' })
+  @IsOptional()
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  to?: string;
 }
 
 export class LeaveYearDto {

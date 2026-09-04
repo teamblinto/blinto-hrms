@@ -148,6 +148,47 @@ function buildRequest(status: ApiLeaveRequest['status']): ApiLeaveRequest {
   };
 }
 
+describe('the decision on a leave request', () => {
+  it('carries the reviewer’s note through to the client', () => {
+    /*
+     * The bug this pins down: the note was dropped here.
+     *
+     * The server requires a comment before a request can be declined -- so there is always
+     * something to read -- and the API has always sent it. This adapter discarded it along
+     * with who decided and when, so the person who filed the request was shown the word
+     * Rejected and nothing else. The one thing they need, and the one thing the reviewer
+     * took the trouble to write.
+     */
+    const declined = toLeaveRequest({
+      ...buildRequest('REJECTED'),
+      reviewComment: 'We already have two people away that week.',
+      reviewedAt: '2026-06-22T09:00:00.000Z',
+      reviewedBy: {
+        id: 'reviewer-id',
+        employeeId: 'EMP-0002',
+        employeeCode: 'BLT-0002',
+        firstName: 'Nadia',
+        lastName: 'Karim',
+        fullName: 'Nadia Karim',
+        designation: 'HR Manager',
+        department: 'People',
+        avatarUrl: null,
+      },
+    });
+
+    expect(declined.reviewComment).toBe('We already have two people away that week.');
+    expect(declined.reviewedBy).toBe('Nadia Karim');
+    expect(declined.reviewedAt).toBe('2026-06-22T09:00:00.000Z');
+  });
+
+  it('leaves them null on a request nobody has decided yet', () => {
+    const pending = toLeaveRequest(buildRequest('PENDING'));
+
+    expect(pending.reviewComment).toBeNull();
+    expect(pending.reviewedBy).toBeNull();
+  });
+});
+
 describe('what became of a leave request', () => {
   it('shows a withdrawn request as withdrawn, not rejected', () => {
     /*

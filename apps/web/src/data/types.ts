@@ -184,6 +184,14 @@ export interface LeaveRequest {
    * and a component cannot enforce that without knowing whose it is.
    */
   employeeId: string;
+  /**
+   * Whose request it is, by name.
+   *
+   * Redundant on a screen that only ever shows your own, and the whole point of one that
+   * does not: the leave history lists the organisation, where a row without a name is
+   * unreadable and the same detail dialog has to say who it is about.
+   */
+  employeeName: string;
   /** Needed to pre-select the type when editing, which the label alone cannot do. */
   leaveTypeId: string;
   kind: LeaveKind;
@@ -195,6 +203,18 @@ export interface LeaveRequest {
   status: RequestStatus;
   reason: string;
   urgency: 'regular' | 'emergency';
+  /**
+   * What the reviewer wrote when they decided, and who they were.
+   *
+   * The API has sent all three of these since decisions were added; the client dropped them
+   * on the floor. So a request came back marked Rejected with the reason invisible -- the one
+   * thing the person who filed it needs, and the one thing the reviewer took the trouble to
+   * type. It is required on a rejection precisely so that it can be read.
+   */
+  reviewComment: string | null;
+  /** The reviewer's name, for saying who decided rather than that somebody did. */
+  reviewedBy: string | null;
+  reviewedAt: string | null;
 }
 
 export interface TeamLeaveRequest {

@@ -118,6 +118,23 @@ export interface UpdateLeaveRequestBody {
   urgency?: 'REGULAR' | 'EMERGENCY';
 }
 
+/**
+ * What the leave history screen narrows by.
+ *
+ * The dates are an overlap window rather than a range the request must sit inside: a leave
+ * spanning the end of a month belongs to both, and somebody asking about September means to
+ * see it.
+ */
+export interface LeaveHistoryFilters {
+  page?: number;
+  pageSize?: number;
+  userId?: string | undefined;
+  leaveTypeId?: string | undefined;
+  status?: ApiLeaveRequest['status'] | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
 export const leaveApi = {
   myBalances: (): Promise<ApiLeaveBalance[]> => apiRequest('/leave/balances/me'),
 
@@ -147,6 +164,26 @@ export const leaveApi = {
     pageSize = 20,
   ): Promise<PaginatedResponse<ApiLeaveRequest>> =>
     apiRequest('/leave/requests', { query: { userId, page, pageSize } }),
+
+  /**
+   * The organisation's leave history, filtered. HR and administrators only.
+   *
+   * The same endpoint as {@link myRequests} and the same scoping rule behind it: without
+   * `leave:read:any` the server narrows the result to the caller whatever is asked for, so
+   * this cannot be used to widen anybody's view by omitting a parameter.
+   */
+  history: (filters: LeaveHistoryFilters = {}): Promise<PaginatedResponse<ApiLeaveRequest>> =>
+    apiRequest('/leave/requests', {
+      query: {
+        page: filters.page ?? 1,
+        pageSize: filters.pageSize ?? 20,
+        userId: filters.userId,
+        leaveTypeId: filters.leaveTypeId,
+        status: filters.status,
+        from: filters.from,
+        to: filters.to,
+      },
+    }),
 
   pending: (): Promise<ApiLeaveRequest[]> => apiRequest('/leave/requests/pending'),
 
@@ -327,10 +364,13 @@ export const exportsApi = {
    * unscoped export from a personal page would hand HR a file that did not match what they
    * were looking at.
    */
-  leaveRequests: (options: { userId?: string; status?: string } = {}): Promise<void> =>
+  leaveRequests: (options: LeaveHistoryFilters = {}): Promise<void> =>
     downloadFile('/leave/requests/export', {
       userId: options.userId,
       status: options.status,
+      leaveTypeId: options.leaveTypeId,
+      from: options.from,
+      to: options.to,
     }),
 
   attendance: (from: string, to: string, userId?: string): Promise<void> =>

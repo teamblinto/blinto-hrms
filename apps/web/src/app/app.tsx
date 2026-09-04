@@ -6,6 +6,7 @@ import { AnnouncementsPage } from '@/features/announcements/announcements-page';
 import { LoginPage } from '@/features/auth/login-page';
 import { CalendarPage } from '@/features/calendar/calendar-page';
 import { DashboardPage } from '@/features/dashboard/dashboard-page';
+import { LeaveHistoryPage } from '@/features/leaves/leave-history-page';
 import { LeavesPage } from '@/features/leaves/leaves-page';
 import { ProfilePage } from '@/features/profile/profile-page';
 import { SettingsPage } from '@/features/settings/settings-page';
@@ -41,6 +42,7 @@ export function App(): React.JSX.Element {
 
             {/* Workforce and Team Operations only exist in the HR and Admin frames. */}
             <Route element={<RequireRole allow={['hr', 'admin']} />}>
+              <Route path={ROUTES.leaveHistory} element={<LeaveHistoryPage />} />
               <Route path={ROUTES.workforce} element={<WorkforcePage />} />
               <Route path={ROUTES.teamOperations} element={<TeamOperationsPage />} />
               <Route path={ROUTES.workforceMember} element={<EmployeeDetailsPage />} />

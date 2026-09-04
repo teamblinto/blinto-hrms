@@ -26,6 +26,7 @@ import {
   calendarApi,
   configurationApi,
   telegramApi,
+  type LeaveHistoryFilters,
   type ReminderSettingsBody,
   dashboardApi,
   employeesApi,
@@ -102,6 +103,24 @@ export function useMyLeaveRequests(userId: string, page = 1, pageSize = 20) {
   return useQuery({
     queryKey: [...queryKeys.leave, 'requests', 'me', userId, page, pageSize],
     queryFn: () => leaveApi.myRequests(userId, page, pageSize),
+  });
+}
+
+/**
+ * The organisation's leave history, filtered. HR and administrators only.
+ *
+ * Every filter is part of the query key, so changing one is a different cached page rather
+ * than a refetch that briefly shows the previous answer under the new heading.
+ *
+ * `placeholderData` keeps the last page on screen while the next one loads, which is what
+ * stops the table collapsing to empty and the page jumping every time somebody pages or
+ * narrows a filter.
+ */
+export function useLeaveHistory(filters: LeaveHistoryFilters) {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'requests', 'history', filters],
+    queryFn: () => leaveApi.history(filters),
+    placeholderData: (previous) => previous,
   });
 }
 
