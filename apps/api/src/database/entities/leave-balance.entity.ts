@@ -45,6 +45,20 @@ export class LeaveBalanceEntity {
   @Column({ type: 'int' })
   leaveYear!: number;
 
+  /**
+   * What the accrual has credited, for a leave type that is *earned*.
+   *
+   * Written by the entitlement service alone. A type that is simply granted takes its
+   * allowance from the leave type -- `default_days`, or `probation_default_days` for somebody
+   * still qualifying -- and never reads this column, because nothing sets a per-employee
+   * allocation for one. A figure that differs for one person is an adjustment, which lives in
+   * the transaction ledger.
+   *
+   * Worth stating because the zero here is not an allowance of nothing: a row can exist for
+   * another reason entirely, such as recording leave taken before this system, and reading
+   * its zero as the allocation is what once made five days with one already taken report
+   * minus one left.
+   */
   @Column({ type: 'numeric', precision: 5, scale: 2, default: 0 })
   allocatedDays!: string;
 

@@ -197,8 +197,7 @@ export class LeaveService {
         probationDefaultDays:
           type.probationDefaultDays === null ? null : Number(type.probationDefaultDays),
         qualifying,
-        storedAllocated:
-          balance?.allocatedDays === undefined ? null : Number(balance.allocatedDays),
+        accruedDays: Number(balance?.allocatedDays ?? 0),
         carriedForward: Number(balance?.carriedForwardDays ?? 0),
         accrues,
         approvedDays: daysWith(LeaveRequestStatus.APPROVED),
@@ -970,11 +969,12 @@ export class LeaveService {
         /*
          * No balance row yet, which is the ordinary case.
          *
-         * Rows are written when an entitlement is granted or accrued, and a leave type that
-         * is simply granted at its default has none until something happens. The row is
-         * created with a zero allocation on purpose: leaving `allocated_days` at zero is
-         * what keeps the type's default applying, rather than freezing today's default into
-         * the row and having it stop following the setting.
+         * Rows are written when an entitlement is accrued, and a leave type that is simply
+         * granted at its default has none until something happens. The allocation is left at
+         * zero because nothing here is entitled to set it: for a granted type the allowance
+         * is the leave type's own figure and no row is consulted for it, and for an earned
+         * type the accrual owns the column and credits it on its next pass. Freezing today's
+         * default into the row instead would stop the figure following the setting.
          */
         await balances.save(
           balances.create({
