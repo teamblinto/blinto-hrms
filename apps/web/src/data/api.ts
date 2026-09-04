@@ -25,6 +25,7 @@ import type {
   PaginatedResponse,
   PendingSignup,
   PolicyBreakInput,
+  Poll,
   ReminderSettings,
   Role,
   TeamDashboard,
@@ -638,6 +639,36 @@ export const announcementsApi = {
 
   /** Withdraws it. The row is archived, not deleted. */
   archive: (id: string): Promise<void> => apiRequest(`/announcements/${id}`, { method: 'DELETE' }),
+};
+
+/** Composing or editing a poll. Editing is refused once anybody has voted. */
+export interface PollBody {
+  question: string;
+  description?: string;
+  /** Two to ten answers, in the order they should be shown. */
+  options?: string[];
+  /** An instant to stop voting, or null for a poll closed by hand. */
+  closesAt?: string | null;
+}
+
+export const pollsApi = {
+  list: (page = 1, pageSize = 10): Promise<PaginatedResponse<Poll>> =>
+    apiRequest('/polls', { query: { page, pageSize } }),
+
+  create: (body: PollBody): Promise<Poll> => apiRequest('/polls', { method: 'POST', body }),
+
+  update: (id: string, body: Partial<PollBody>): Promise<Poll> =>
+    apiRequest(`/polls/${id}`, { method: 'PATCH', body }),
+
+  /** Stops the voting now, whatever deadline the poll was given. */
+  close: (id: string): Promise<Poll> => apiRequest(`/polls/${id}/close`, { method: 'POST' }),
+
+  /** Withdraws it. The poll is archived, not deleted: people answered it. */
+  archive: (id: string): Promise<void> => apiRequest(`/polls/${id}`, { method: 'DELETE' }),
+
+  /** Casts a vote, or moves the one already cast. One per person, either way. */
+  vote: (id: string, optionId: string): Promise<Poll> =>
+    apiRequest(`/polls/${id}/vote`, { method: 'POST', body: { optionId } }),
 };
 
 /** Declaring a public holiday, which is what the calendar's "Public Holiday" type does. */

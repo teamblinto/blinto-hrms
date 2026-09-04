@@ -524,6 +524,75 @@ export interface Announcement {
 }
 
 /* ------------------------------------------------------------------ *
+ * Polls
+ * ------------------------------------------------------------------ */
+
+/**
+ * Derived from the two timestamps, never stored: a poll is closed once somebody closes it or
+ * once its deadline passes, and both readings are taken when the row is read. A stored status
+ * would be wrong from the instant a deadline passed until something got round to fixing it.
+ */
+export type PollStatus = 'OPEN' | 'CLOSED' | 'ARCHIVED';
+
+/** One answer, with how many people chose it. */
+export interface PollOptionResult {
+  id: string;
+  label: string;
+  votes: number;
+  /**
+   * Whole-number percentage of the votes cast.
+   *
+   * Computed on the server by largest remainder, so the options of a poll with any votes at
+   * all sum to exactly 100 -- rounding each share independently is what produces the 99% and
+   * 101% totals that make a result look broken. Zero for every option while nobody has voted:
+   * an untouched poll has measured nothing, and an even split would report a result nobody
+   * gave.
+   */
+  share: number;
+  displayOrder: number;
+}
+
+/**
+ * A question put to the organisation, with its running result.
+ *
+ * Organisation-wide by design, unlike an announcement, which can be addressed to one
+ * department: a percentage is only meaningful if the reader knows who was asked, so the
+ * audience is always everybody.
+ *
+ * Individual answers are never published. `myOptionId` tells the reader what they themselves
+ * chose -- they are entitled to that, and the screen has to show it -- but no field reports
+ * how anybody else voted. A workplace poll whose individual answers are visible to management
+ * measures what people will be seen saying rather than what they think.
+ */
+export interface Poll {
+  id: string;
+  question: string;
+  description: string | null;
+  status: PollStatus;
+  options: PollOptionResult[];
+  /** People who answered, which is also the base every `share` is a percentage of. */
+  totalVotes: number;
+  /** What the reader chose, or null if they have not voted. */
+  myOptionId: string | null;
+  /** When voting stops on its own. Null for a poll that runs until it is closed by hand. */
+  closesAt: string | null;
+  closedAt: string | null;
+  /** Whether the reader may still cast or change a vote, given the poll's state. */
+  canVote: boolean;
+  /**
+   * Whether the question and its options may still be edited.
+   *
+   * False as soon as anybody votes. Rewording an answer somebody has already chosen changes
+   * what their vote meant, and no record would show that it had happened.
+   */
+  editable: boolean;
+  /** Who asked. Shown on the poll: a question reads differently depending on who is asking. */
+  createdBy: PersonSummary | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ------------------------------------------------------------------ *
  * Calendar
  * ------------------------------------------------------------------ */
 

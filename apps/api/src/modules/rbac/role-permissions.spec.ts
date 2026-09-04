@@ -85,6 +85,23 @@ describe('role permissions registry', () => {
     expect(roleHasPermission(Role.EMPLOYEE, Permission.LEAVE_SET_OPENING_BALANCE)).toBe(false);
   });
 
+  it('lets everybody answer a poll, and only managers ask one', () => {
+    /*
+     * The split a poll depends on. Voting is held by every role, because a poll put to the
+     * organisation that its own employees could not answer would measure nothing -- and a
+     * board where only HR could vote would report HR's opinion as the workforce's.
+     *
+     * Asking is separate, and sits with HR alongside the other internal communications.
+     */
+    expect(roleHasPermission(Role.EMPLOYEE, Permission.POLL_VOTE)).toBe(true);
+    expect(roleHasPermission(Role.HR, Permission.POLL_VOTE)).toBe(true);
+    expect(roleHasPermission(Role.ADMIN, Permission.POLL_VOTE)).toBe(true);
+
+    expect(roleHasPermission(Role.EMPLOYEE, Permission.POLL_MANAGE)).toBe(false);
+    expect(roleHasPermission(Role.HR, Permission.POLL_MANAGE)).toBe(true);
+    expect(roleHasPermission(Role.ADMIN, Permission.POLL_MANAGE)).toBe(true);
+  });
+
   it('lets every role see the workforce board, but only managers read a colleague', () => {
     // These were once one capability. Because the board is shown to everyone, that made
     // every employee able to read anybody's arrival times; keeping them apart is the fix,

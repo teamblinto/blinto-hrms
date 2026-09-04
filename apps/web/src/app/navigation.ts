@@ -18,6 +18,8 @@ export const ROUTES = {
    * `app.tsx`. Nothing under `features/payroll/` has been deleted.
    */
   payroll: '/payroll',
+  /** Questions put to the organisation, with their running results. */
+  polls: '/polls',
   profile: '/profile',
   settings: '/settings',
   teamOperations: '/team-operations',
@@ -70,6 +72,15 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Leave History', roles: ['hr', 'admin'], to: ROUTES.leaveHistory },
   { category: 'CALENDAR', label: 'Calendar', to: ROUTES.calendar },
   { category: 'ANNOUNCEMENT', label: 'Announcements', to: ROUTES.announcements },
+  /*
+   * Visible to every role, because a poll is put to the whole organisation: an employee who
+   * could not reach the page could not answer the question being asked of them.
+   *
+   * No notification category. The counts come from the notification table's own enum, and a
+   * poll produces no notifications yet -- an entry carrying a badge that could never appear
+   * would be a promise the sidebar cannot keep.
+   */
+  { label: 'Polls', to: ROUTES.polls },
 ];
 
 export function navItemsFor(role: Role): NavItem[] {

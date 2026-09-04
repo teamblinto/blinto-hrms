@@ -143,6 +143,23 @@ export const Permission = {
    */
   ANNOUNCEMENT_MANAGE: 'announcement:manage',
   /**
+   * Open a poll, edit one nobody has voted in yet, close it, and withdraw it.
+   *
+   * Reading a poll and voting in it are separate: voting is {@link POLL_VOTE}, held by every
+   * role, because a poll whose audience could not answer it would measure nothing. This is
+   * the capability for *asking*, and it sits with HR for the same reason announcements do.
+   */
+  POLL_MANAGE: 'poll:manage',
+  /**
+   * Cast or change your own vote.
+   *
+   * Held by every role, like the other `:self` capabilities. Stated rather than left implicit
+   * so the endpoint says what it needs, and so withdrawing the ability to vote from a role
+   * later is a change to one list rather than to a controller.
+   */
+  POLL_VOTE: 'poll:vote',
+
+  /**
    * Create, edit, and cancel company events on the shared calendar.
    *
    * Public holidays are covered by CONFIG_HOLIDAYS instead, since they are a

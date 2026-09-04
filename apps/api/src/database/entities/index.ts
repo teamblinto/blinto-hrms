@@ -20,6 +20,9 @@ import { LeaveTypeEntity } from './leave-type.entity';
 import { NotificationRecipientEntity } from './notification-recipient.entity';
 import { NotificationEntity } from './notification.entity';
 import { OrganizationSettingsEntity } from './organization-settings.entity';
+import { PollOptionEntity } from './poll-option.entity';
+import { PollVoteEntity } from './poll-vote.entity';
+import { PollEntity } from './poll.entity';
 import { ReminderDeliveryEntity } from './reminder-delivery.entity';
 import { SessionEntity } from './session.entity';
 import { TelegramLinkTokenEntity } from './telegram-link-token.entity';
@@ -47,6 +50,9 @@ export { LeaveTypeEntity } from './leave-type.entity';
 export { NotificationRecipientEntity } from './notification-recipient.entity';
 export { NotificationEntity } from './notification.entity';
 export { OrganizationSettingsEntity } from './organization-settings.entity';
+export { PollOptionEntity } from './poll-option.entity';
+export { PollVoteEntity } from './poll-vote.entity';
+export { PollEntity } from './poll.entity';
 export { ReminderDeliveryEntity } from './reminder-delivery.entity';
 export { TelegramLinkTokenEntity } from './telegram-link-token.entity';
 export { SessionEntity, type Session } from './session.entity';
@@ -98,6 +104,9 @@ export const ENTITIES = [
   NotificationEntity,
   NotificationRecipientEntity,
   OrganizationSettingsEntity,
+  PollEntity,
+  PollOptionEntity,
+  PollVoteEntity,
   ReminderDeliveryEntity,
   SessionEntity,
   TelegramLinkTokenEntity,
