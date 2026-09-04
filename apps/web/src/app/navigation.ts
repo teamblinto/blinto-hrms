@@ -5,6 +5,8 @@ export const ROUTES = {
   calendar: '/calendar',
   dashboard: '/dashboard',
   leaves: '/leaves',
+  /** The organisation's leave history, for HR and administrators. */
+  leaveHistory: '/leave-history',
   login: '/login',
   /*
    * Payroll is hidden for now: the screens exist but run entirely on fixtures, and a menu
@@ -57,7 +59,15 @@ const NAV_ITEMS: NavItem[] = [
     roles: ['hr', 'admin'],
     to: ROUTES.teamOperations,
   },
-  { category: 'LEAVE', label: 'Leaves', to: ROUTES.leaves },
+  /*
+   * "My Leaves", because that is all it has ever shown.
+   *
+   * The screen lists the signed-in person's own requests -- an HR user opening it sees their
+   * own leave, not the team's -- and calling it "Leaves" beside a Leave History entry that
+   * does show everybody's would leave the two indistinguishable from the sidebar.
+   */
+  { category: 'LEAVE', label: 'My Leaves', to: ROUTES.leaves },
+  { label: 'Leave History', roles: ['hr', 'admin'], to: ROUTES.leaveHistory },
   { category: 'CALENDAR', label: 'Calendar', to: ROUTES.calendar },
   { category: 'ANNOUNCEMENT', label: 'Announcements', to: ROUTES.announcements },
 ];

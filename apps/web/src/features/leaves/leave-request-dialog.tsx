@@ -232,6 +232,37 @@ export function LeaveRequestDialog({
           </Row>
           <Row term="Applied on">{formatLongDate(request.appliedOn)}</Row>
           <Row term="Reason">{request.reason}</Row>
+
+          {/*
+            The decision, in the reviewer's own words.
+
+            This is the half of the exchange that was missing. The server requires a comment
+            to decline a request -- so there is always something to read -- and the client
+            was discarding it, which left somebody looking at the word Rejected with no way
+            to find out what to do about it. Shown for an approval too when one was written,
+            since a condition attached to a yes matters as much as a reason for a no.
+          */}
+          {request.reviewComment ? (
+            <Row term={request.status === 'rejected' ? 'Why it was declined' : 'Note from HR'}>
+              <span
+                className={
+                  request.status === 'rejected'
+                    ? 'block rounded-lg bg-danger-50 px-3 py-2 text-danger-700'
+                    : 'block rounded-lg bg-surface-subtle px-3 py-2 text-ink-700'
+                }
+              >
+                {request.reviewComment}
+              </span>
+            </Row>
+          ) : null}
+
+          {request.reviewedBy || request.reviewedAt ? (
+            <Row term="Decided by">
+              {[request.reviewedBy, request.reviewedAt ? formatLongDate(request.reviewedAt) : null]
+                .filter(Boolean)
+                .join(' · ')}
+            </Row>
+          ) : null}
         </dl>
       )}
     </Modal>

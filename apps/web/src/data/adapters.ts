@@ -262,6 +262,11 @@ export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {
     status: STATUS_BY_API[request.status] ?? 'pending',
     reason: request.reason,
     urgency: request.urgency === 'EMERGENCY' ? 'emergency' : 'regular',
+    // The decision, which used to stop here. A rejection requires a comment on the server,
+    // and not carrying it meant the requester was told no and never told why.
+    reviewComment: request.reviewComment,
+    reviewedBy: request.reviewedBy?.fullName ?? null,
+    reviewedAt: request.reviewedAt,
   };
 }
 

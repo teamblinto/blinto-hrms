@@ -103,6 +103,9 @@ export class LeaveController {
     const { items, total } = await this.leave.list({
       userId,
       status: query.status,
+      leaveTypeId: query.leaveTypeId,
+      from: query.from,
+      to: query.to,
       page: query.page,
       pageSize: query.pageSize,
     });
@@ -135,6 +138,9 @@ export class LeaveController {
     const { items } = await this.leave.list({
       userId,
       status: query.status,
+      leaveTypeId: query.leaveTypeId,
+      from: query.from,
+      to: query.to,
       page: 1,
       pageSize: EXPORT_ROW_LIMIT,
     });
