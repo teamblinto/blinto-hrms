@@ -41,6 +41,18 @@ export interface LeaveType extends NamedOption {
   description: string | null;
   isPaid: boolean;
   defaultDays: number;
+  /**
+   * The allocation for an employee still serving a qualifying period, when it differs.
+   *
+   * Sick leave is the case it exists for: three days on probation or an internship, the full
+   * allowance once confirmed. Null -- every other type -- means the type makes no distinction
+   * and `defaultDays` applies to everybody.
+   *
+   * Who counts as still qualifying is not decided by name: it is whoever their employee type
+   * restricts to a subset of the leave types, which is the same rule that leaves a
+   * probationer with sick leave alone.
+   */
+  probationDefaultDays: number | null;
   requiresAttachment: boolean;
   /** Hex colour for progress bars and calendar chips. */
   color: string;
@@ -346,6 +358,14 @@ export interface LeaveBalance {
   carriedForward: number;
   /** Days consumed by approved leave. This is what reduces `remaining`. */
   used: number;
+  /**
+   * How much of `used` was taken before this system existed.
+   *
+   * Part of the used figure rather than beside it -- those days were taken -- and published
+   * separately so that an administrator correcting the number can see what is already
+   * recorded, and so a screen can explain a figure no leave request accounts for.
+   */
+  openingUsed: number;
   /** Days in submitted requests awaiting a decision. Does not reduce `remaining`. */
   reserved: number;
   adjustments: number;

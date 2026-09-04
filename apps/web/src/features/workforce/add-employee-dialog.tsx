@@ -202,7 +202,7 @@ export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JS
           <Field
             label="Joining Date"
             required
-            hint="Annual leave is counted from this date, so it cannot be left for later."
+            hint="When they started. Probation is measured from it, and annual leave counts from the date probation ended."
           >
             {(props) => (
               <Input

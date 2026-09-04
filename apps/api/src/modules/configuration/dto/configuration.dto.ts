@@ -85,6 +85,18 @@ export class CreateLeaveTypeDto {
   defaultDays?: number;
 
   @ApiPropertyOptional({
+    example: 3,
+    description:
+      'Days for an employee still serving a qualifying period -- probation or an internship. Omit, or send null, when the type makes no distinction.',
+  })
+  @IsOptional()
+  @ValidateIf((dto: { probationDefaultDays?: number | null }) => dto.probationDefaultDays !== null)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(365)
+  probationDefaultDays?: number | null;
+
+  @ApiPropertyOptional({
     example: 18,
     description:
       'Turns the type into an earned one: one day is credited for every this-many office working days that elapse, counted from the joining date. Omit for a flat grant.',
@@ -131,6 +143,18 @@ export class UpdateLeaveTypeDto {
   @Min(0)
   @Max(365)
   defaultDays?: number;
+
+  @ApiPropertyOptional({
+    example: 3,
+    description:
+      'Days for an employee still serving a qualifying period -- probation or an internship. Omit, or send null, when the type makes no distinction.',
+  })
+  @IsOptional()
+  @ValidateIf((dto: { probationDefaultDays?: number | null }) => dto.probationDefaultDays !== null)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(365)
+  probationDefaultDays?: number | null;
 
   @ApiPropertyOptional()
   @IsOptional()

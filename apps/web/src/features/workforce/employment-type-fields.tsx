@@ -86,14 +86,14 @@ export function EmploymentTypeFields({
   const [typeId, setTypeId] = useState(defaultTypeId ?? '');
   const [months, setMonths] = useState(defaultDurationMonths ? String(defaultDurationMonths) : '');
   /*
-   * A stored end date equal to the joining date is what "no qualifying period" looks like on
-   * the row -- every employment has a period, and a permanent hire's begins and ends the day
-   * they joined. Showing it would present that as a probation that ended on day one, so the
-   * field starts empty and only a genuine earlier period pre-fills it.
+   * Pre-filled with whatever is on the record, including a date equal to the joining date.
+   *
+   * It started empty in that case, on the grounds that "ended the day they joined" looked
+   * like a probation that never happened. That was the wrong call once the field became
+   * required: for somebody permanent from their first day, the joining date is the true
+   * answer and the honest thing is to show it rather than make HR retype it.
    */
-  const [periodEndDate, setPeriodEndDate] = useState(
-    defaultPeriodEndDate && defaultPeriodEndDate !== joinedOn ? defaultPeriodEndDate : '',
-  );
+  const [periodEndDate, setPeriodEndDate] = useState(defaultPeriodEndDate ?? '');
 
   const types: EmployeeType[] = employeeTypes.data ?? [];
   const selected = types.find((type) => type.id === typeId);
@@ -107,9 +107,29 @@ export function EmploymentTypeFields({
    * nothing for the date to decide. What is left is a permanent employment that earns
    * leave, which is exactly the person whose probation is already behind them.
    */
+  /*
+   * Asked only where it can be answered, and where it changes anything.
+   *
+   * A type with a duration derives its own end date, so a second answer could only
+   * contradict the first. A type that earns no annual leave at all -- an internship -- has
+   * nothing for the date to decide. What is left is a permanent employment that earns leave,
+   * which is exactly the person whose qualifying period is already behind them.
+   */
   const asksPeriodEnd = Boolean(
     selected && !selected.requiresDuration && selected.annualLeaveEligible,
   );
+
+  /*
+   * And required there, because annual leave is counted from it.
+   *
+   * Optional was the wrong shape: leaving it blank fell back to the joining date, which
+   * quietly grants somebody a year of entitlement for months they spent on probation earning
+   * none -- and nothing in the system can detect it afterwards, because the period is over
+   * and no row describes it. For somebody permanent from their first day the answer is their
+   * joining date, which the button below fills in, so the common case is one click rather
+   * than a question with no answer.
+   */
+  const canUseJoiningDate = Boolean(joinedOn) && periodEndDate !== joinedOn;
 
   return (
     <>
@@ -149,21 +169,40 @@ export function EmploymentTypeFields({
       {asksPeriodEnd ? (
         <Field
           label="Probation ended on"
+          required
           hint={
             periodEndDate
-              ? `Annual leave counts from ${formatMediumDate(periodEndDate)}, not from the joining date.`
-              : 'Only if they served a probation or internship before this system was set up. Leave empty and annual leave counts from the joining date.'
+              ? `Annual leave counts from ${formatMediumDate(periodEndDate)}.`
+              : 'Annual leave is counted from this date. For somebody permanent from their first day, it is their joining date.'
           }
         >
           {(props) => (
-            <Input
-              {...props}
-              name="employmentPeriodEndDate"
-              type="date"
-              value={periodEndDate}
-              min={joinedOn}
-              onChange={(event) => setPeriodEndDate(event.target.value)}
-            />
+            <>
+              <Input
+                {...props}
+                required
+                name="employmentPeriodEndDate"
+                type="date"
+                value={periodEndDate}
+                min={joinedOn}
+                onChange={(event) => setPeriodEndDate(event.target.value)}
+              />
+              {/*
+                The shortcut for the commonest answer. A new permanent hire served no
+                qualifying period, so their eligibility begins the day they joined -- and
+                making somebody retype a date the form already knows is how a required field
+                becomes an annoyance rather than a safeguard.
+              */}
+              {canUseJoiningDate ? (
+                <button
+                  type="button"
+                  className="mt-1.5 self-start text-xs font-semibold text-brand-650 underline"
+                  onClick={() => setPeriodEndDate(joinedOn ?? '')}
+                >
+                  Use the joining date
+                </button>
+              ) : null}
+            </>
           )}
         </Field>
       ) : null}

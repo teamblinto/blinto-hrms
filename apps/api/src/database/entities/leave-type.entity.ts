@@ -35,6 +35,21 @@ export class LeaveTypeEntity {
   defaultDays!: string;
 
   /**
+   * The allocation for an employee still serving a qualifying period, when it differs.
+   *
+   * Sick leave is the case this exists for: three days while somebody is on probation or an
+   * internship, the full allowance once they are confirmed. Null -- every other type -- means
+   * the type makes no distinction and {@link defaultDays} applies to everybody.
+   *
+   * Which employees it applies to is not decided here, and deliberately not by name: it is
+   * whoever their employee type restricts to a subset of the leave types, which is the same
+   * rule that limits a probationer to sick leave in the first place. One definition of "still
+   * qualifying", so the allowance and the eligibility cannot come apart.
+   */
+  @Column({ type: 'numeric', precision: 5, scale: 2, nullable: true })
+  probationDefaultDays!: string | null;
+
+  /**
    * Reserved. Nothing enforces this yet because there is no way to attach a document, so
    * supporting evidence is optional for every leave type. Enforcement waits on a file
    * storage decision.

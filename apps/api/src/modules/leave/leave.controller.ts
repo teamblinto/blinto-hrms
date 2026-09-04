@@ -10,6 +10,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from '@nestjs/common';
@@ -35,6 +36,7 @@ import {
   UpdateLeaveRequestDto,
   LeaveYearDto,
   ListLeaveRequestsDto,
+  SetOpeningUsedDto,
   ReviewLeaveRequestDto,
 } from './dto/leave.dto';
 import { LeaveEntitlementService, type EntitlementRunSummary } from './leave-entitlement.service';
@@ -326,6 +328,22 @@ export class LeaveController {
       dto.description,
       actorUserId,
     );
+  }
+
+  @Put('balances/:userId/opening')
+  @Permissions(Permission.LEAVE_SET_OPENING_BALANCE)
+  @ApiOperation({
+    summary: 'Record leave taken before this system existed (Admin only)',
+    description:
+      "For an organisation adopting the software mid-year: the days somebody had already taken, which no leave request here describes. Counted as taken rather than deducted from the entitlement, so the employee's own card agrees with their memory of the year. Administrators only, and separate from an adjustment -- that grants or corrects an entitlement and is HR's work, while this states a fact about the past that nothing in the system can check.",
+  })
+  @ApiOkResponse({ description: 'The balances after the figure was recorded.' })
+  setOpeningUsed(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: SetOpeningUsedDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<LeaveBalance[]> {
+    return this.leave.setOpeningUsed(userId, dto.leaveTypeId, dto.days, actorUserId, dto.leaveYear);
   }
 
   /** Own records are always readable; anyone else's needs the capability. */

@@ -108,6 +108,20 @@ export const Permission = {
   LEAVE_APPROVE: 'leave:approve',
   /** Grant or adjust a leave balance. */
   LEAVE_MANAGE_BALANCE: 'leave:manage:balance',
+  /**
+   * Record leave somebody took before this system existed.
+   *
+   * Administrators only, and separate from {@link LEAVE_MANAGE_BALANCE} on purpose. An
+   * adjustment grants or corrects an entitlement and is HR's ordinary work; this states that
+   * days were already taken, which silently reduces what somebody has left, can be derived
+   * from nothing, and is not checkable against any record in the system. It belongs to one
+   * desk.
+   *
+   * Held by administrators without being listed anywhere, because ADMIN is `ALL_PERMISSIONS`
+   * and HR's set is written out explicitly -- so a capability is withheld from HR by not
+   * adding it, which is the safe direction for the mistake to run in.
+   */
+  LEAVE_SET_OPENING_BALANCE: 'leave:set:opening-balance',
 
   /** Add, edit, or retire leave types. */
   CONFIG_LEAVE_TYPES: 'config:leave-types',

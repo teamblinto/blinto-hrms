@@ -211,11 +211,36 @@ describe('employee details', () => {
 
     await user.click(await screen.findByRole('button', { name: /edit details/i }));
 
-    expect(await screen.findByLabelText(/probation ended on/i)).toBeInTheDocument();
-    // Optional, and what an empty one means is written where it will be read.
-    expect(
-      screen.getByText(/leave empty and annual leave counts from the joining date/i),
-    ).toBeInTheDocument();
+    const field = await screen.findByLabelText(/probation ended on/i);
+
+    expect(field).toBeInTheDocument();
+    /*
+     * Required, and that is the point rather than a detail.
+     *
+     * Optional was the wrong shape: left blank it fell back to the joining date, which grants
+     * a year of entitlement for months somebody spent on probation earning none -- and
+     * nothing can detect it afterwards, because the period is over and no row describes it.
+     */
+    expect(field).toBeRequired();
+    // The hint an empty field carries: it says what the date is for, and what it is for
+    // somebody who served no probation at all.
+    expect(screen.getByText(/annual leave is counted from this date/i)).toBeInTheDocument();
+  });
+
+  it('offers the joining date for somebody permanent from their first day', async () => {
+    // The commonest answer, and making HR retype a date the form already knows is how a
+    // required field becomes an annoyance rather than a safeguard.
+    const user = userEvent.setup();
+    renderDetails('HR', [], {
+      ...TARGET,
+      employeeTypeId: EMPLOYEE_TYPES[0]!.id,
+      employmentPeriodEndDate: '2025-08-16',
+    });
+
+    await user.click(await screen.findByRole('button', { name: /edit details/i }));
+    await user.click(await screen.findByRole('button', { name: /use the joining date/i }));
+
+    expect(await screen.findByLabelText(/probation ended on/i)).toHaveValue(TARGET.joinedOn);
   });
 
   it('asks for a duration instead when the period has not finished', async () => {

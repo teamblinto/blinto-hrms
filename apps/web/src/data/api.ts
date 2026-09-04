@@ -209,6 +209,23 @@ export const leaveApi = {
   recalculateEntitlements: (): Promise<EntitlementRunSummary> =>
     apiRequest('/leave/entitlements/recalculate', { method: 'POST' }),
 
+  /**
+   * Records leave taken before this system existed. Administrators only.
+   *
+   * A figure rather than a change, so sending it twice sets the same number twice and a
+   * correction is simply the right value.
+   */
+  setOpeningUsed: (body: {
+    userId: string;
+    leaveTypeId: string;
+    days: number;
+    leaveYear?: number;
+  }): Promise<ApiLeaveBalance[]> =>
+    apiRequest(`/leave/balances/${body.userId}/opening`, {
+      method: 'PUT',
+      body: { leaveTypeId: body.leaveTypeId, days: body.days, leaveYear: body.leaveYear },
+    }),
+
   cancel: (id: string): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}/cancel`, { method: 'POST' }),
 };
@@ -391,6 +408,14 @@ export interface LeaveTypeBody {
    * the two combine, which they do not.
    */
   defaultDays?: number;
+  /**
+   * The allocation for an employee still serving a qualifying period.
+   *
+   * Null rather than omitted turns it off: omitting leaves whatever was configured before in
+   * place, so a type switched back to one figure for everybody would carry on giving
+   * probationers a different one, invisibly.
+   */
+  probationDefaultDays?: number | null;
   color?: string;
   isPaid?: boolean;
   displayOrder?: number;

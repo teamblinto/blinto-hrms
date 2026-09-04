@@ -51,6 +51,7 @@ import { NotificationEvent } from '../notifications/notification-events';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { toLeaveType } from '../configuration/configuration.service';
 import { toPersonSummary } from '../users/user.mapper';
+import { composeBalance } from './balance-arithmetic';
 import { leaveYearStart } from './working-calendar';
 import { UsersService } from '../users/users.service';
 
@@ -148,6 +149,15 @@ export class LeaveService {
      * they have run out -- when the truth is that the type is not open to them at all.
      */
     const types = allTypes.filter((type) => !allowed || allowed.has(type.id));
+    /*
+     * A restricted employee is one still serving a qualifying period.
+     *
+     * `allowed` is non-null exactly when their employee type limits which leave they may
+     * apply for, which today is Probation and Intern -- the same rule that leaves them with
+     * sick leave alone. Reusing it here is what keeps the reduced allowance and the
+     * restricted list from ever describing different people.
+     */
+    const qualifying = allowed !== null;
     const stored = await this.balances.find({ where: { userId, leaveYear: year } });
 
     // Days consumed and days held are read from the requests themselves rather than by
@@ -174,29 +184,30 @@ export class LeaveService {
       const balance = storedByType.get(type.id);
       const accrualRate = type.accrualWorkingDays;
       const accrues = accrualRate !== null && accrualRate > 0;
-      /*
-       * An earned type has no flat grant to fall back on, and that is the whole point.
-       *
-       * Falling back to defaultDays is what used to hand everybody the same entitlement the
-       * instant a balance was read, however long they had worked here -- so somebody who
-       * joined in December held a full year of leave on their first day. For an earned type
-       * the figure starts at nothing and is whatever the accrual job has credited.
-       */
-      const allocated = accrues
-        ? Number(balance?.allocatedDays ?? 0)
-        : Number(balance?.allocatedDays ?? type.defaultDays);
-      const carriedForward = Number(balance?.carriedForwardDays ?? 0);
 
       const daysWith = (status: LeaveRequestStatus): number =>
         requests
           .filter((request) => request.leaveTypeId === type.id && request.status === status)
           .reduce((total, request) => total + Number(request.requestedDays), 0);
 
-      const used = daysWith(LeaveRequestStatus.APPROVED);
-      const reserved = daysWith(LeaveRequestStatus.PENDING);
-      const adjustment = adjustments
-        .filter((entry) => entry.leaveTypeId === type.id)
-        .reduce((total, entry) => total + Number(entry.amount), 0);
+      // The arithmetic is `composeBalance`, which is pure and tested on its own: which
+      // allocation applies, what counts as taken, and what is therefore left.
+      const figures = composeBalance({
+        defaultDays: Number(type.defaultDays),
+        probationDefaultDays:
+          type.probationDefaultDays === null ? null : Number(type.probationDefaultDays),
+        qualifying,
+        storedAllocated:
+          balance?.allocatedDays === undefined ? null : Number(balance.allocatedDays),
+        carriedForward: Number(balance?.carriedForwardDays ?? 0),
+        accrues,
+        approvedDays: daysWith(LeaveRequestStatus.APPROVED),
+        pendingDays: daysWith(LeaveRequestStatus.PENDING),
+        openingUsed: Number(balance?.openingUsedDays ?? 0),
+        adjustments: adjustments
+          .filter((entry) => entry.leaveTypeId === type.id)
+          .reduce((total, entry) => total + Number(entry.amount), 0),
+      });
 
       return {
         leaveTypeId: type.id,
@@ -204,15 +215,7 @@ export class LeaveService {
         leaveTypeCode: type.code,
         color: type.color,
         leaveYear: year,
-        allocated,
-        carriedForward,
-        used,
-        reserved,
-        adjustments: adjustment,
-        // Only approved leave reduces the balance. Days awaiting a decision are reported
-        // separately in `reserved` so a screen can show them, but a request that may yet
-        // be refused must not read as though it had already been taken.
-        remaining: allocated + carriedForward + adjustment - used,
+        ...figures,
         entitlement: accrues
           ? toEntitlementBreakdown(accrualRate, entitlementByType.get(type.id) ?? null)
           : null,
@@ -919,6 +922,85 @@ export class LeaveService {
     });
 
     return this.balancesFor(userId, leaveYear);
+  }
+
+  /**
+   * Records leave somebody had already taken before this system existed.
+   *
+   * Set rather than added to, and that is the important difference from an adjustment. An
+   * administrator entering "five days of sick leave already taken" is stating a fact about
+   * the year, and stating it twice must not mean ten. So this writes the figure, is safe to
+   * repeat, and a correction is simply the right number -- where the ledger, being
+   * append-only, would have needed a compensating entry nobody would think to post.
+   *
+   * It counts as used rather than reducing the allocation, because that is what it is: days
+   * off that happened. The employee's own card then reads "taken 5" and agrees with their
+   * memory of the year, which an invisible deduction from the entitlement would not.
+   *
+   * Allowed on an earned type, unlike an adjustment. Refusing one there is right, because an
+   * earned entitlement follows from the office's working days and must not be typed in --
+   * but the leave somebody *took* is not an entitlement, it is history, and history is
+   * exactly what this system was not present for.
+   */
+  async setOpeningUsed(
+    userId: string,
+    leaveTypeId: string,
+    days: number,
+    actorUserId: string,
+    leaveYear?: number,
+  ): Promise<LeaveBalance[]> {
+    const year = leaveYear ?? (await this.currentLeaveYear());
+    const leaveType = await this.leaveTypes.findOne({ where: { id: leaveTypeId } });
+
+    if (!leaveType) {
+      throw new NotFoundException('That leave type does not exist.');
+    }
+
+    // The user has to exist, or a typed id would create a balance row for nobody and the
+    // figure would sit in the table unattached to any employee.
+    await this.users.getById(userId);
+
+    await this.dataSource.transaction(async (manager) => {
+      const balances = manager.getRepository(LeaveBalanceEntity);
+      const existing = await balances.findOne({ where: { userId, leaveTypeId, leaveYear: year } });
+
+      if (existing) {
+        await balances.update({ id: existing.id }, { openingUsedDays: days.toFixed(2) });
+      } else {
+        /*
+         * No balance row yet, which is the ordinary case.
+         *
+         * Rows are written when an entitlement is granted or accrued, and a leave type that
+         * is simply granted at its default has none until something happens. The row is
+         * created with a zero allocation on purpose: leaving `allocated_days` at zero is
+         * what keeps the type's default applying, rather than freezing today's default into
+         * the row and having it stop following the setting.
+         */
+        await balances.save(
+          balances.create({
+            userId,
+            leaveTypeId,
+            leaveYear: year,
+            allocatedDays: '0',
+            carriedForwardDays: '0',
+            openingUsedDays: days.toFixed(2),
+          }),
+        );
+      }
+
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_BALANCE_ADJUSTED,
+          entityType: 'leave_balance',
+          entityId: userId,
+          newValues: { leaveTypeId, leaveYear: year, openingUsedDays: days, via: 'opening' },
+        },
+        manager,
+      );
+    });
+
+    return this.balancesFor(userId, year);
   }
 
   async currentLeaveYear(): Promise<number> {
