@@ -1,0 +1,332 @@
+import { useMemo, useState } from 'react';
+
+import downloadIcon from '@/assets/icons/download.svg';
+import eyeIcon from '@/assets/icons/eye.svg';
+import { Button, IconButton } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Field } from '@/components/ui/field';
+import { Icon } from '@/components/ui/icon';
+import { Input, Select } from '@/components/ui/input';
+import { PageHeader, SectionHeading } from '@/components/ui/page-header';
+import { EmptyState } from '@/components/ui/states';
+import { TableFooter } from '@/components/ui/pagination';
+import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
+import { toLeaveRequest } from '@/data/adapters';
+import { exportsApi, type LeaveHistoryFilters } from '@/data/api';
+import { useEmployees, useLeaveHistory, useLeaveTypes } from '@/data/queries';
+import type { LeaveRequest } from '@/data/types';
+import { formatLongDate } from '@/lib/format';
+import { useExport } from '@/lib/use-export';
+
+import { LeaveRequestDialog } from './leave-request-dialog';
+import { LeaveStatusBadge } from './leave-status-badge';
+
+const PAGE_SIZE = 20;
+
+/** The statuses worth filtering by, in the order a decision reaches them. */
+const STATUSES: { label: string; value: string }[] = [
+  { label: 'Pending', value: 'PENDING' },
+  { label: 'Approved', value: 'APPROVED' },
+  { label: 'Rejected', value: 'REJECTED' },
+  { label: 'Withdrawn', value: 'CANCELLED' },
+];
+
+/**
+ * Every leave request in the organisation, for HR and administrators.
+ *
+ * The counterpart to My Leaves, which shows the signed-in person their own. Both read the
+ * same endpoint, and the scoping is the server's: without `leave:read:any` it narrows the
+ * result to the caller whatever is asked for, so this screen cannot be used to widen
+ * anybody's view by removing a filter.
+ *
+ * The four filters are the four questions somebody actually arrives with -- who, what kind,
+ * when, and how it ended -- and they compose, because the real question is usually two of
+ * them at once ("did Mukta take any sick leave in the last quarter"). They are applied by the
+ * database rather than to a page of results, so paging through a filtered history stays
+ * correct past the first twenty rows.
+ */
+export function LeaveHistoryPage(): React.JSX.Element {
+  const [page, setPage] = useState(1);
+  /*
+   * The row being read in full.
+   *
+   * The same dialog My Leaves opens, deliberately: a leave request has one detail view, and
+   * a second one written for HR would be the same fields drifting apart. It knows who is
+   * looking -- it compares the request's owner against the signed-in user -- so it offers
+   * editing to the person who filed it and reads as a record to everybody else.
+   */
+  const [openRequest, setOpenRequest] = useState<LeaveRequest | null>(null);
+  const [userId, setUserId] = useState('');
+  const [leaveTypeId, setLeaveTypeId] = useState('');
+  const [status, setStatus] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+
+  const employees = useEmployees({ pageSize: 100 });
+  const leaveTypes = useLeaveTypes();
+  const csv = useExport();
+
+  /*
+   * The filters as the API takes them: empty strings become absent.
+   *
+   * An empty `userId` means "everybody" rather than "the employee whose id is the empty
+   * string", and sending it would be a filter nobody matches. Memoised because it is the
+   * query key, and a fresh object every render would refetch on every keystroke elsewhere.
+   */
+  const filters = useMemo<LeaveHistoryFilters>(
+    () => ({
+      page,
+      pageSize: PAGE_SIZE,
+      userId: userId || undefined,
+      leaveTypeId: leaveTypeId || undefined,
+      status: (status || undefined) as LeaveHistoryFilters['status'],
+      from: from || undefined,
+      to: to || undefined,
+    }),
+    [page, userId, leaveTypeId, status, from, to],
+  );
+
+  const history = useLeaveHistory(filters);
+  const requests = (history.data?.items ?? []).map(toLeaveRequest);
+  const total = history.data?.total ?? 0;
+  const pageCount = history.data?.totalPages ?? 1;
+
+  /** Any filter changing puts the reader back on the first page of the new result. */
+  function narrow(apply: () => void): void {
+    apply();
+    setPage(1);
+  }
+
+  const filtered = Boolean(userId || leaveTypeId || status || from || to);
+
+  return (
+    <>
+      <PageHeader
+        title="Leave History"
+        description="Every leave request in the organisation. Narrow it by employee, type, date, or how it ended."
+      />
+
+      <Card className="flex flex-col gap-5 p-5 sm:p-6">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <Field label="Employee">
+            {(props) => (
+              <Select
+                {...props}
+                value={userId}
+                placeholder="Everyone"
+                options={(employees.data?.items ?? []).map((person) => ({
+                  label: person.fullName,
+                  value: person.id,
+                }))}
+                onChange={(event) => {
+                  narrow(() => setUserId(event.target.value));
+                }}
+              />
+            )}
+          </Field>
+
+          <Field label="Leave type">
+            {(props) => (
+              <Select
+                {...props}
+                value={leaveTypeId}
+                placeholder="All types"
+                options={(leaveTypes.data ?? []).map((type) => ({
+                  label: type.name,
+                  value: type.id,
+                }))}
+                onChange={(event) => {
+                  narrow(() => setLeaveTypeId(event.target.value));
+                }}
+              />
+            )}
+          </Field>
+
+          <Field label="Status">
+            {(props) => (
+              <Select
+                {...props}
+                value={status}
+                placeholder="Any status"
+                options={STATUSES}
+                onChange={(event) => {
+                  narrow(() => setStatus(event.target.value));
+                }}
+              />
+            )}
+          </Field>
+
+          {/*
+            A window the leave has to touch, not one it has to sit inside: a leave running
+            from the 28th to the 3rd belongs to both months, and somebody asking about
+            September means to see it.
+          */}
+          <Field label="From" hint="Leave that touches this window.">
+            {(props) => (
+              <Input
+                {...props}
+                type="date"
+                value={from}
+                max={to || undefined}
+                onChange={(event) => {
+                  narrow(() => setFrom(event.target.value));
+                }}
+              />
+            )}
+          </Field>
+
+          <Field label="To">
+            {(props) => (
+              <Input
+                {...props}
+                type="date"
+                value={to}
+                min={from || undefined}
+                onChange={(event) => {
+                  narrow(() => setTo(event.target.value));
+                }}
+              />
+            )}
+          </Field>
+        </div>
+
+        {filtered ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="secondary"
+              className="w-full rounded-lg sm:w-auto"
+              onClick={() => {
+                narrow(() => {
+                  setUserId('');
+                  setLeaveTypeId('');
+                  setStatus('');
+                  setFrom('');
+                  setTo('');
+                });
+              }}
+            >
+              Clear filters
+            </Button>
+          </div>
+        ) : null}
+      </Card>
+
+      <Card className="flex flex-col gap-5 p-5 sm:p-6">
+        <SectionHeading
+          title={`${String(total)} ${total === 1 ? 'request' : 'requests'}`}
+          description="Most recent leave first."
+          action={
+            <Button
+              variant="secondary"
+              className="w-full rounded-lg sm:w-auto"
+              disabled={csv.isPending}
+              onClick={() => {
+                // The same filters the table is showing, so the file matches the screen.
+                csv.run(() => exportsApi.leaveRequests(filters));
+              }}
+            >
+              <Icon src={downloadIcon} size={14} />
+              {csv.isPending ? 'Preparing…' : 'Export CSV'}
+            </Button>
+          }
+        />
+
+        {csv.error ? (
+          <p role="alert" className="text-sm text-danger-500">
+            {csv.error}
+          </p>
+        ) : null}
+
+        {history.isPending ? (
+          <p role="status" className="py-10 text-center text-sm text-ink-400">
+            Loading…
+          </p>
+        ) : requests.length === 0 ? (
+          <EmptyState
+            title="Nothing matches"
+            description={
+              filtered
+                ? 'No leave request fits these filters. Widen the dates, or clear them.'
+                : 'No leave has been requested yet.'
+            }
+          />
+        ) : (
+          <>
+            <DataTable
+              label="Leave history"
+              minWidth={900}
+              head={
+                <TableHeadRow>
+                  <Th variant="caps">Employee</Th>
+                  <Th variant="caps">Leave Type</Th>
+                  <Th variant="caps">Dates</Th>
+                  <Th variant="caps">Days</Th>
+                  <Th variant="caps">Applied</Th>
+                  <Th variant="caps">Status</Th>
+                  <Th variant="caps">Details</Th>
+                </TableHeadRow>
+              }
+            >
+              {requests.map((request) => (
+                <TableRow key={request.id}>
+                  <Td label="Employee">
+                    <strong className="font-semibold text-ink-800">{request.employeeName}</strong>
+                  </Td>
+                  <Td label="Leave type">{request.label}</Td>
+                  <Td label="Dates" className="whitespace-nowrap">
+                    {request.startDate === request.endDate
+                      ? formatLongDate(request.startDate)
+                      : `${formatLongDate(request.startDate)} – ${formatLongDate(request.endDate)}`}
+                  </Td>
+                  <Td label="Days" className="tabular-nums">
+                    {request.durationDays}
+                  </Td>
+                  <Td label="Applied" className="text-ink-400">
+                    {formatLongDate(request.appliedOn)}
+                  </Td>
+                  <Td label="Status">
+                    <LeaveStatusBadge status={request.status} />
+                  </Td>
+                  <Td>
+                    {/*
+                      A button rather than a clickable row: a `tr` with an `onClick` cannot be
+                      reached from the keyboard, and this is the same control My Leaves puts
+                      at the end of its own rows.
+                    */}
+                    <IconButton
+                      label={`View ${request.employeeName}'s ${request.label} request`}
+                      onClick={() => {
+                        setOpenRequest(request);
+                      }}
+                    >
+                      <Icon src={eyeIcon} size={18} />
+                    </IconButton>
+                  </Td>
+                </TableRow>
+              ))}
+            </DataTable>
+
+            <TableFooter
+              page={page}
+              pageCount={pageCount}
+              pageSize={PAGE_SIZE}
+              total={total}
+              onPageChange={setPage}
+              variant="compact"
+              className="px-0"
+            />
+          </>
+        )}
+      </Card>
+
+      {openRequest ? (
+        <LeaveRequestDialog
+          request={openRequest}
+          onClose={() => {
+            setOpenRequest(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

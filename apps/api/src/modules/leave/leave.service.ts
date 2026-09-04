@@ -16,6 +16,8 @@ import type {
 import {
   DataSource,
   In,
+  LessThanOrEqual,
+  MoreThanOrEqual,
   Not,
   Repository,
   type EntityManager,
@@ -78,6 +80,10 @@ export interface CreateLeaveRequestInput {
 export interface ListLeaveRequestsOptions {
   userId?: string | undefined;
   status?: LeaveRequestStatus | undefined;
+  leaveTypeId?: string | undefined;
+  /** Inclusive window, matched by overlap. Either end stands on its own. */
+  from?: string | undefined;
+  to?: string | undefined;
   page: number;
   pageSize: number;
 }
@@ -272,19 +278,39 @@ export class LeaveService {
     return toLeaveRequestResponse(request);
   }
 
+  /**
+   * Leave requests, filtered and paged. The history screens and the CSV export both read it.
+   *
+   * The date filter is an overlap rather than a containment: a request counts as being in the
+   * window when it starts on or before the end of it and ends on or after the beginning. A
+   * leave running 28 August to 3 September belongs to September as much as to August, and
+   * matching on the start date alone would hide precisely the requests that cross the
+   * boundary somebody is asking about.
+   */
   async list(
     options: ListLeaveRequestsOptions,
   ): Promise<{ items: LeaveRequestResponse[]; total: number }> {
     const where: FindOptionsWhere<LeaveRequestEntity> = {
       ...(options.userId ? { userId: options.userId } : {}),
       ...(options.status ? { status: options.status } : {}),
+      ...(options.leaveTypeId ? { leaveTypeId: options.leaveTypeId } : {}),
+      ...(options.to ? { startDate: LessThanOrEqual(options.to) } : {}),
+      ...(options.from ? { endDate: MoreThanOrEqual(options.from) } : {}),
     };
 
     const [items, total] = await this.requests.findAndCount({
       where,
       relations: REQUEST_RELATIONS,
-      // Emergencies first, then newest, which is the order HR works the queue in.
-      order: { urgency: 'ASC', createdAt: 'DESC' },
+      /*
+       * Chronological, most recent leave first.
+       *
+       * Not the queue's order, which puts emergencies at the top: that belongs to `pending`,
+       * where the list is work waiting to be done and urgency decides what to look at first.
+       * This one is history, read the way a record is read -- and pinning every emergency
+       * above every ordinary request made a filtered history impossible to scan, because the
+       * dates jumped back and forth twice down the page.
+       */
+      order: { startDate: 'DESC', createdAt: 'DESC' },
       skip: (options.page - 1) * options.pageSize,
       take: options.pageSize,
     });
