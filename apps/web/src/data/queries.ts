@@ -8,6 +8,7 @@ import {
 
 import type {
   ApproveSignupInput,
+  Poll,
   CreateEmployeeInput,
   EmployeeDashboard,
   Notification,
@@ -33,7 +34,9 @@ import {
   holidaysApi,
   leaveApi,
   notificationsApi,
+  pollsApi,
   type AnnouncementBody,
+  type PollBody,
   type AttendancePolicyBody,
   type CompanyEventBody,
   type CreateLeaveRequestBody,
@@ -61,6 +64,7 @@ export const queryKeys = {
   configuration: ['configuration'] as const,
   calendar: ['calendar'] as const,
   announcements: ['announcements'] as const,
+  polls: ['polls'] as const,
   notifications: ['notifications'] as const,
 };
 
@@ -136,6 +140,25 @@ export function useSetOpeningUsed() {
   return useMutation({
     mutationFn: (body: { userId: string; leaveTypeId: string; days: number }) =>
       leaveApi.setOpeningUsed(body),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
+/**
+ * Sets an employee's leave allowance by hand. Administrators only.
+ *
+ * Invalidates leave and the dashboards: the allowance moves what every balance card says,
+ * the employee's own included, which is the point of setting it.
+ */
+export function useSetLeaveAllocation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: { userId: string; leaveTypeId: string; days: number | null }) =>
+      leaveApi.setAllocation(body),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
       await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
@@ -629,6 +652,96 @@ export function useArchiveAnnouncement() {
     mutationFn: (id: string) => announcementsApi.archive(id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.announcements });
+    },
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Polls
+ * ------------------------------------------------------------------ */
+
+export interface PollPage {
+  items: Poll[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+/**
+ * The poll board, with the running percentages and the caller's own answer.
+ *
+ * No adapter: the server already sends what the screen renders, percentages included, so
+ * there is nothing for a client to recompute -- and therefore nothing for two clients to
+ * disagree about.
+ */
+export function usePolls(page = 1, pageSize = 10): UseQueryResult<PollPage> {
+  return useQuery({
+    queryKey: [...queryKeys.polls, 'list', page, pageSize],
+    queryFn: () => pollsApi.list(page, pageSize),
+  });
+}
+
+export function useCreatePoll() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: PollBody) => pollsApi.create(body),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.polls });
+    },
+  });
+}
+
+export function useUpdatePoll() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ body, id }: { id: string; body: Partial<PollBody> }) =>
+      pollsApi.update(id, body),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.polls });
+    },
+  });
+}
+
+export function useClosePoll() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => pollsApi.close(id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.polls });
+    },
+  });
+}
+
+export function useArchivePoll() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => pollsApi.archive(id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.polls });
+    },
+  });
+}
+
+/**
+ * Casts or moves the caller's vote.
+ *
+ * The response is the whole poll with the new tally, so the board is refetched rather than
+ * patched: the percentages depend on everybody's votes, not only this one, and a locally
+ * adjusted figure would be wrong the moment somebody else answered.
+ */
+export function useCastVote() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ optionId, pollId }: { pollId: string; optionId: string }) =>
+      pollsApi.vote(pollId, optionId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.polls });
     },
   });
 }

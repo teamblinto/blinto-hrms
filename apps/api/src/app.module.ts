@@ -24,6 +24,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { RemindersModule } from './modules/reminders/reminders.module';
 import { TelegramModule } from './modules/telegram/telegram.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { PollsModule } from './modules/polls/polls.module';
 import { LeaveModule } from './modules/leave/leave.module';
 import { MailModule } from './modules/mail/mail.module';
 import { SettingsModule } from './modules/settings/settings.module';
@@ -94,6 +95,7 @@ import { UsersModule } from './modules/users/users.module';
     LeaveModule,
     NotificationsModule,
     AnnouncementsModule,
+    PollsModule,
     CalendarModule,
     DashboardModule,
     TelegramModule,

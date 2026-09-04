@@ -122,6 +122,19 @@ export const Permission = {
    * adding it, which is the safe direction for the mistake to run in.
    */
   LEAVE_SET_OPENING_BALANCE: 'leave:set:opening-balance',
+  /**
+   * Set an employee's leave allowance by hand, overriding the rule that would apply.
+   *
+   * Administrators only, and a third thing distinct from the two either side of it. An
+   * adjustment corrects an entitlement by a few days and is HR's ordinary work; an opening
+   * figure states what somebody had already taken. This replaces the allowance itself -- what
+   * this person is entitled to for the year, whatever the leave type says -- which is a
+   * question about their terms of employment rather than about their leave.
+   *
+   * Withheld from HR by omission, like the opening figure: ADMIN is `ALL_PERMISSIONS` and
+   * HR's set is written out by hand, so a new capability reaches the administrator alone.
+   */
+  LEAVE_SET_ALLOCATION: 'leave:set:allocation',
 
   /** Add, edit, or retire leave types. */
   CONFIG_LEAVE_TYPES: 'config:leave-types',
@@ -142,6 +155,23 @@ export const Permission = {
    * guard, because it depends on the reader's department rather than their role.
    */
   ANNOUNCEMENT_MANAGE: 'announcement:manage',
+  /**
+   * Open a poll, edit one nobody has voted in yet, close it, and withdraw it.
+   *
+   * Reading a poll and voting in it are separate: voting is {@link POLL_VOTE}, held by every
+   * role, because a poll whose audience could not answer it would measure nothing. This is
+   * the capability for *asking*, and it sits with HR for the same reason announcements do.
+   */
+  POLL_MANAGE: 'poll:manage',
+  /**
+   * Cast or change your own vote.
+   *
+   * Held by every role, like the other `:self` capabilities. Stated rather than left implicit
+   * so the endpoint says what it needs, and so withdrawing the ability to vote from a role
+   * later is a change to one list rather than to a controller.
+   */
+  POLL_VOTE: 'poll:vote',
+
   /**
    * Create, edit, and cancel company events on the shared calendar.
    *

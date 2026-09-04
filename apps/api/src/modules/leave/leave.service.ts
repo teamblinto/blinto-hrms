@@ -197,8 +197,9 @@ export class LeaveService {
         probationDefaultDays:
           type.probationDefaultDays === null ? null : Number(type.probationDefaultDays),
         qualifying,
-        storedAllocated:
-          balance?.allocatedDays === undefined ? null : Number(balance.allocatedDays),
+        accruedDays: Number(balance?.allocatedDays ?? 0),
+        manualAllocated:
+          balance?.manualAllocatedDays == null ? null : Number(balance.manualAllocatedDays),
         carriedForward: Number(balance?.carriedForwardDays ?? 0),
         accrues,
         approvedDays: daysWith(LeaveRequestStatus.APPROVED),
@@ -970,11 +971,12 @@ export class LeaveService {
         /*
          * No balance row yet, which is the ordinary case.
          *
-         * Rows are written when an entitlement is granted or accrued, and a leave type that
-         * is simply granted at its default has none until something happens. The row is
-         * created with a zero allocation on purpose: leaving `allocated_days` at zero is
-         * what keeps the type's default applying, rather than freezing today's default into
-         * the row and having it stop following the setting.
+         * Rows are written when an entitlement is accrued, and a leave type that is simply
+         * granted at its default has none until something happens. The allocation is left at
+         * zero because nothing here is entitled to set it: for a granted type the allowance
+         * is the leave type's own figure and no row is consulted for it, and for an earned
+         * type the accrual owns the column and credits it on its next pass. Freezing today's
+         * default into the row instead would stop the figure following the setting.
          */
         await balances.save(
           balances.create({
@@ -995,6 +997,89 @@ export class LeaveService {
           entityType: 'leave_balance',
           entityId: userId,
           newValues: { leaveTypeId, leaveYear: year, openingUsedDays: days, via: 'opening' },
+        },
+        manager,
+      );
+    });
+
+    return this.balancesFor(userId, year);
+  }
+
+  /**
+   * Sets an employee's leave allowance by hand, or hands it back to the rule.
+   *
+   * The third of three controls over one card, and the distinction is worth keeping straight
+   * because the wrong one produces a figure nobody can explain afterwards:
+   *
+   * - an **adjustment** corrects an entitlement by a few days and is HR's, recorded in the
+   *   ledger so the correction and its reason survive;
+   * - an **opening figure** states what somebody had already taken before this system;
+   * - this **replaces the allowance itself** -- what they are entitled to this year, whatever
+   *   the leave type grants or the accrual has credited.
+   *
+   * `null` clears it, which is what makes the override reversible: without a way back, an
+   * allowance set once would stop following the leave type for ever and nothing on the screen
+   * would say why. Zero is a different answer and is kept -- an allowance of no days.
+   *
+   * A figure rather than an increment, so saving twice is the same as saving once.
+   */
+  async setAllocation(
+    userId: string,
+    leaveTypeId: string,
+    days: number | null,
+    actorUserId: string,
+    leaveYear?: number,
+  ): Promise<LeaveBalance[]> {
+    const year = leaveYear ?? (await this.currentLeaveYear());
+
+    if (!(await this.leaveTypes.existsBy({ id: leaveTypeId }))) {
+      throw new NotFoundException('That leave type does not exist.');
+    }
+
+    // The user has to exist, or a mistyped id would leave an allowance in the table attached
+    // to nobody, where nothing would ever surface it again.
+    await this.users.getById(userId);
+
+    const stored = days === null ? null : days.toFixed(2);
+
+    await this.dataSource.transaction(async (manager) => {
+      const balances = manager.getRepository(LeaveBalanceEntity);
+      const existing = await balances.findOne({ where: { userId, leaveTypeId, leaveYear: year } });
+
+      if (existing) {
+        await balances.update({ id: existing.id }, { manualAllocatedDays: stored });
+      } else if (stored !== null) {
+        /*
+         * Only worth a row when there is something to remember. Clearing an override that was
+         * never set would otherwise write a row saying nothing, for every leave type somebody
+         * happened to open the dialog on.
+         *
+         * `allocated_days` stays at zero: it belongs to the accrual, and for a granted type
+         * nothing reads it at all.
+         */
+        await balances.save(
+          balances.create({
+            userId,
+            leaveTypeId,
+            leaveYear: year,
+            allocatedDays: '0',
+            carriedForwardDays: '0',
+            manualAllocatedDays: stored,
+          }),
+        );
+      }
+
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_ALLOCATION_SET,
+          entityType: 'leave_balance',
+          entityId: userId,
+          oldValues: {
+            manualAllocatedDays:
+              existing?.manualAllocatedDays == null ? null : Number(existing.manualAllocatedDays),
+          },
+          newValues: { leaveTypeId, leaveYear: year, manualAllocatedDays: days },
         },
         manager,
       );

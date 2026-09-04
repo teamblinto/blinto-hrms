@@ -132,6 +132,30 @@ can message every employee who has connected a chat.
 scheduler catches up rather than matching the minute, and why the bot polls instead of
 running a webhook.
 
+## Polls
+
+A question put to the organisation from the **Polls** tab, with two to ten answers and a bar
+per answer showing the percentage. HR and administrators open, close, and withdraw a poll;
+everybody sees it and answers it, since a poll its own employees could not answer would
+measure nothing. Every poll names who asked it.
+
+Three decisions are worth knowing before changing anything there:
+
+- **One vote per person, held by a unique key** on `(poll_id, user_id)`. Changing your mind
+  updates that row, so the total is the number of people who answered rather than the number
+  of times somebody clicked.
+- **Percentages are computed on the server by largest remainder**, so the answers of a poll
+  with any votes sum to exactly 100. Rounding each share independently is what produces the
+  99% and 101% totals that make a result look broken. `poll-tally.ts` is pure and tested on
+  its own.
+- **Individual answers are never published.** The API returns counts, plus the caller's own
+  answer so the screen can show it. A workplace poll whose individual answers are visible to
+  management measures what people will be seen saying rather than what they think.
+
+A poll is frozen once anybody votes -- rewording an answer already chosen would change what
+that vote meant, and nothing in the result would show it had happened. Withdrawing archives
+the poll rather than deleting it, so the question and the answers survive.
+
 ## Workspace layout
 
 ```text

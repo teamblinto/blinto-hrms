@@ -30,6 +30,10 @@ import { UserEntity } from './user.entity';
 @Entity({ name: 'leave_balances' })
 @Check('chk_leave_balance_allocated', '"allocated_days" >= 0 AND "carried_forward_days" >= 0')
 @Check('chk_leave_balance_opening_used', '"opening_used_days" >= 0')
+@Check(
+  'chk_leave_balance_manual_allocated',
+  '"manual_allocated_days" IS NULL OR "manual_allocated_days" >= 0',
+)
 @Unique(['userId', 'leaveTypeId', 'leaveYear'])
 @Index(['userId', 'leaveYear'])
 export class LeaveBalanceEntity {
@@ -45,8 +49,40 @@ export class LeaveBalanceEntity {
   @Column({ type: 'int' })
   leaveYear!: number;
 
+  /**
+   * What the accrual has credited, for a leave type that is *earned*.
+   *
+   * Written by the entitlement service alone. A type that is simply granted takes its
+   * allowance from the leave type -- `default_days`, or `probation_default_days` for somebody
+   * still qualifying -- and never reads this column, because nothing sets a per-employee
+   * allocation for one. A figure that differs for one person is an adjustment, which lives in
+   * the transaction ledger.
+   *
+   * Worth stating because the zero here is not an allowance of nothing: a row can exist for
+   * another reason entirely, such as recording leave taken before this system, and reading
+   * its zero as the allocation is what once made five days with one already taken report
+   * minus one left.
+   */
   @Column({ type: 'numeric', precision: 5, scale: 2, default: 0 })
   allocatedDays!: string;
+
+  /**
+   * An allowance set by hand for this employee, overriding whatever rule would apply.
+   *
+   * Every other allowance here is derived: a granted type's comes from the leave type, an
+   * earned type's from the accrual. Neither can express "this person gets twenty days", which
+   * is a real decision an organisation makes -- a negotiated contract, a long-service
+   * allowance, somebody kept on different terms. Administrators only.
+   *
+   * Null rather than zero for "nobody has set one", which is what lets zero mean an allowance
+   * of no days. Collapsing the two is the mistake that once made a balance row written for
+   * another reason entirely wipe out a five-day allowance.
+   *
+   * Kept apart from {@link allocatedDays} because that column belongs to the accrual, which
+   * rewrites it on every pass and would erase anything set here.
+   */
+  @Column({ type: 'numeric', precision: 5, scale: 2, nullable: true })
+  manualAllocatedDays!: string | null;
 
   @Column({ type: 'numeric', precision: 5, scale: 2, default: 0 })
   carriedForwardDays!: string;
