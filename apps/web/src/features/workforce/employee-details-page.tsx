@@ -22,8 +22,11 @@ import {
 import { formatInstantDateTime, formatMediumDate } from '@/lib/format';
 import { humanizeEnum } from '@/lib/labels';
 
+import { useCurrentUser } from '@/features/auth/session-context';
+
 import { AccountAccessCard } from './account-access-card';
 import { EditEmploymentDialog } from './edit-employment-dialog';
+import { OpeningBalanceDialog } from './opening-balance-dialog';
 
 /** The last 30 days, which is the window the attendance panel opens on. */
 function recentRange(): { from: string; to: string } {
@@ -54,6 +57,9 @@ export function EmployeeDetailsPage(): React.JSX.Element {
   // keystroke elsewhere on the page, and "the last 30 days" only has to be right on arrival.
   const range = useMemo(() => recentRange(), []);
   const [editing, setEditing] = useState(false);
+  /** The administrator-only editor for leave taken before this system existed. */
+  const [recordingTaken, setRecordingTaken] = useState(false);
+  const user = useCurrentUser();
 
   const employee = useEmployee(userId);
   const balances = useEmployeeBalances(userId);
@@ -98,6 +104,15 @@ export function EmployeeDetailsPage(): React.JSX.Element {
       />
 
       {editing ? <EditEmploymentDialog person={person} onClose={() => setEditing(false)} /> : null}
+
+      {recordingTaken ? (
+        <OpeningBalanceDialog
+          person={person}
+          onClose={() => {
+            setRecordingTaken(false);
+          }}
+        />
+      ) : null}
 
       <Card className="p-5 sm:p-6">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
@@ -237,6 +252,27 @@ export function EmployeeDetailsPage(): React.JSX.Element {
             <SectionHeading
               title="Leave Balances"
               description="The current leave year. An earned type shows how far through the next day this person is."
+              action={
+                /*
+                 * Administrators only, and the server agrees: the capability behind this is
+                 * held by ADMIN alone, so HR seeing the button would be a button that fails.
+                 *
+                 * Separate from an entitlement adjustment, which is HR's. This records days
+                 * already taken before the system existed -- a claim about the past that
+                 * nothing here can check.
+                 */
+                user.role === 'admin' ? (
+                  <Button
+                    variant="secondary"
+                    className="w-full rounded-lg sm:w-auto"
+                    onClick={() => {
+                      setRecordingTaken(true);
+                    }}
+                  >
+                    Already taken
+                  </Button>
+                ) : undefined
+              }
             />
 
             {balances.isPending ? (

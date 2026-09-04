@@ -147,6 +147,14 @@ export class ConfigurationController {
         ...(dto.accrualWorkingDays === undefined
           ? {}
           : { accrualWorkingDays: dto.accrualWorkingDays }),
+        // Null is a value here rather than an omission: it says the type makes no
+        // distinction between a probationer and a confirmed employee.
+        ...(dto.probationDefaultDays === undefined
+          ? {}
+          : {
+              probationDefaultDays:
+                dto.probationDefaultDays === null ? null : dto.probationDefaultDays.toFixed(2),
+            }),
       },
       actorUserId,
     );
@@ -160,14 +168,20 @@ export class ConfigurationController {
     @Body() dto: UpdateLeaveTypeDto,
     @CurrentUser('id') actorUserId: string,
   ): Promise<LeaveType> {
-    const { defaultDays, ...rest } = dto;
+    const { defaultDays, probationDefaultDays, ...rest } = dto;
 
     return this.configuration.updateLeaveType(
       id,
       {
         ...rest,
-        // The column is `numeric`, which TypeORM reads and writes as a string.
+        // The columns are `numeric`, which TypeORM reads and writes as strings.
         ...(defaultDays === undefined ? {} : { defaultDays: defaultDays.toFixed(2) }),
+        ...(probationDefaultDays === undefined
+          ? {}
+          : {
+              probationDefaultDays:
+                probationDefaultDays === null ? null : probationDefaultDays.toFixed(2),
+            }),
       },
       actorUserId,
     );

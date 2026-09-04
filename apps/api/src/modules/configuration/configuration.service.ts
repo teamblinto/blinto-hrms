@@ -477,6 +477,9 @@ export function toLeaveType(row: LeaveTypeEntity): LeaveType {
     description: row.description,
     isPaid: row.isPaid,
     defaultDays: Number(row.defaultDays),
+    // Null stays null: it means "this type makes no distinction", which a zero would not.
+    probationDefaultDays:
+      row.probationDefaultDays === null ? null : Number(row.probationDefaultDays),
     requiresAttachment: row.requiresAttachment,
     color: row.color,
     displayOrder: row.displayOrder,

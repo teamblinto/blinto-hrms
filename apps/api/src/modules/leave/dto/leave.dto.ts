@@ -162,6 +162,38 @@ export class LeaveYearDto {
   leaveYear?: number;
 }
 
+/**
+ * Leave already taken before this system existed.
+ *
+ * A figure rather than a change: sending it twice sets the same number twice, so a
+ * correction is simply the right value. The ceiling is a sanity bound rather than a policy
+ * -- nobody has taken four hundred days in a leave year, and a slipped decimal point is the
+ * realistic mistake this catches.
+ */
+export class SetOpeningUsedDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  leaveTypeId!: string;
+
+  @ApiProperty({ example: 5, minimum: 0, maximum: 366 })
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(366)
+  days!: number;
+
+  @ApiPropertyOptional({
+    example: 2026,
+    description: 'Defaults to the current leave year, which is what adoption means in practice.',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2000)
+  @Max(2100)
+  leaveYear?: number;
+}
+
 export class AdjustLeaveBalanceDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()

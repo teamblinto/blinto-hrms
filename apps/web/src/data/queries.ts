@@ -124,6 +124,25 @@ export function useLeaveHistory(filters: LeaveHistoryFilters) {
   });
 }
 
+/**
+ * Records leave taken before this system existed. Administrators only.
+ *
+ * Invalidates leave and the dashboards, because the figure moves what everybody's balance
+ * cards say -- including the employee's own, which is the point of recording it.
+ */
+export function useSetOpeningUsed() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: { userId: string; leaveTypeId: string; days: number }) =>
+      leaveApi.setOpeningUsed(body),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
 export function usePendingLeaveRequests(enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.leave, 'requests', 'pending'],
