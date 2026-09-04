@@ -252,6 +252,7 @@ export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {
   return {
     id: request.id,
     employeeId: request.employee.id,
+    employeeName: request.employee.fullName,
     leaveTypeId: request.leaveTypeId,
     kind: request.leaveTypeName.toLowerCase().replace(/\s+leave$/, '') as LeaveRequest['kind'],
     label: request.leaveTypeName,

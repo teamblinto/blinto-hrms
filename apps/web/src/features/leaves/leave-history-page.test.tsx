@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -22,7 +22,12 @@ const MUKTA = {
 
 const ANWAR = { ...MUKTA, id: '77777777-7777-4777-8777-777777777777', fullName: 'Anwar Hossain' };
 
-function request(id: string, employee: typeof MUKTA, status: string) {
+function request(
+  id: string,
+  employee: typeof MUKTA,
+  status: string,
+  decision: { reviewComment?: string | null; reviewedAt?: string | null } = {},
+) {
   return {
     id,
     employee,
@@ -37,9 +42,9 @@ function request(id: string, employee: typeof MUKTA, status: string) {
     reason: 'Family',
     status,
     appliedAt: '2026-08-01T00:00:00.000Z',
-    reviewedBy: null,
-    reviewedAt: null,
-    reviewComment: null,
+    reviewedBy: decision.reviewComment ? { ...MUKTA, fullName: 'Nadia Karim' } : null,
+    reviewedAt: decision.reviewedAt ?? null,
+    reviewComment: decision.reviewComment ?? null,
     days: [],
   };
 }
@@ -49,7 +54,13 @@ function renderHistory(role: 'ADMIN' | 'HR' | 'EMPLOYEE' = 'HR'): void {
     user: buildUser(role),
     routes: {
       '/leave/requests': {
-        items: [request('req-1', MUKTA, 'APPROVED'), request('req-2', ANWAR, 'REJECTED')],
+        items: [
+          request('req-1', MUKTA, 'APPROVED'),
+          request('req-2', ANWAR, 'REJECTED', {
+            reviewComment: 'We already have two people away that week.',
+            reviewedAt: '2026-08-05T09:00:00.000Z',
+          }),
+        ],
         total: 2,
         page: 1,
         pageSize: 20,
@@ -128,6 +139,49 @@ describe('the organisation’s leave history', () => {
     await user.type(screen.getByLabelText(/^from$/i), '2026-09-01');
 
     expect(leaveRequestUrls().some((url) => url.includes('from=2026-09-01'))).toBe(true);
+  });
+
+  it('opens the same detail dialog a row is about', async () => {
+    /*
+     * The same dialog My Leaves opens, deliberately.
+     *
+     * A leave request has one detail view; a second one written for HR would be the same
+     * fields drifting apart. What differs is the reader, and the dialog works that out for
+     * itself -- so it names the employee here, where it is somebody else's request, and does
+     * not on the screen where every row is your own.
+     */
+    const user = userEvent.setup();
+    renderHistory();
+
+    await screen.findByRole('cell', { name: 'Mukta Rahman' });
+    await user.click(screen.getByRole('button', { name: /view mukta rahman's annual leave/i }));
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByText('Mukta Rahman')).toBeInTheDocument();
+    // `en-US` long dates, which is what the rest of the product writes: "August 28, 2026".
+    expect(within(dialog).getByText(/august 28, 2026/i)).toBeInTheDocument();
+    expect(within(dialog).getByText('Family')).toBeInTheDocument();
+    // Nothing to edit: it is not this reader's request, and it has already been decided.
+    expect(within(dialog).queryByRole('button', { name: /save changes/i })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /withdraw/i })).not.toBeInTheDocument();
+  });
+
+  it('shows the reviewer’s note on a declined request', async () => {
+    // The same note the requester now sees. HR reading their own history should not have to
+    // guess why a colleague refused something either.
+    const user = userEvent.setup();
+    renderHistory();
+
+    await screen.findByRole('cell', { name: 'Anwar Hossain' });
+    await user.click(screen.getByRole('button', { name: /view anwar hossain's annual leave/i }));
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(
+      within(dialog).getByText('We already have two people away that week.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/nadia karim/i)).toBeInTheDocument();
   });
 
   it('is out of reach for an employee', async () => {

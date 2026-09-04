@@ -105,12 +105,23 @@ export function LeaveRequestDialog({
       open
       onClose={onClose}
       title={editable ? 'Edit Leave Request' : 'Leave Request'}
+      /*
+       * What the reader can do about it, which is not the same sentence for everybody.
+       *
+       * The four cases are real: your own pending request can be edited or withdrawn; your
+       * own decided one cannot; somebody else's pending request is decided in Team
+       * Operations; and somebody else's decided one is simply a record. That last case is
+       * the one the leave history opens, and it used to be told to go and approve something
+       * that had already been approved.
+       */
       description={
         editable
           ? 'Still awaiting a decision, so it can be corrected or withdrawn.'
           : isOwner
             ? 'Already decided, so it is shown as it stands.'
-            : 'Read-only. Approve or decline it from Team Operations.'
+            : request.status === 'pending'
+              ? 'Read-only. Approve or decline it from Team Operations.'
+              : 'Read-only, and already decided.'
       }
       size="md"
       footer={
@@ -218,6 +229,11 @@ export function LeaveRequestDialog({
         </form>
       ) : (
         <dl className="flex flex-col gap-4">
+          {/*
+            Whose leave this is, for anybody but them.
+            Omitted on your own, where a row reading your own name back at you is noise.
+          */}
+          {isOwner ? null : <Row term="Employee">{request.employeeName}</Row>}
           <Row term="Status">
             <LeaveStatusBadge status={request.status} />
           </Row>

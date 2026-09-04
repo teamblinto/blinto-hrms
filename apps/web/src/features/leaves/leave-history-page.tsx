@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 
 import downloadIcon from '@/assets/icons/download.svg';
-import { Button } from '@/components/ui/button';
+import eyeIcon from '@/assets/icons/eye.svg';
+import { Button, IconButton } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icon';
@@ -13,9 +14,11 @@ import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table
 import { toLeaveRequest } from '@/data/adapters';
 import { exportsApi, type LeaveHistoryFilters } from '@/data/api';
 import { useEmployees, useLeaveHistory, useLeaveTypes } from '@/data/queries';
+import type { LeaveRequest } from '@/data/types';
 import { formatLongDate } from '@/lib/format';
 import { useExport } from '@/lib/use-export';
 
+import { LeaveRequestDialog } from './leave-request-dialog';
 import { LeaveStatusBadge } from './leave-status-badge';
 
 const PAGE_SIZE = 20;
@@ -44,6 +47,15 @@ const STATUSES: { label: string; value: string }[] = [
  */
 export function LeaveHistoryPage(): React.JSX.Element {
   const [page, setPage] = useState(1);
+  /*
+   * The row being read in full.
+   *
+   * The same dialog My Leaves opens, deliberately: a leave request has one detail view, and
+   * a second one written for HR would be the same fields drifting apart. It knows who is
+   * looking -- it compares the request's owner against the signed-in user -- so it offers
+   * editing to the person who filed it and reads as a record to everybody else.
+   */
+  const [openRequest, setOpenRequest] = useState<LeaveRequest | null>(null);
   const [userId, setUserId] = useState('');
   const [leaveTypeId, setLeaveTypeId] = useState('');
   const [status, setStatus] = useState('');
@@ -76,9 +88,6 @@ export function LeaveHistoryPage(): React.JSX.Element {
 
   const history = useLeaveHistory(filters);
   const requests = (history.data?.items ?? []).map(toLeaveRequest);
-  const people = new Map(
-    (history.data?.items ?? []).map((item) => [item.id, item.employee.fullName]),
-  );
   const total = history.data?.total ?? 0;
   const pageCount = history.data?.totalPages ?? 1;
 
@@ -254,15 +263,14 @@ export function LeaveHistoryPage(): React.JSX.Element {
                   <Th variant="caps">Days</Th>
                   <Th variant="caps">Applied</Th>
                   <Th variant="caps">Status</Th>
+                  <Th variant="caps">Details</Th>
                 </TableHeadRow>
               }
             >
               {requests.map((request) => (
                 <TableRow key={request.id}>
                   <Td label="Employee">
-                    <strong className="font-semibold text-ink-800">
-                      {people.get(request.id) ?? '—'}
-                    </strong>
+                    <strong className="font-semibold text-ink-800">{request.employeeName}</strong>
                   </Td>
                   <Td label="Leave type">{request.label}</Td>
                   <Td label="Dates" className="whitespace-nowrap">
@@ -278,6 +286,21 @@ export function LeaveHistoryPage(): React.JSX.Element {
                   </Td>
                   <Td label="Status">
                     <LeaveStatusBadge status={request.status} />
+                  </Td>
+                  <Td>
+                    {/*
+                      A button rather than a clickable row: a `tr` with an `onClick` cannot be
+                      reached from the keyboard, and this is the same control My Leaves puts
+                      at the end of its own rows.
+                    */}
+                    <IconButton
+                      label={`View ${request.employeeName}'s ${request.label} request`}
+                      onClick={() => {
+                        setOpenRequest(request);
+                      }}
+                    >
+                      <Icon src={eyeIcon} size={18} />
+                    </IconButton>
                   </Td>
                 </TableRow>
               ))}
@@ -295,6 +318,15 @@ export function LeaveHistoryPage(): React.JSX.Element {
           </>
         )}
       </Card>
+
+      {openRequest ? (
+        <LeaveRequestDialog
+          request={openRequest}
+          onClose={() => {
+            setOpenRequest(null);
+          }}
+        />
+      ) : null}
     </>
   );
 }

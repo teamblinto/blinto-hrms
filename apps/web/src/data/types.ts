@@ -184,6 +184,14 @@ export interface LeaveRequest {
    * and a component cannot enforce that without knowing whose it is.
    */
   employeeId: string;
+  /**
+   * Whose request it is, by name.
+   *
+   * Redundant on a screen that only ever shows your own, and the whole point of one that
+   * does not: the leave history lists the organisation, where a row without a name is
+   * unreadable and the same detail dialog has to say who it is about.
+   */
+  employeeName: string;
   /** Needed to pre-select the type when editing, which the label alone cannot do. */
   leaveTypeId: string;
   kind: LeaveKind;
