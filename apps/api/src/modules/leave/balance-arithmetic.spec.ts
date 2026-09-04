@@ -6,7 +6,8 @@ function balance(overrides: Partial<BalanceInput> = {}): BalanceInput {
     defaultDays: 15,
     probationDefaultDays: null,
     qualifying: false,
-    storedAllocated: null,
+    accruedDays: 0,
+    manualAllocated: null,
     carriedForward: 0,
     accrues: false,
     approvedDays: 0,
@@ -58,7 +59,7 @@ describe('leave taken before this system existed', () => {
     // Annual leave is earned, so the allocation comes from the accrual and not from a
     // default -- but days already taken are still days taken.
     const figures = composeBalance(
-      balance({ accrues: true, storedAllocated: 6, openingUsed: 2, approvedDays: 1 }),
+      balance({ accrues: true, accruedDays: 6, openingUsed: 2, approvedDays: 1 }),
     );
 
     expect(figures.allocated).toBe(6);
@@ -97,19 +98,90 @@ describe('the allowance for somebody still serving a qualifying period', () => {
     expect(figures.allocated).toBe(10);
   });
 
-  it('lets a figure written for this employee beat either default', () => {
-    // Somebody set that number deliberately -- an adjustment, a carry-over, an accrual --
-    // and a default must not silently override it.
+  it('keeps the leave type allowance even when a balance row has nothing accrued', () => {
+    /*
+     * The reported bug, and the reason this reads the leave type rather than the row.
+     *
+     * Recording leave taken before the system existed writes a balance row for somebody who
+     * had none. Its allocation is zero -- nothing has accrued into it, and for a granted type
+     * nothing ever will -- and reading that zero as the allowance turned five days with one
+     * already taken into minus one left. The allowance is the leave type's; the row only says
+     * what has been taken and carried.
+     */
+    const figures = composeBalance(balance({ defaultDays: 5, accruedDays: 0, openingUsed: 1 }));
+
+    expect(figures.allocated).toBe(5);
+    expect(figures.used).toBe(1);
+    expect(figures.remaining).toBe(4);
+  });
+
+  it('ignores an accrued figure on a type that is granted rather than earned', () => {
+    // Belt and braces on the same rule: whatever is in that column, a granted type's
+    // allowance comes from the leave type, so a stale accrual cannot quietly become one.
     const figures = composeBalance(
-      balance({
-        defaultDays: 10,
-        probationDefaultDays: 3,
-        qualifying: true,
-        storedAllocated: 7,
-      }),
+      balance({ defaultDays: 10, probationDefaultDays: 3, qualifying: true, accruedDays: 7 }),
     );
 
-    expect(figures.allocated).toBe(7);
+    expect(figures.allocated).toBe(3);
+  });
+});
+
+describe('an allowance set by hand', () => {
+  it('replaces what the leave type grants', () => {
+    /*
+     * The case it exists for: somebody on negotiated terms. No rule in the system can express
+     * "this person gets twenty days" -- the leave type describes everybody and the accrual
+     * describes the calendar -- so it is the one figure an administrator states outright.
+     */
+    const figures = composeBalance(balance({ defaultDays: 15, manualAllocated: 20 }));
+
+    expect(figures.allocated).toBe(20);
+    expect(figures.manualAllocated).toBe(20);
+    expect(figures.remaining).toBe(20);
+  });
+
+  it('replaces what the accrual credited on an earned type', () => {
+    // Otherwise the accrual would quietly win back the figure on its next pass, and the
+    // allowance somebody agreed to would last until the following night.
+    const figures = composeBalance(
+      balance({ accrues: true, accruedDays: 6, manualAllocated: 25, approvedDays: 5 }),
+    );
+
+    expect(figures.allocated).toBe(25);
+    expect(figures.remaining).toBe(20);
+  });
+
+  it('treats zero as an allowance of no days, not as no allowance', () => {
+    /*
+     * The distinction the nullable column exists for. Zero has to be settable -- somebody may
+     * genuinely be entitled to none of a type -- and it must not read as "nobody has set
+     * one", which would hand back the leave type's fifteen days.
+     */
+    const figures = composeBalance(balance({ defaultDays: 15, manualAllocated: 0 }));
+
+    expect(figures.allocated).toBe(0);
+    expect(figures.manualAllocated).toBe(0);
+    expect(figures.remaining).toBe(0);
+  });
+
+  it('falls back to the rule once it is cleared', () => {
+    // Clearing writes null, and null is the whole reversibility of the feature: without it an
+    // allowance set once would stop following the leave type for ever.
+    const figures = composeBalance(balance({ defaultDays: 15, manualAllocated: null }));
+
+    expect(figures.allocated).toBe(15);
+    expect(figures.manualAllocated).toBeNull();
+  });
+
+  it('still counts leave taken against it', () => {
+    // The override moves the entitlement, never the days taken -- the same rule an adjustment
+    // follows, so the three controls cannot disagree about what "taken" means.
+    const figures = composeBalance(
+      balance({ defaultDays: 15, manualAllocated: 20, approvedDays: 3, openingUsed: 2 }),
+    );
+
+    expect(figures.used).toBe(5);
+    expect(figures.remaining).toBe(15);
   });
 });
 

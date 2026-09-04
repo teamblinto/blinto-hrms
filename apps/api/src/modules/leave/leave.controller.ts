@@ -36,6 +36,7 @@ import {
   UpdateLeaveRequestDto,
   LeaveYearDto,
   ListLeaveRequestsDto,
+  SetLeaveAllocationDto,
   SetOpeningUsedDto,
   ReviewLeaveRequestDto,
 } from './dto/leave.dto';
@@ -344,6 +345,22 @@ export class LeaveController {
     @CurrentUser('id') actorUserId: string,
   ): Promise<LeaveBalance[]> {
     return this.leave.setOpeningUsed(userId, dto.leaveTypeId, dto.days, actorUserId, dto.leaveYear);
+  }
+
+  @Put('balances/:userId/allocation')
+  @Permissions(Permission.LEAVE_SET_ALLOCATION)
+  @ApiOperation({
+    summary: 'Set a leave allowance by hand (Admin only)',
+    description:
+      "Replaces what this employee is entitled to for the year, whatever the leave type grants or the accrual has credited -- for somebody on negotiated terms. Send `days: null` to hand the allowance back to the rule; zero is kept as a real allowance of no days. Administrators only, and distinct from both neighbours: an adjustment corrects an entitlement by a few days and is HR's, while an opening figure states what was already taken.",
+  })
+  @ApiOkResponse({ description: 'The balances after the allowance was set.' })
+  setAllocation(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: SetLeaveAllocationDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<LeaveBalance[]> {
+    return this.leave.setAllocation(userId, dto.leaveTypeId, dto.days, actorUserId, dto.leaveYear);
   }
 
   /** Own records are always readable; anyone else's needs the capability. */

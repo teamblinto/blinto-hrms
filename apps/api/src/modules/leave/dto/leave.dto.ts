@@ -13,6 +13,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 import { LeaveRequestStatus, LeaveUrgency } from '../../../database/enums';
@@ -186,6 +187,39 @@ export class SetOpeningUsedDto {
     example: 2026,
     description: 'Defaults to the current leave year, which is what adoption means in practice.',
   })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2000)
+  @Max(2100)
+  leaveYear?: number;
+}
+
+export class SetLeaveAllocationDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  leaveTypeId!: string;
+
+  /**
+   * The allowance, or `null` to hand it back to the rule that would otherwise apply.
+   *
+   * `null` has to be sent explicitly -- an absent field is rejected -- because the two
+   * possible mistakes are not equal. Sending nothing by accident and having it read as
+   * "clear the override" would quietly return somebody to the default allowance, and no
+   * screen would show that anything had changed.
+   *
+   * Zero is accepted and kept: an allowance of no days is a real answer, distinct from
+   * having no allowance set.
+   */
+  @ApiProperty({ example: 20, minimum: 0, maximum: 366, nullable: true })
+  @ValidateIf((dto: SetLeaveAllocationDto) => dto.days !== null)
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(366)
+  days!: number | null;
+
+  @ApiPropertyOptional({ example: 2026, description: 'Defaults to the current leave year.' })
   @IsOptional()
   @Type(() => Number)
   @IsInt()

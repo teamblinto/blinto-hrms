@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildUser, EMPLOYEE_TYPES, LEAVE_TYPES, mockApi } from '@/test/api-mock';
+import { buildUser, EMPLOYEE_TYPES, LEAVE_TYPES, mockApi, requestedUrl } from '@/test/api-mock';
 
 const TARGET_ID = '99999999-9999-4999-8999-999999999999';
 
@@ -33,6 +33,7 @@ const BALANCES = [
     leaveTypeName: 'Annual Leave',
     leaveTypeCode: 'ANNUAL',
     color: '#0048b5',
+    manualAllocated: null,
     leaveYear: 2026,
     allocated: 15,
     carriedForward: 0,
@@ -98,10 +99,13 @@ function renderDetails(
   refuse: readonly string[] = [],
   /** The employee's own record, for the tests that turn on a field of it. */
   target: unknown = TARGET,
+  /** Their balances, for the tests about an allowance set by hand. */
+  balances: unknown = BALANCES,
 ): void {
   const routes: Record<string, unknown> = {
     [`/users/${TARGET_ID}`]: target,
-    [`/leave/balances/${TARGET_ID}`]: BALANCES,
+    [`/leave/balances/${TARGET_ID}`]: balances,
+    [`/leave/balances/${TARGET_ID}/allocation`]: balances,
     [`/attendance/users/${TARGET_ID}`]: ATTENDANCE,
     '/leave/requests': LEAVE_HISTORY,
   };
@@ -130,6 +134,19 @@ function renderDetails(
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+/** The request the allowance dialog sent, once it has been sent. */
+async function allocationCall(): Promise<[unknown, unknown] | undefined> {
+  return waitFor(() => {
+    const call = vi
+      .mocked(fetch)
+      .mock.calls.find(([url]) => requestedUrl(url).endsWith('/allocation'));
+
+    expect(call).toBeDefined();
+
+    return call as unknown as [unknown, unknown];
+  });
+}
 
 describe('employee details', () => {
   it('shows the employee named in the URL, not a hard-coded one', async () => {
@@ -264,6 +281,76 @@ describe('employee details', () => {
     expect(screen.getByText('11')).toBeInTheDocument();
     expect(screen.getByText(/2 day\(s\) awaiting a decision/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /leave history/i })).toBeInTheDocument();
+  });
+
+  it('reserves the two leave controls for an administrator', async () => {
+    /*
+     * Both capabilities are held by ADMIN alone, so HR seeing either button would be a
+     * button that fails. They are two buttons because they answer two questions: what this
+     * person is entitled to, and what they had already taken before the system existed.
+     */
+    renderDetails('ADMIN');
+    await screen.findByRole('heading', { name: 'Mukta Rahman' });
+
+    expect(screen.getByRole('button', { name: 'Set allowance' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Already taken' })).toBeInTheDocument();
+
+    cleanup();
+    vi.unstubAllGlobals();
+    renderDetails('HR');
+    await screen.findByRole('heading', { name: 'Mukta Rahman' });
+
+    expect(screen.queryByRole('button', { name: 'Set allowance' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Already taken' })).not.toBeInTheDocument();
+  });
+
+  it('sets an allowance by hand, and says what the leave type would give', async () => {
+    renderDetails('ADMIN');
+    await screen.findByRole('heading', { name: 'Mukta Rahman' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Set allowance' }));
+
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByLabelText('Annual Leave');
+
+    // Empty, not pre-filled with the derived figure: the one thing the dialog has to say is
+    // which employees are on the leave type's terms and which are not.
+    expect(field).toHaveValue(null);
+    expect(
+      within(dialog).getByText(/Currently 15 day\(s\), from the leave type/),
+    ).toBeInTheDocument();
+
+    await userEvent.type(field, '20');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    const call = await allocationCall();
+    expect(call?.[1]).toMatchObject({ method: 'PUT' });
+    expect(JSON.parse(String((call?.[1] as { body: string }).body))).toMatchObject({
+      leaveTypeId: LEAVE_TYPES[0]!.id,
+      days: 20,
+    });
+  });
+
+  it('clears an allowance by emptying the field, which sends null rather than zero', async () => {
+    /*
+     * The reversibility of the whole feature. Zero would be an allowance of no days -- a
+     * different answer -- so an emptied field has to send null, or an employee once given a
+     * figure could never be put back on the leave type's terms.
+     */
+    renderDetails('ADMIN', [], TARGET, [{ ...BALANCES[0], manualAllocated: 20, allocated: 20 }]);
+    await screen.findByRole('heading', { name: 'Mukta Rahman' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Set allowance' }));
+
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByLabelText('Annual Leave');
+    expect(field).toHaveValue(20);
+
+    await userEvent.clear(field);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    const call = await allocationCall();
+    expect(JSON.parse(String((call?.[1] as { body: string }).body))).toMatchObject({ days: null });
   });
 
   it('shows their attendance for the last 30 days', async () => {

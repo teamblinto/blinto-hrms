@@ -55,6 +55,11 @@ const EMPHASIS: Record<string, Emphasis> = {
   LIVE: 'positive',
   ARCHIVED: 'quiet',
 
+  // A poll. `CLOSED` is quiet rather than critical: the voting finished, which is what a
+  // poll is supposed to do, and a red pill would read as though something had gone wrong.
+  OPEN: 'positive',
+  CLOSED: 'quiet',
+
   // Urgency.
   REGULAR: 'quiet',
   EMERGENCY: 'critical',

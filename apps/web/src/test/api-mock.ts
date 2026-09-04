@@ -168,6 +168,9 @@ export function buildDashboard(role: Role = 'EMPLOYEE'): EmployeeDashboard {
         color: '#0048b5',
         leaveYear: 2026,
         allocated: 15,
+        // No allowance set by hand: the balance follows the leave type, which is the
+        // ordinary case. The tests about an override set it themselves.
+        manualAllocated: null,
         carriedForward: 0,
         used: 2,
         // Nothing carried in from before the system: the interesting case is overridden by
@@ -229,6 +232,21 @@ export function buildTeamDashboard(): TeamDashboard {
     workforce: dashboard.workforce,
     lateToday: buildLateToday(),
   };
+}
+
+/**
+ * The URL a recorded `fetch` call was given, as a string.
+ *
+ * Here rather than in each test because the client builds a `URL` object, not a string: a
+ * plain `typeof url === 'string'` check matches nothing and the assertion built on it passes
+ * by never looking at anything.
+ */
+export function requestedUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') {
+    return input;
+  }
+
+  return input instanceof URL ? input.href : input.url;
 }
 
 export interface MockOptions {

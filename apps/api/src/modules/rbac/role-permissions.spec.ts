@@ -85,6 +85,38 @@ describe('role permissions registry', () => {
     expect(roleHasPermission(Role.EMPLOYEE, Permission.LEAVE_SET_OPENING_BALANCE)).toBe(false);
   });
 
+  it('reserves setting an allowance by hand for administrators', () => {
+    /*
+     * The third control over the same card, and the furthest-reaching of them. An adjustment
+     * corrects an entitlement by a few days; this replaces the allowance itself, so the
+     * employee's terms of employment stop following the leave type until somebody clears it.
+     *
+     * Refused to HR by omission, exactly as the opening figure is: ADMIN is
+     * `ALL_PERMISSIONS` and HR's set is written out by hand. This is the assertion that fails
+     * if somebody ever adds it to that list.
+     */
+    expect(roleHasPermission(Role.ADMIN, Permission.LEAVE_SET_ALLOCATION)).toBe(true);
+    expect(roleHasPermission(Role.HR, Permission.LEAVE_SET_ALLOCATION)).toBe(false);
+    expect(roleHasPermission(Role.EMPLOYEE, Permission.LEAVE_SET_ALLOCATION)).toBe(false);
+  });
+
+  it('lets everybody answer a poll, and only managers ask one', () => {
+    /*
+     * The split a poll depends on. Voting is held by every role, because a poll put to the
+     * organisation that its own employees could not answer would measure nothing -- and a
+     * board where only HR could vote would report HR's opinion as the workforce's.
+     *
+     * Asking is separate, and sits with HR alongside the other internal communications.
+     */
+    expect(roleHasPermission(Role.EMPLOYEE, Permission.POLL_VOTE)).toBe(true);
+    expect(roleHasPermission(Role.HR, Permission.POLL_VOTE)).toBe(true);
+    expect(roleHasPermission(Role.ADMIN, Permission.POLL_VOTE)).toBe(true);
+
+    expect(roleHasPermission(Role.EMPLOYEE, Permission.POLL_MANAGE)).toBe(false);
+    expect(roleHasPermission(Role.HR, Permission.POLL_MANAGE)).toBe(true);
+    expect(roleHasPermission(Role.ADMIN, Permission.POLL_MANAGE)).toBe(true);
+  });
+
   it('lets every role see the workforce board, but only managers read a colleague', () => {
     // These were once one capability. Because the board is shown to everyone, that made
     // every employee able to read anybody's arrival times; keeping them apart is the fix,

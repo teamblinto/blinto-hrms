@@ -24,6 +24,9 @@ const SELF_PERMISSIONS: readonly Permission[] = [
   Permission.USER_UPDATE_SELF,
   Permission.ATTENDANCE_SELF,
   Permission.LEAVE_SELF,
+  // Answering a poll is acting on your own record in the same sense: it is your own vote,
+  // and a poll the workforce could not answer would measure nothing.
+  Permission.POLL_VOTE,
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -64,8 +67,9 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.CONFIG_LEAVE_TYPES,
     Permission.CONFIG_HOLIDAYS,
     Permission.CONFIG_ATTENDANCE_POLICY,
-    // HR runs internal communications: the broadcasts and the shared calendar.
+    // HR runs internal communications: the broadcasts, the polls, and the shared calendar.
     Permission.ANNOUNCEMENT_MANAGE,
+    Permission.POLL_MANAGE,
     Permission.EVENT_MANAGE,
     Permission.AUDIT_READ,
   ],
