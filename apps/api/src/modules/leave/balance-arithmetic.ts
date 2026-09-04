@@ -26,6 +26,14 @@ export interface BalanceInput {
    * so five days with one already taken reported minus one left instead of four.
    */
   accruedDays: number;
+  /**
+   * An allowance an administrator set by hand, or null when none has been set.
+   *
+   * Wins over both the leave type's figure and the accrual, because it is the only one of the
+   * three that somebody decided about this employee. Null and zero are different answers:
+   * null means the rule applies, zero means an allowance of no days.
+   */
+  manualAllocated: number | null;
   carriedForward: number;
   /** True for a type that is earned from office working days rather than granted. */
   accrues: boolean;
@@ -38,6 +46,8 @@ export interface BalanceInput {
 
 export interface BalanceFigures {
   allocated: number;
+  /** Non-null when `allocated` came from an administrator rather than from a rule. */
+  manualAllocated: number | null;
   carriedForward: number;
   used: number;
   openingUsed: number;
@@ -53,7 +63,10 @@ export interface BalanceFigures {
  * employee reads against their own memory of the year and an administrator answers questions
  * about. Every one of them is a decision rather than a sum:
  *
- * - **Which allocation applies.** A granted type's allowance is the leave type's own figure,
+ * - **An allowance set by hand wins.** It is the only figure of the three that somebody
+ *   decided about this employee rather than about the leave type or the calendar. Null is not
+ *   zero: null means nobody set one and the rule below applies.
+ * - **Which allocation applies otherwise.** A granted type's allowance is the leave type's own figure,
  *   and a type may carry a reduced one for somebody still serving a qualifying period --
  *   three days of sick leave on probation, the full allowance once confirmed. The balance
  *   row is deliberately not consulted for it: nothing writes a per-employee allocation for a
@@ -77,12 +90,13 @@ export function composeBalance(input: BalanceInput): BalanceFigures {
       ? input.probationDefaultDays
       : input.defaultDays;
 
-  const allocated = input.accrues ? input.accruedDays : granted;
+  const allocated = input.manualAllocated ?? (input.accrues ? input.accruedDays : granted);
 
   const used = input.approvedDays + input.openingUsed;
 
   return {
     allocated,
+    manualAllocated: input.manualAllocated,
     carriedForward: input.carriedForward,
     used,
     openingUsed: input.openingUsed,

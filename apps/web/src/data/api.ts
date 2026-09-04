@@ -227,6 +227,24 @@ export const leaveApi = {
       body: { leaveTypeId: body.leaveTypeId, days: body.days, leaveYear: body.leaveYear },
     }),
 
+  /**
+   * Sets an employee's leave allowance by hand. Administrators only.
+   *
+   * `days: null` hands the allowance back to the rule that would otherwise apply; zero is a
+   * real allowance of no days. Sent explicitly either way, because the server refuses an
+   * absent figure rather than reading it as "clear".
+   */
+  setAllocation: (body: {
+    userId: string;
+    leaveTypeId: string;
+    days: number | null;
+    leaveYear?: number;
+  }): Promise<ApiLeaveBalance[]> =>
+    apiRequest(`/leave/balances/${body.userId}/allocation`, {
+      method: 'PUT',
+      body: { leaveTypeId: body.leaveTypeId, days: body.days, leaveYear: body.leaveYear },
+    }),
+
   cancel: (id: string): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}/cancel`, { method: 'POST' }),
 };

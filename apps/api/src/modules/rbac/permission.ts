@@ -122,6 +122,19 @@ export const Permission = {
    * adding it, which is the safe direction for the mistake to run in.
    */
   LEAVE_SET_OPENING_BALANCE: 'leave:set:opening-balance',
+  /**
+   * Set an employee's leave allowance by hand, overriding the rule that would apply.
+   *
+   * Administrators only, and a third thing distinct from the two either side of it. An
+   * adjustment corrects an entitlement by a few days and is HR's ordinary work; an opening
+   * figure states what somebody had already taken. This replaces the allowance itself -- what
+   * this person is entitled to for the year, whatever the leave type says -- which is a
+   * question about their terms of employment rather than about their leave.
+   *
+   * Withheld from HR by omission, like the opening figure: ADMIN is `ALL_PERMISSIONS` and
+   * HR's set is written out by hand, so a new capability reaches the administrator alone.
+   */
+  LEAVE_SET_ALLOCATION: 'leave:set:allocation',
 
   /** Add, edit, or retire leave types. */
   CONFIG_LEAVE_TYPES: 'config:leave-types',

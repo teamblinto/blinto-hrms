@@ -85,6 +85,21 @@ describe('role permissions registry', () => {
     expect(roleHasPermission(Role.EMPLOYEE, Permission.LEAVE_SET_OPENING_BALANCE)).toBe(false);
   });
 
+  it('reserves setting an allowance by hand for administrators', () => {
+    /*
+     * The third control over the same card, and the furthest-reaching of them. An adjustment
+     * corrects an entitlement by a few days; this replaces the allowance itself, so the
+     * employee's terms of employment stop following the leave type until somebody clears it.
+     *
+     * Refused to HR by omission, exactly as the opening figure is: ADMIN is
+     * `ALL_PERMISSIONS` and HR's set is written out by hand. This is the assertion that fails
+     * if somebody ever adds it to that list.
+     */
+    expect(roleHasPermission(Role.ADMIN, Permission.LEAVE_SET_ALLOCATION)).toBe(true);
+    expect(roleHasPermission(Role.HR, Permission.LEAVE_SET_ALLOCATION)).toBe(false);
+    expect(roleHasPermission(Role.EMPLOYEE, Permission.LEAVE_SET_ALLOCATION)).toBe(false);
+  });
+
   it('lets everybody answer a poll, and only managers ask one', () => {
     /*
      * The split a poll depends on. Voting is held by every role, because a poll put to the

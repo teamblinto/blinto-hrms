@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildUser, mockApi } from '@/test/api-mock';
+import { buildUser, mockApi, requestedUrl } from '@/test/api-mock';
 
 const NADIA = {
   id: '88888888-8888-4888-8888-888888888888',
@@ -196,20 +196,6 @@ describe('running a poll', () => {
   });
 });
 
-/**
- * What was actually passed to `fetch`, as a string.
- *
- * The client builds a `URL` rather than a string, so a plain `typeof url === 'string'` check
- * silently matches nothing -- which is a test that passes by never looking.
- */
-function requestedUrl(input: RequestInfo | URL): string {
-  if (typeof input === 'string') {
-    return input;
-  }
-
-  return input instanceof URL ? input.href : input.url;
-}
-
 /** Renders the board and hands back the card, which is what every assertion is scoped to. */
 async function screenPoll(
   role: 'ADMIN' | 'HR' | 'EMPLOYEE',
@@ -219,5 +205,5 @@ async function screenPoll(
 
   const heading = await screen.findByRole('heading', { name: poll.question });
 
-  return heading.closest('div.rounded-2xl')!;
+  return heading.closest<HTMLElement>('div.rounded-2xl')!;
 }

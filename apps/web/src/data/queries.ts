@@ -147,6 +147,25 @@ export function useSetOpeningUsed() {
   });
 }
 
+/**
+ * Sets an employee's leave allowance by hand. Administrators only.
+ *
+ * Invalidates leave and the dashboards: the allowance moves what every balance card says,
+ * the employee's own included, which is the point of setting it.
+ */
+export function useSetLeaveAllocation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: { userId: string; leaveTypeId: string; days: number | null }) =>
+      leaveApi.setAllocation(body),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
 export function usePendingLeaveRequests(enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.leave, 'requests', 'pending'],

@@ -355,6 +355,16 @@ export interface LeaveBalance {
   color: string;
   leaveYear: number;
   allocated: number;
+  /**
+   * Non-null when `allocated` was set by an administrator rather than derived.
+   *
+   * Published so a screen can say which figure it is showing: a granted type's allowance
+   * normally follows the leave type and an earned type's follows the accrual, and an
+   * allowance that silently stopped doing either would be impossible to explain. Zero is a
+   * real value here -- an allowance of no days -- which is why the field is nullable rather
+   * than defaulting to zero.
+   */
+  manualAllocated: number | null;
   carriedForward: number;
   /** Days consumed by approved leave. This is what reduces `remaining`. */
   used: number;

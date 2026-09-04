@@ -26,6 +26,7 @@ import { useCurrentUser } from '@/features/auth/session-context';
 
 import { AccountAccessCard } from './account-access-card';
 import { EditEmploymentDialog } from './edit-employment-dialog';
+import { LeaveAllocationDialog } from './leave-allocation-dialog';
 import { OpeningBalanceDialog } from './opening-balance-dialog';
 
 /** The last 30 days, which is the window the attendance panel opens on. */
@@ -59,6 +60,8 @@ export function EmployeeDetailsPage(): React.JSX.Element {
   const [editing, setEditing] = useState(false);
   /** The administrator-only editor for leave taken before this system existed. */
   const [recordingTaken, setRecordingTaken] = useState(false);
+  /** And the one for the allowance itself, which is a different question entirely. */
+  const [settingAllowance, setSettingAllowance] = useState(false);
   const user = useCurrentUser();
 
   const employee = useEmployee(userId);
@@ -104,6 +107,15 @@ export function EmployeeDetailsPage(): React.JSX.Element {
       />
 
       {editing ? <EditEmploymentDialog person={person} onClose={() => setEditing(false)} /> : null}
+
+      {settingAllowance ? (
+        <LeaveAllocationDialog
+          person={person}
+          onClose={() => {
+            setSettingAllowance(false);
+          }}
+        />
+      ) : null}
 
       {recordingTaken ? (
         <OpeningBalanceDialog
@@ -254,23 +266,39 @@ export function EmployeeDetailsPage(): React.JSX.Element {
               description="The current leave year. An earned type shows how far through the next day this person is."
               action={
                 /*
-                 * Administrators only, and the server agrees: the capability behind this is
-                 * held by ADMIN alone, so HR seeing the button would be a button that fails.
+                 * Administrators only, and the server agrees: the capabilities behind both
+                 * buttons are held by ADMIN alone, so HR seeing them would be two buttons
+                 * that fail.
                  *
-                 * Separate from an entitlement adjustment, which is HR's. This records days
-                 * already taken before the system existed -- a claim about the past that
-                 * nothing here can check.
+                 * Two different questions, which is why they are two buttons rather than one
+                 * screen. "Set allowance" replaces what this person is entitled to -- a fact
+                 * about their employment, which stops following the leave type. "Already
+                 * taken" records days they had off before this system existed -- a claim about
+                 * the past that nothing here can check. Neither is the entitlement adjustment
+                 * HR already has, which corrects a figure by a few days and leaves it
+                 * following the default.
                  */
                 user.role === 'admin' ? (
-                  <Button
-                    variant="secondary"
-                    className="w-full rounded-lg sm:w-auto"
-                    onClick={() => {
-                      setRecordingTaken(true);
-                    }}
-                  >
-                    Already taken
-                  </Button>
+                  <>
+                    <Button
+                      variant="secondary"
+                      className="rounded-lg"
+                      onClick={() => {
+                        setSettingAllowance(true);
+                      }}
+                    >
+                      Set allowance
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      className="rounded-lg"
+                      onClick={() => {
+                        setRecordingTaken(true);
+                      }}
+                    >
+                      Already taken
+                    </Button>
+                  </>
                 ) : undefined
               }
             />
