@@ -280,6 +280,34 @@ export class UsersService {
       });
     }
 
+    /*
+     * A permanent type that earns annual leave has to say when the qualifying period ended.
+     *
+     * That date is what annual leave counts from, and the alternative to requiring it is the
+     * failure this exists to prevent: leaving it out silently falls back to the joining date,
+     * which hands somebody a year of entitlement for months they spent on probation earning
+     * none. It is not recoverable by looking at anything either -- the period is over and no
+     * row here describes it.
+     *
+     * Somebody permanent from their first day is not an exception: their qualifying period
+     * ended on the day they joined, and entering that date says so. The onboarding form
+     * offers the joining date as the default, so the common case is one click rather than a
+     * question with no answer.
+     *
+     * An employee already carrying a period end satisfies it without anything being sent --
+     * that is the `previousPeriodEndDate` below -- so editing a department does not demand a
+     * date that is already recorded.
+     */
+    const periodEnd =
+      input.periodEndDate !== undefined ? input.periodEndDate : input.previousPeriodEndDate;
+
+    if (!type.requiresDuration && type.annualLeaveEligible && !periodEnd) {
+      throw new BadRequestException({
+        code: 'EMPLOYMENT_PERIOD_END_REQUIRED',
+        message: `${type.name} needs the date the probation period ended, because annual leave is counted from it. For somebody permanent from their first day, that is their joining date.`,
+      });
+    }
+
     return {
       employeeTypeId: type.id,
       ...resolveEmploymentDates({

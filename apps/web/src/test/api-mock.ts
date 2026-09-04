@@ -97,6 +97,8 @@ export const LEAVE_TYPES: LeaveType[] = [
     description: null,
     isPaid: true,
     defaultDays: 15,
+    // Null: annual leave is the same for everybody who is eligible for it at all.
+    probationDefaultDays: null,
     requiresAttachment: false,
     color: '#0048b5',
     displayOrder: 1,
@@ -168,6 +170,9 @@ export function buildDashboard(role: Role = 'EMPLOYEE'): EmployeeDashboard {
         allocated: 15,
         carriedForward: 0,
         used: 2,
+        // Nothing carried in from before the system: the interesting case is overridden by
+        // the tests that are about it.
+        openingUsed: 0,
         reserved: 0,
         adjustments: 0,
         remaining: 13,

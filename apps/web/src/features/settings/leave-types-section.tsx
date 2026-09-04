@@ -259,6 +259,18 @@ function LeaveTypeDialog({
   const [color, setColor] = useState(existing?.color ?? '#0048b5');
   const [isPaid, setIsPaid] = useState(existing?.isPaid ?? true);
   const [earned, setEarned] = useState(Boolean(existing?.accrualWorkingDays));
+  /*
+   * A second allocation, for employees still serving a qualifying period.
+   *
+   * Sick leave is what it exists for: three days on probation or an internship, the full
+   * allowance once confirmed. Off for every other type, where the one figure applies to
+   * everybody -- and switching it off sends null rather than zero, because "no distinction"
+   * and "no days" are different answers and zero would leave probationers with nothing.
+   */
+  const [splitByProbation, setSplitByProbation] = useState(
+    existing?.probationDefaultDays !== null && existing?.probationDefaultDays !== undefined,
+  );
+  const [probationDays, setProbationDays] = useState(String(existing?.probationDefaultDays ?? 3));
   // Eighteen is the figure in the Labour Act, and the one an organisation is most likely to
   // want, so it is the value offered rather than a blank field.
   const [rateDays, setRateDays] = useState(String(existing?.accrualWorkingDays ?? 18));
@@ -311,6 +323,17 @@ function LeaveTypeDialog({
      * twice.
      */
     const amount = earned ? { accrualWorkingDays } : { defaultDays };
+    /*
+     * Null when the split is off, not omitted.
+     *
+     * Omitting it would leave a previously configured probation allowance in place, so a
+     * type switched back to one figure for everybody would carry on giving probationers a
+     * different one -- invisibly, because the field would be gone from the form.
+     */
+    const probationAmount =
+      earned || !splitByProbation
+        ? { probationDefaultDays: null }
+        : { probationDefaultDays: Number(probationDays) };
 
     if (existing) {
       update.mutate(
@@ -320,6 +343,7 @@ function LeaveTypeDialog({
           color,
           isPaid,
           ...amount,
+          ...probationAmount,
           // Explicitly null when switching earning off, because omitting the field would
           // leave the old rate in place and the type would carry on accruing.
           ...(earned ? {} : { accrualWorkingDays: null }),
@@ -417,19 +441,64 @@ function LeaveTypeDialog({
               )}
             </Field>
           ) : (
-            <Field label="Days per year" required hint="Half days are allowed, e.g. 12.5.">
-              {(props) => (
-                <Input
-                  {...props}
-                  type="number"
-                  min={0}
-                  max={365}
-                  step={0.5}
-                  value={days}
-                  onChange={(event) => setDays(event.target.value)}
+            <>
+              <Field label="Days per year" required hint="Half days are allowed, e.g. 12.5.">
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="number"
+                    min={0}
+                    max={365}
+                    step={0.5}
+                    value={days}
+                    onChange={(event) => setDays(event.target.value)}
+                  />
+                )}
+              </Field>
+
+              {/*
+                The second allowance, for people who have not finished qualifying yet.
+
+                Offered on every type rather than only on sick leave, because nothing here
+                knows which type is which -- and an organisation that wants a reduced
+                allowance on another type should not need a code change to say so.
+              */}
+              <label className="flex items-start gap-3 text-sm text-ink-700">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 accent-brand-500"
+                  checked={splitByProbation}
+                  onChange={(event) => setSplitByProbation(event.target.checked)}
                 />
-              )}
-            </Field>
+                <span>
+                  <span className="font-semibold">A different allowance during probation</span>
+                  <span className="mt-0.5 block text-xs text-ink-400">
+                    For employees on probation or an internship. Off means the figure above applies
+                    to everybody.
+                  </span>
+                </span>
+              </label>
+
+              {splitByProbation ? (
+                <Field
+                  label="Days during probation or internship"
+                  required
+                  hint="Applies until the employee's type stops restricting which leave they may take."
+                >
+                  {(props) => (
+                    <Input
+                      {...props}
+                      type="number"
+                      min={0}
+                      max={365}
+                      step={0.5}
+                      value={probationDays}
+                      onChange={(event) => setProbationDays(event.target.value)}
+                    />
+                  )}
+                </Field>
+              ) : null}
+            </>
           )}
 
           <Field label="Colour" hint="Used by the balance bars and calendar chips.">

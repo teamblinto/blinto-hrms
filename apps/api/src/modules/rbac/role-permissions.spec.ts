@@ -66,6 +66,25 @@ describe('role permissions registry', () => {
     );
   });
 
+  it('lets HR adjust an entitlement but not state what was already taken', () => {
+    /*
+     * Two capabilities that look like one and are not.
+     *
+     * An adjustment grants or corrects an entitlement -- "you are owed two more days" -- and
+     * is HR's ordinary work. Recording leave already taken before this system existed is a
+     * claim about the past that silently reduces what somebody has left and that nothing in
+     * the system can check against anything. That one is an administrator's.
+     *
+     * HR is refused by omission rather than by a rule: ADMIN is `ALL_PERMISSIONS` and HR's
+     * set is written out by hand, so a new capability reaches the administrator and nobody
+     * else. This is the assertion that fails if somebody ever adds it to HR's list.
+     */
+    expect(roleHasPermission(Role.HR, Permission.LEAVE_MANAGE_BALANCE)).toBe(true);
+    expect(roleHasPermission(Role.HR, Permission.LEAVE_SET_OPENING_BALANCE)).toBe(false);
+    expect(roleHasPermission(Role.ADMIN, Permission.LEAVE_SET_OPENING_BALANCE)).toBe(true);
+    expect(roleHasPermission(Role.EMPLOYEE, Permission.LEAVE_SET_OPENING_BALANCE)).toBe(false);
+  });
+
   it('lets every role see the workforce board, but only managers read a colleague', () => {
     // These were once one capability. Because the board is shown to everyone, that made
     // every employee able to read anybody's arrival times; keeping them apart is the fix,

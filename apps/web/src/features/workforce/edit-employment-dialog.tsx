@@ -160,7 +160,7 @@ export function EditEmploymentDialog({
         <Field
           label="Joining Date"
           required
-          hint="Annual leave is counted from this date. Changing it recalculates the entitlement on the next pass."
+          hint="When they started. Probation is measured from it, and annual leave counts from the date probation ended. Changing it recalculates the entitlement on the next pass."
         >
           {(props) => (
             <Input
