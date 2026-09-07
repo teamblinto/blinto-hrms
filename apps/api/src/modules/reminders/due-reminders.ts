@@ -40,10 +40,14 @@ export interface DueRemindersInput {
  * read in one screen and tested without a database, a clock or a bot.
  *
  * Two rules run through all of it. A reminder is only sent while it still means something --
- * nobody is told to clock in when they already have, or to clock out when they never came
- * in -- and nobody is sent anything on a day they were not expected. A channel that says
- * something untrue about somebody's own morning is one they will mute, and then they will
- * miss the reminder that mattered.
+ * nobody is told to clock in when they already have, or to clock out when they never came in
+ * or have already gone home -- and nobody is sent anything on a day they were not expected. A
+ * channel that says something untrue about somebody's own morning is one they will mute, and
+ * then they will miss the reminder that mattered.
+ *
+ * That first rule is why each of the four is addressed by presence rather than by the clock:
+ * the morning pair goes to somebody with nothing recorded yet, the evening pair to somebody
+ * still clocked in. Anybody else has already done what the message would ask of them.
  */
 export function remindersDue(input: DueRemindersInput): ReminderKind[] {
   /*
@@ -74,19 +78,31 @@ export function remindersDue(input: DueRemindersInput): ReminderKind[] {
   const end = toMinutes(input.workEndTime);
   const due: ReminderKind[] = [];
 
-  if (isDue(input.minutesNow, start)) {
-    due.push(ReminderKind.SHIFT_START);
+  /*
+   * Both morning reminders are for somebody who has not clocked in.
+   *
+   * "Your shift starts now" used to go to everybody expected that day, whether or not they
+   * had already clocked in -- so somebody at their desk since ten past eight was told at half
+   * past to do the thing they had done twenty minutes earlier. A reminder to do something
+   * already done is not a reminder, and a channel that sends them is one people mute.
+   *
+   * A clock-in that arrived during the grace period is likewise the answer to the chase, so
+   * that is not sent either. `CLOCKED_OUT` is excluded by the same condition and for the same
+   * reason: they clocked in at some point today, which is what both messages are asking for.
+   */
+  if (input.presence === 'NOT_STARTED') {
+    if (isDue(input.minutesNow, start)) {
+      due.push(ReminderKind.SHIFT_START);
+    }
+
+    if (isDue(input.minutesNow, start + input.clockInGrace)) {
+      due.push(ReminderKind.MISSING_CLOCK_IN);
+    }
   }
 
-  // Only somebody with nothing recorded needs chasing. A clock-in that arrived during the
-  // grace period is the answer to this reminder, so it is not sent.
-  if (input.presence === 'NOT_STARTED' && isDue(input.minutesNow, start + input.clockInGrace)) {
-    due.push(ReminderKind.MISSING_CLOCK_IN);
-  }
-
-  // And only somebody with a session still open can clock out, so both evening reminders are
-  // addressed to exactly that person -- not to somebody who already went home, and not to
-  // somebody who was never here.
+  // And both evening reminders are for somebody with a session still open, which is the
+  // mirror of the morning: not somebody who already clocked out before the shift ended, and
+  // not somebody who was never here.
   if (input.presence === 'CLOCKED_IN') {
     if (isDue(input.minutesNow, end)) {
       due.push(ReminderKind.SHIFT_END);

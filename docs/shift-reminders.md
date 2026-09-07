@@ -49,12 +49,20 @@ link, pasted into a group, would repoint the whole organisation's feed.
 
 Four messages a day, to whoever has connected a chat:
 
-| When                                           | Who gets it                    |
-| ---------------------------------------------- | ------------------------------ |
-| The shift starts                               | Everybody expected in that day |
-| A configurable wait later (default 30 minutes) | Anybody with no clock-in yet   |
-| The shift ends                                 | Anybody still clocked in       |
-| A configurable wait later (default 30 minutes) | Anybody still clocked in       |
+| When                                           | Who gets it                  |
+| ---------------------------------------------- | ---------------------------- |
+| The shift starts                               | Anybody with no clock-in yet |
+| A configurable wait later (default 30 minutes) | Anybody with no clock-in yet |
+| The shift ends                                 | Anybody still clocked in     |
+| A configurable wait later (default 30 minutes) | Anybody still clocked in     |
+
+Every one of the four is addressed by where somebody stands rather than by the clock: the
+morning pair goes to whoever has nothing recorded yet, the evening pair to whoever is still
+clocked in. Anybody else has already done the thing the message would ask of them, and a
+reminder to do something already done is what teaches people to mute the channel -- after
+which they miss the one that mattered. The shift-start message once went to everybody
+expected that day, so an employee at their desk since ten past eight was told at half past to
+clock in.
 
 Nothing is sent on a declared holiday, on a weekday the person's attendance policy does not
 work, or while they are on approved leave. Somebody who clocked in anyway on a day they had
