@@ -128,6 +128,14 @@ export interface ReminderSettings {
    */
   clockAlertsEnabled: boolean;
   /**
+   * The group the daily leave summary is posted to, or null when it is posted nowhere.
+   *
+   * A different chat from the clock-in group and never the same one: a summary in a room
+   * filling up with arrivals would be missed by the people who needed it, and connecting one
+   * chat to both is refused. One bot serves both, so there is no second token to manage.
+   */
+  telegramLeaveGroupTitle: string | null;
+  /**
    * The connected group's name, or null when clock-ins are posted nowhere.
    *
    * The chat id is not published, for the same reason an employee's is not: it is an address

@@ -36,6 +36,16 @@ interface RedeemingChat {
   username: string | null;
 }
 
+/**
+ * The two group feeds, which are deliberately never the same chat.
+ *
+ * A leave summary posted into a room filling up with arrivals all morning would be missed by
+ * exactly the people who needed it, so the purposes are distinct all the way down: distinct
+ * tokens, distinct settings columns, and a refusal when somebody points both at one chat.
+ */
+export type GroupPurpose =
+  typeof TelegramLinkPurpose.GROUP | typeof TelegramLinkPurpose.LEAVE_GROUP;
+
 /** How long a connect link is good for. Long enough to switch apps, short enough to matter. */
 const LINK_TTL_MINUTES = 15;
 
@@ -161,7 +171,10 @@ export class TelegramLinkService implements OnApplicationBootstrap {
    * for one. Without that distinction any employee's personal link, pasted into a group,
    * would repoint the whole organisation's attendance feed.
    */
-  async createGroupLink(userId: string): Promise<TelegramGroupLink> {
+  async createGroupLink(
+    userId: string,
+    purpose: GroupPurpose = TelegramLinkPurpose.GROUP,
+  ): Promise<TelegramGroupLink> {
     const username = await this.telegram.username();
 
     if (!username) {
@@ -171,10 +184,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
       });
     }
 
-    await this.tokens.update(
-      { userId, usedAt: IsNull(), purpose: TelegramLinkPurpose.GROUP },
-      { expiresAt: new Date() },
-    );
+    await this.tokens.update({ userId, usedAt: IsNull(), purpose }, { expiresAt: new Date() });
 
     const token = randomBytes(TOKEN_BYTES).toString('base64url');
     const expiresAt = new Date(Date.now() + LINK_TTL_MINUTES * 60_000);
@@ -185,7 +195,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
         token,
         expiresAt,
         usedAt: null,
-        purpose: TelegramLinkPurpose.GROUP,
+        purpose,
       }),
     );
 
@@ -196,9 +206,17 @@ export class TelegramLinkService implements OnApplicationBootstrap {
     };
   }
 
-  /** Stops posting to the group. Removing the bot from the chat has the same effect. */
+  /** Stops posting clock-ins. Removing the bot from the chat has the same effect. */
   async disconnectGroup(): Promise<void> {
     await this.settings.update({ telegramGroupChatId: null, telegramGroupTitle: null });
+  }
+
+  /** Stops posting the daily leave summary. The attendance group is left alone. */
+  async disconnectLeaveGroup(): Promise<void> {
+    await this.settings.update({
+      telegramLeaveGroupChatId: null,
+      telegramLeaveGroupTitle: null,
+    });
   }
 
   /** Disconnects a chat, which is also the way somebody turns reminders off. */
@@ -234,7 +252,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
      * private chat would point the attendance feed at one person. Neither is something the
      * person doing it would have intended, so both are refused by name.
      */
-    if (row.purpose === TelegramLinkPurpose.GROUP && !inGroup) {
+    if (row.purpose !== TelegramLinkPurpose.EMPLOYEE && !inGroup) {
       return 'That link is for connecting a group. Add me to the group and send it there instead.';
     }
 
@@ -242,8 +260,8 @@ export class TelegramLinkService implements OnApplicationBootstrap {
       return 'That link connects one person, and this is a group. Send it to me in a private chat instead.';
     }
 
-    if (row.purpose === TelegramLinkPurpose.GROUP) {
-      return this.bindGroup(row, chat);
+    if (row.purpose !== TelegramLinkPurpose.EMPLOYEE) {
+      return this.bindGroup(row, chat, row.purpose);
     }
 
     /*
@@ -284,14 +302,50 @@ export class TelegramLinkService implements OnApplicationBootstrap {
    * minting and the redeeming are minutes and one app apart: an administrator could be
    * demoted in between, and the token would still be sitting in somebody's clipboard.
    */
-  private async bindGroup(row: TelegramLinkTokenEntity, chat: RedeemingChat): Promise<string> {
+  private async bindGroup(
+    row: TelegramLinkTokenEntity,
+    chat: RedeemingChat,
+    purpose: GroupPurpose,
+  ): Promise<string> {
     const actor = await this.users.findOne({ where: { id: row.userId } });
 
     if (!actor || !roleHasPermission(actor.role, Permission.CONFIG_SETTINGS)) {
       return 'Only an administrator can connect a group.';
     }
 
+    /*
+     * One chat, one feed.
+     *
+     * The two are separate so that a leave summary is not lost in a morning of arrivals, and
+     * binding the same room to both would undo that silently -- the screens would each show
+     * a group connected and be telling the truth. Refused by name, in the chat, where
+     * whoever is doing it can act on it.
+     */
+    const settings = await this.settings.get();
+    const attendanceChat = settings.telegramGroupChatId;
+    const leaveChat = settings.telegramLeaveGroupChatId;
+
+    if (purpose === TelegramLinkPurpose.GROUP && leaveChat === chat.id) {
+      return 'This group already receives the daily leave summary. Use a different group for clock-ins, or disconnect the leave summary first.';
+    }
+
+    if (purpose === TelegramLinkPurpose.LEAVE_GROUP && attendanceChat === chat.id) {
+      return 'This group already receives clock-ins. Use a different group for the leave summary, or disconnect the clock-in feed first.';
+    }
+
     await this.tokens.update({ id: row.id }, { usedAt: new Date() });
+
+    if (purpose === TelegramLinkPurpose.LEAVE_GROUP) {
+      await this.settings.update({
+        telegramLeaveGroupChatId: chat.id,
+        telegramLeaveGroupTitle: chat.title,
+      });
+
+      this.logger.log(`Telegram leave group connected: ${chat.title ?? chat.id}`);
+
+      return 'Connected. Each morning, whoever is on leave that day will be posted here. Nothing is sent on a day nobody is away.';
+    }
+
     await this.settings.update({
       telegramGroupChatId: chat.id,
       telegramGroupTitle: chat.title,

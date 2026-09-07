@@ -184,6 +184,31 @@ Three things are worth knowing before changing that area:
 A refusal is kept on the row rather than reverting it silently, so the person who asked can
 see they were told no and why. They may ask again; the audit trail holds every attempt.
 
+## The two Telegram groups
+
+**One bot, two chats.** A Telegram bot can be a member of any number of groups and every send
+names the chat it is for, so a second token would buy nothing and add a credential to look
+after. The separation is two chat ids, and the code reading one never reads the other.
+
+| Group         | Gets                                                          | Read by              |
+| ------------- | ------------------------------------------------------------- | -------------------- |
+| Clock-in feed | every clock-in and clock-out, naming the person and the time  | `ClockAlertService`  |
+| Leave summary | one message each morning listing whoever is on leave that day | `LeaveDigestService` |
+
+Connecting the same chat to both is **refused** in the chat, by name, so the two feeds cannot
+be crossed by accident. A leave summary posted into a room filling up with arrivals would be
+missed by exactly the people who needed it, which is the whole reason there are two.
+
+The summary goes out at the shift start of the policy in force that day — the same policy the
+reminders read, so moving the shift moves the summary with it. It is **one message**, numbered
+and sorted by name, with half days marked, and **nothing is sent on a day nobody is away**: a
+channel that posts "nobody is on leave today" every morning is one people mute.
+
+Who is away is read from the per-day leave rows rather than from a request's span, which is
+what makes weekends and public holidays fall out for free — those days are stored with a zero
+fraction. `telegram_digest_deliveries` claims the day before the message is sent, so a
+scheduler catching up on a missed minute cannot post the list twice.
+
 ## Workspace layout
 
 ```text

@@ -589,6 +589,19 @@ export const configurationApi = {
 
   disconnectTelegramGroup: (): Promise<ReminderSettings> =>
     apiRequest('/configuration/telegram-group', { method: 'DELETE' }),
+
+  /**
+   * Starts connecting the group the daily leave summary is posted to. Administrators only.
+   *
+   * A different chat from the clock-in group, and the server refuses the same one for both:
+   * a summary posted into a room filling up with arrivals would be missed by the people who
+   * needed it. One bot serves both, so there is no second token.
+   */
+  leaveGroupLink: (): Promise<TelegramGroupLink> =>
+    apiRequest('/configuration/telegram-leave-group', { method: 'POST' }),
+
+  disconnectLeaveGroup: (): Promise<ReminderSettings> =>
+    apiRequest('/configuration/telegram-leave-group', { method: 'DELETE' }),
 };
 
 /** The three reminder settings HR may change. `telegramConfigured` is the server's to say. */

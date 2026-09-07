@@ -242,6 +242,14 @@ export const TelegramLinkPurpose = {
   EMPLOYEE: 'EMPLOYEE',
   /** An administrator binding the group that clock-ins are posted to. */
   GROUP: 'GROUP',
+  /**
+   * An administrator binding the group the daily leave summary is posted to.
+   *
+   * Its own purpose rather than a flag on `GROUP`, because the two feeds must not be
+   * pointed at the same chat by accident: a token minted for one is refused by the other,
+   * and the chat already bound to one is refused for the other.
+   */
+  LEAVE_GROUP: 'LEAVE_GROUP',
 } as const;
 
 export type TelegramLinkPurpose = (typeof TelegramLinkPurpose)[keyof typeof TelegramLinkPurpose];

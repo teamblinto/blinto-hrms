@@ -891,6 +891,21 @@ export function useTelegramGroupLink() {
   return useMutation({ mutationFn: () => configurationApi.telegramGroupLink() });
 }
 
+export function useTelegramLeaveGroupLink() {
+  return useMutation({ mutationFn: () => configurationApi.leaveGroupLink() });
+}
+
+export function useDisconnectTelegramLeaveGroup() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => configurationApi.disconnectLeaveGroup(),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.configuration });
+    },
+  });
+}
+
 export function useDisconnectTelegramGroup() {
   const invalidate = useConfigurationInvalidation();
 

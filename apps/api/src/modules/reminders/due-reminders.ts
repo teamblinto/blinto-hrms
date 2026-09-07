@@ -125,7 +125,7 @@ export function remindersDue(input: DueRemindersInput): ReminderKind[] {
  * row that belongs to another date entirely. Skipping is the honest answer until the model
  * has night shifts in it.
  */
-function isDue(minutesNow: number, target: number): boolean {
+export function isDue(minutesNow: number, target: number): boolean {
   if (target >= 24 * 60) {
     return false;
   }
