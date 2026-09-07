@@ -66,6 +66,19 @@ from a reminder setting. An organisation running two shifts therefore gets two s
 timings for free, moving a shift moves its reminders with it, and there is no second copy of
 the working day to drift out of step.
 
+**In force is not the same as latest.** A policy change is saved as a version that starts on a
+chosen date, so the newest version is often a day that has not arrived yet. Reminders use the
+version covering the date they are being sent for -- `effectiveFrom <= date < effectiveTo` --
+and so does lateness. **Settings → Shift & Working Days** shows that same version, with any
+change queued behind it named separately and dated.
+
+Getting this wrong is what produced the one bug worth recording here: the settings screen read
+the highest version number rather than the one in force, so it showed a shift ending at 5pm
+while reminders were still being sent against the 4:45pm version that actually applied. The
+message arrived fifteen minutes "early" and every screen agreed with the wrong answer. Saving a
+change dated **today** now applies it immediately, and a change dated later is rewritten rather
+than stacked on if it has not started -- so a mistake can be corrected before it takes effect.
+
 ## Setting up the bot
 
 Create a bot by messaging [@BotFather](https://t.me/BotFather) on Telegram with `/newbot`,
