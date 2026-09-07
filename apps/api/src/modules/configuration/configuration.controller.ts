@@ -26,6 +26,7 @@ import type {
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import { Permission } from '../rbac/permission';
+import { TelegramLinkPurpose } from '../../database/enums';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { OrganizationSettingsEntity } from '../../database/entities';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
@@ -355,6 +356,41 @@ export class ConfigurationController {
     return this.toReminderSettings(updated);
   }
 
+  @Post('telegram-leave-group')
+  @Permissions(Permission.CONFIG_SETTINGS)
+  @ApiOperation({
+    summary: 'Start connecting the group the daily leave summary is posted to (Admin)',
+    description:
+      'A different chat from the clock-in group, and connecting the same one to both is refused: a summary posted into a room filling up with arrivals would be missed by the people who needed it. One bot serves both, so there is no second token. Each morning at the shift start, whoever is on leave that day is posted there as a single message; nothing is sent on a day nobody is away.',
+  })
+  @ApiOkResponse()
+  leaveGroupLink(@CurrentUser('id') userId: string): Promise<TelegramGroupLink> {
+    return this.links.createGroupLink(userId, TelegramLinkPurpose.LEAVE_GROUP);
+  }
+
+  @Delete('telegram-leave-group')
+  @Permissions(Permission.CONFIG_SETTINGS)
+  @ApiOperation({
+    summary: 'Stop posting the daily leave summary (Admin)',
+    description:
+      'Leaves the clock-in group alone. Removing the bot from the chat has the same effect.',
+  })
+  @ApiOkResponse()
+  async disconnectLeaveGroup(@CurrentUser('id') actorUserId: string): Promise<ReminderSettings> {
+    await this.links.disconnectLeaveGroup();
+    const updated = await this.settings.get();
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      newValues: { telegramLeaveGroup: null },
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
   @Patch('telegram-token')
   @Permissions(Permission.CONFIG_SETTINGS)
   @ApiOperation({
@@ -425,6 +461,8 @@ export class ConfigurationController {
       // The name, never the chat id: it is an address, and naming the chat is all a screen
       // needs in order to say where clock-ins are going.
       telegramGroupTitle: settings.telegramGroupTitle,
+      // The other feed, named the same way and never mixed with it.
+      telegramLeaveGroupTitle: settings.telegramLeaveGroupTitle,
     };
   }
 

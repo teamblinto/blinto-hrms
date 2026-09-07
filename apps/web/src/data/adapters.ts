@@ -243,6 +243,9 @@ const STATUS_BY_API: Record<string, RequestStatus> = {
   APPROVED: 'approved',
   PENDING: 'pending',
   DRAFT: 'pending',
+  // Approved leave the employee has asked to undo, waiting on HR. Its own state rather than
+  // "pending": the days are still spent and the person is still expected to be away.
+  CANCELLATION_REQUESTED: 'cancellation-requested',
   REJECTED: 'rejected',
   // Withdrawn by the employee, which is a different thing from being refused by HR.
   CANCELLED: 'withdrawn',
@@ -268,6 +271,14 @@ export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {
     reviewComment: request.reviewComment,
     reviewedBy: request.reviewedBy?.fullName ?? null,
     reviewedAt: request.reviewedAt,
+    cancellation: request.cancellation
+      ? {
+          reason: request.cancellation.reason,
+          outcome: request.cancellation.outcome,
+          reviewedBy: request.cancellation.reviewedBy?.fullName ?? null,
+          comment: request.cancellation.comment,
+        }
+      : null,
   };
 }
 
@@ -281,6 +292,8 @@ export function toTeamLeaveRequest(request: ApiLeaveRequest): TeamLeaveRequest {
     durationDays: request.requestedDays,
     startDate: request.startDate,
     endDate: request.endDate,
+    isCancellation: request.status === 'CANCELLATION_REQUESTED',
+    cancellationReason: request.cancellation?.reason ?? null,
   };
 }
 

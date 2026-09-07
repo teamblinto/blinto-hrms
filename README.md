@@ -156,6 +156,59 @@ A poll is frozen once anybody votes -- rewording an answer already chosen would 
 that vote meant, and nothing in the result would show it had happened. Withdrawing archives
 the poll rather than deleting it, so the question and the answers survive.
 
+## Cancelling approved leave
+
+An employee can ask to cancel leave at any time, including leave that has already started or
+finished. They cannot cancel it themselves: the days were granted, so releasing them is a
+decision, and it goes to whoever holds `leave:approve` — HR and administrators.
+
+Withdrawing a request nobody has decided yet is different in kind and stays immediate. Nobody
+agreed to anything, so taking it back needs no permission.
+
+Three things are worth knowing before changing that area:
+
+- **The ask does not move the balance.** The days stay spent until somebody rules on it.
+  Otherwise the approval would be a formality that could be skipped by never coming back for
+  it.
+- **The stored status stays `APPROVED`** while a cancellation is outstanding, because that is
+  what the leave still is — it holds its days, shows on the calendar, marks the person away,
+  and keeps the shift reminders off them. `CANCELLATION_REQUESTED` is derived on the way out
+  by `cancellation-state.ts`. Four places outside the leave module decide behaviour from
+  `status = 'APPROVED'`, and a stored status would have had to be threaded through every one,
+  each omission being a silent bug.
+- **Both kinds of decision share one queue.** A request waiting for approval and an approved
+  leave waiting on its cancellation both need answering, and the employee is waiting either
+  way. The buttons are named for what they do — "Cancel leave" rather than "Approve", which
+  over a cancellation would read as the opposite of its effect.
+
+A refusal is kept on the row rather than reverting it silently, so the person who asked can
+see they were told no and why. They may ask again; the audit trail holds every attempt.
+
+## The two Telegram groups
+
+**One bot, two chats.** A Telegram bot can be a member of any number of groups and every send
+names the chat it is for, so a second token would buy nothing and add a credential to look
+after. The separation is two chat ids, and the code reading one never reads the other.
+
+| Group         | Gets                                                          | Read by              |
+| ------------- | ------------------------------------------------------------- | -------------------- |
+| Clock-in feed | every clock-in and clock-out, naming the person and the time  | `ClockAlertService`  |
+| Leave summary | one message each morning listing whoever is on leave that day | `LeaveDigestService` |
+
+Connecting the same chat to both is **refused** in the chat, by name, so the two feeds cannot
+be crossed by accident. A leave summary posted into a room filling up with arrivals would be
+missed by exactly the people who needed it, which is the whole reason there are two.
+
+The summary goes out at the shift start of the policy in force that day — the same policy the
+reminders read, so moving the shift moves the summary with it. It is **one message**, numbered
+and sorted by name, with half days marked, and **nothing is sent on a day nobody is away**: a
+channel that posts "nobody is on leave today" every morning is one people mute.
+
+Who is away is read from the per-day leave rows rather than from a request's span, which is
+what makes weekends and public holidays fall out for free — those days are stored with a zero
+fraction. `telegram_digest_deliveries` claims the day before the message is sent, so a
+scheduler catching up on a missed minute cannot post the list twice.
+
 ## Workspace layout
 
 ```text

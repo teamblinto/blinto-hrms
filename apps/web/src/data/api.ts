@@ -228,6 +228,32 @@ export const leaveApi = {
     }),
 
   /**
+   * Asks to cancel approved leave. The days stay spent until HR rules on it.
+   *
+   * Separate from `cancel`, which withdraws a request nobody has decided yet -- the server
+   * refuses that path for approved leave, because releasing granted days is a decision.
+   */
+  requestCancellation: (id: string, reason?: string): Promise<ApiLeaveRequest> =>
+    apiRequest(`/leave/requests/${id}/request-cancellation`, {
+      method: 'POST',
+      body: { reason },
+    }),
+
+  /** Allows a cancellation: the leave is cancelled and its days come back. HR and Admin. */
+  approveCancellation: (id: string, comment?: string): Promise<ApiLeaveRequest> =>
+    apiRequest(`/leave/requests/${id}/cancellation/approve`, {
+      method: 'POST',
+      body: { comment },
+    }),
+
+  /** Refuses one; the leave stands. A reason is required. HR and Admin. */
+  rejectCancellation: (id: string, comment: string): Promise<ApiLeaveRequest> =>
+    apiRequest(`/leave/requests/${id}/cancellation/reject`, {
+      method: 'POST',
+      body: { comment },
+    }),
+
+  /**
    * Sets an employee's leave allowance by hand. Administrators only.
    *
    * `days: null` hands the allowance back to the rule that would otherwise apply; zero is a
@@ -563,6 +589,19 @@ export const configurationApi = {
 
   disconnectTelegramGroup: (): Promise<ReminderSettings> =>
     apiRequest('/configuration/telegram-group', { method: 'DELETE' }),
+
+  /**
+   * Starts connecting the group the daily leave summary is posted to. Administrators only.
+   *
+   * A different chat from the clock-in group, and the server refuses the same one for both:
+   * a summary posted into a room filling up with arrivals would be missed by the people who
+   * needed it. One bot serves both, so there is no second token.
+   */
+  leaveGroupLink: (): Promise<TelegramGroupLink> =>
+    apiRequest('/configuration/telegram-leave-group', { method: 'POST' }),
+
+  disconnectLeaveGroup: (): Promise<ReminderSettings> =>
+    apiRequest('/configuration/telegram-leave-group', { method: 'DELETE' }),
 };
 
 /** The three reminder settings HR may change. `telegramConfigured` is the server's to say. */

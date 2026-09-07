@@ -46,6 +46,10 @@ const EMPHASIS: Record<string, Emphasis> = {
 
   // Leave and announcement lifecycles.
   APPROVED: 'positive',
+  // Approved leave somebody has asked to undo. Attention rather than positive: it is still
+  // approved, but somebody is waiting on a decision about it.
+  'CANCELLATION-REQUESTED': 'attention',
+  CANCELLATION_REQUESTED: 'attention',
   REJECTED: 'critical',
   // Quiet, not critical. Nothing went wrong: the employee changed their mind.
   WITHDRAWN: 'quiet',

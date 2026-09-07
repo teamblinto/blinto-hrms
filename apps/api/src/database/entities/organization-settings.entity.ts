@@ -97,6 +97,23 @@ export class OrganizationSettingsEntity {
   telegramGroupTitle!: string | null;
 
   /**
+   * The group the daily leave summary is posted to, when one is connected.
+   *
+   * A second chat, not a second bot: one bot can be a member of any number of groups and
+   * every send names its chat, so the separation is these two columns and the fact that the
+   * code reading one never reads the other. Binding the same chat to both is refused, which
+   * is what keeps an attendance feed out of the leave room and the reverse.
+   *
+   * Its presence is the switch, as with the attendance group: no leave group connected means
+   * no summary is posted anywhere, so there is no second preference to keep in step.
+   */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  telegramLeaveGroupChatId!: string | null;
+
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  telegramLeaveGroupTitle!: string | null;
+
+  /**
    * Whether clocking in and out is announced at all.
    *
    * Separate from {@link remindersEnabled} because the two are different things to an
