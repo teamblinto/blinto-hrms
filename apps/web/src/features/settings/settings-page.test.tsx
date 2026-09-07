@@ -1,3 +1,4 @@
+import type { AttendancePolicy, AttendancePolicyRules } from '@repo/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -8,7 +9,13 @@ import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
 import { buildUser, LEAVE_TYPES, mockApi } from '@/test/api-mock';
 
-const POLICY = {
+/**
+ * One version's rules, which both fixtures below are built from.
+ *
+ * Typed as the published contract rather than as a loose object, so a field added or renamed
+ * on the wire stops this file compiling instead of quietly reaching the screen as undefined.
+ */
+const RULES: AttendancePolicyRules = {
   id: '77777777-7777-4777-8777-777777777777',
   name: 'Standard Shift',
   workStartTime: '09:00:00',
@@ -27,6 +34,21 @@ const POLICY = {
   ],
   effectiveFrom: '2026-01-01',
   version: 3,
+};
+
+// Nothing queued behind today's rules, which is the ordinary state.
+const POLICY: AttendancePolicy = { ...RULES, scheduled: null };
+
+/** The same day with a change saved for a later date -- what used to be shown as current. */
+const POLICY_WITH_SCHEDULED: AttendancePolicy = {
+  ...RULES,
+  scheduled: {
+    ...RULES,
+    id: '99999999-9999-4999-8999-999999999999',
+    workEndTime: '17:00:00',
+    effectiveFrom: '2026-12-01',
+    version: 4,
+  },
 };
 
 const ORGANIZATION = {
@@ -48,8 +70,11 @@ const SETTINGS_ROUTES = {
   '/configuration/organization': ORGANIZATION,
 };
 
-function renderSettings(role: 'ADMIN' | 'HR' | 'EMPLOYEE'): void {
-  mockApi({ user: buildUser(role), routes: SETTINGS_ROUTES });
+function renderSettings(
+  role: 'ADMIN' | 'HR' | 'EMPLOYEE',
+  routes: Record<string, unknown> = SETTINGS_ROUTES,
+): void {
+  mockApi({ user: buildUser(role), routes });
 
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -109,6 +134,78 @@ describe('settings screen', () => {
     // The weekend is stated in words, not as the ISO numbers it is stored as.
     expect(screen.getByText('Friday and Saturday')).toBeInTheDocument();
     expect(screen.getByText(/Lunch/)).toBeInTheDocument();
+  });
+
+  it('shows a scheduled change beside the rules in force, not instead of them', async () => {
+    /*
+     * The reported bug. A shift end saved here did not become the time the Telegram
+     * reminders used, because the screen showed the newest version -- which starts on a
+     * future date -- as though it were current. Lateness and the reminders read the version
+     * actually in force, so a reminder arrived at the old shift end and nothing on this
+     * screen could explain why.
+     *
+     * Both facts now, each labelled: the day being judged today, and the change waiting.
+     */
+    const user = userEvent.setup();
+    renderSettings('HR', {
+      ...SETTINGS_ROUTES,
+      '/configuration/attendance-policy': POLICY_WITH_SCHEDULED,
+    });
+
+    await user.click(await screen.findByRole('tab', { name: /shift & working days/i }));
+
+    // In force, and named as what the reminders follow.
+    expect(await screen.findByText('9:00 am – 6:00 pm')).toBeInTheDocument();
+    expect(screen.getByText(/the Telegram shift reminders are sent from/i)).toBeInTheDocument();
+
+    // And the change, with its date and the fact that it is not in use yet.
+    expect(screen.getByText('A change starts on 2026-12-01')).toBeInTheDocument();
+    expect(
+      screen.getByText(/9:00 am – 5:00 pm.*Until that date, lateness and the shift reminders/is),
+    ).toBeInTheDocument();
+  });
+
+  it('opens the editor on the scheduled change, so correcting it does not discard it', async () => {
+    /*
+     * Saving rewrites a version that has not started, so a form pre-filled from the rules in
+     * force would silently undo the pending change. It also opens on that change's own date
+     * rather than proposing a new one.
+     */
+    const user = userEvent.setup();
+    renderSettings('HR', {
+      ...SETTINGS_ROUTES,
+      '/configuration/attendance-policy': POLICY_WITH_SCHEDULED,
+    });
+
+    await user.click(await screen.findByRole('tab', { name: /shift & working days/i }));
+    await user.click(await screen.findByRole('button', { name: /change shift & working days/i }));
+
+    expect(await screen.findByLabelText(/shift end/i)).toHaveValue('17:00');
+    expect(screen.getByLabelText(/in force from/i)).toHaveValue('2026-12-01');
+  });
+
+  it('offers today as the date a change starts, so it applies immediately', async () => {
+    /*
+     * The other half of the same bug: the date field insisted on tomorrow, so a shift typed
+     * here could not be the one reminders used on the day somebody was watching for it.
+     * Today is safe -- attendance records point at the version they were judged against.
+     */
+    const user = userEvent.setup();
+    renderSettings('HR');
+
+    await user.click(await screen.findByRole('tab', { name: /shift & working days/i }));
+    await user.click(await screen.findByRole('button', { name: /change shift & working days/i }));
+
+    const expected = new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const field = await screen.findByLabelText(/in force from/i);
+
+    expect(field).toHaveValue(expected);
+    expect(field).toHaveAttribute('min', expected);
+    expect(screen.getByText(/Today, so these times apply from now/i)).toBeInTheDocument();
   });
 
   it('reads the arrival bands back with the minute each one starts on', async () => {

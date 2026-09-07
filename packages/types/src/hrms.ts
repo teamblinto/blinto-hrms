@@ -194,7 +194,13 @@ export interface PolicyBreak {
 /** A slot being created or replaced, before the server has given it an id. */
 export type PolicyBreakInput = Omit<PolicyBreak, 'id'>;
 
-export interface AttendancePolicy {
+/**
+ * One version of the attendance rules: a working day, with the date it starts.
+ *
+ * Split from {@link AttendancePolicy} so a scheduled change can be described in the same
+ * shape as the rules in force without nesting one inside the other for ever.
+ */
+export interface AttendancePolicyRules {
   id: string;
   name: string;
   workStartTime: string;
@@ -212,6 +218,20 @@ export interface AttendancePolicy {
   breaks: PolicyBreak[];
   effectiveFrom: string;
   version: number;
+}
+
+/**
+ * The rules in force **today**, plus whatever change is queued behind them.
+ *
+ * Both, because either alone misleads. The newest version is normally a date that has not
+ * arrived yet -- a change is saved to start on a chosen day -- so presenting it as the
+ * current rules made this the one screen that disagreed with the policy lateness and shift
+ * reminders actually read. Presenting only what is in force would instead make a change
+ * somebody saved this morning look as though it had not saved.
+ */
+export interface AttendancePolicy extends AttendancePolicyRules {
+  /** Saved, but starting on a later date. Null when today's rules are the latest. */
+  scheduled: AttendancePolicyRules | null;
 }
 
 /** How a day was classified. `PRESENT` is the roll-up the tables display. */

@@ -20,12 +20,25 @@ import {
 } from './settings-format';
 import { SaveError, SettingsPanel } from './settings-shared';
 
-/** Tomorrow, as `YYYY-MM-DD`. The earliest a new policy version may start. */
-function tomorrow(): string {
-  const date = new Date();
-  date.setDate(date.getDate() + 1);
-
-  return date.toISOString().slice(0, 10);
+/**
+ * Today, as `YYYY-MM-DD`, and the earliest date a change may start.
+ *
+ * Today rather than tomorrow. The form used to insist on tomorrow, which is what made a
+ * shift end typed here fail to become the time reminders used -- the change was real but
+ * never in force on the day somebody was watching for it. A change dated today is safe:
+ * attendance records point at the version they were judged against, so the morning already
+ * recorded keeps its own rules.
+ *
+ * Formatted in local time rather than through `toISOString`, which is UTC: east of Greenwich
+ * that returns yesterday's date for the first hours of every morning, so the earliest
+ * allowed date would silently have been a day the server refuses.
+ */
+function today(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 }
 
 /**
@@ -56,23 +69,33 @@ interface PolicyForm {
 /**
  * Turns the saved policy into an editable draft.
  *
+ * A change already scheduled is what gets edited when there is one, on its own date. The
+ * alternative -- starting from the rules in force -- meant opening the form after scheduling
+ * a change silently discarded it, since saving writes over a version that has not started.
+ *
+ * Otherwise it starts from today, so a change typed here applies to today unless somebody
+ * deliberately dates it later. Reminders and lateness read the version in force, so a
+ * default of tomorrow is what made a shift end saved here appear to be ignored.
+ *
  * The slots are exactly what is stored -- none are added on the way in. Filling in a slot the
  * organisation had removed would quietly reinstate it on the next save, which is the opposite
  * of what removing it meant.
  */
 function formFrom(policy: AttendancePolicy): PolicyForm {
+  const source = policy.scheduled ?? policy;
+
   return {
-    workStartTime: toTimeInput(policy.workStartTime),
-    workEndTime: toTimeInput(policy.workEndTime),
-    onTimeUntil: toTimeInput(policy.onTimeUntil),
-    bufferUntil: toTimeInput(policy.bufferUntil),
-    workingDays: [...policy.workingDays],
-    breaks: policy.breaks.map((item) => ({
+    workStartTime: toTimeInput(source.workStartTime),
+    workEndTime: toTimeInput(source.workEndTime),
+    onTimeUntil: toTimeInput(source.onTimeUntil),
+    bufferUntil: toTimeInput(source.bufferUntil),
+    workingDays: [...source.workingDays],
+    breaks: source.breaks.map((item) => ({
       name: item.name,
       startTime: toTimeInput(item.startTime),
       endTime: toTimeInput(item.endTime),
     })),
-    effectiveFrom: tomorrow(),
+    effectiveFrom: policy.scheduled?.effectiveFrom ?? today(),
   };
 }
 
@@ -117,8 +140,13 @@ export function ShiftPolicySection({ canEdit }: ShiftPolicySectionProps): React.
         setForm(null);
         // Names the date, because that is the part of this form people get wrong: the change
         // applies from then, not now, and days before it keep the rules they were judged by.
-        toast.success(`Shift saved as version ${String(saved.version)}`, {
-          description: `In force from ${saved.effectiveFrom}. Nothing already recorded changes.`,
+        // Says which of the two happened, because that is the part people get wrong: a
+        // change dated later is saved and *not* yet in use, and nothing else on the screen
+        // would have told them.
+        toast.success(saved.scheduled ? 'Shift change scheduled' : 'Shift saved', {
+          description: saved.scheduled
+            ? `In force from ${saved.scheduled.effectiveFrom}. Until then, lateness and reminders follow the current times.`
+            : `In force from ${saved.effectiveFrom}. Lateness and reminders follow it from now. Nothing already recorded changes.`,
         });
       },
     });
@@ -223,13 +251,17 @@ export function ShiftPolicySection({ canEdit }: ShiftPolicySectionProps): React.
           <Field
             label="In force from"
             required
-            hint="Days before this keep the rules they were judged against, so nothing already recorded is reclassified. It must be later than the current version's start date."
+            hint={
+              form.effectiveFrom === today()
+                ? 'Today, so these times apply from now: lateness and the Telegram shift reminders follow them immediately. Days already recorded keep the rules they were judged against.'
+                : `Nothing changes until ${form.effectiveFrom}. Until then lateness and the shift reminders keep following the times above, so a reminder arriving at the old shift end is the change waiting, not a fault.`
+            }
           >
             {(props) => (
               <Input
                 {...props}
                 type="date"
-                min={tomorrow()}
+                min={today()}
                 value={form.effectiveFrom}
                 onChange={(event) => patch({ effectiveFrom: event.target.value })}
               />
@@ -287,6 +319,26 @@ function CurrentPolicy({
         <Stat label="Late after" value={formatClock(policy.bufferUntil)} tone="warning" />
         <Stat label="Weekly day off" value={describeWeekend(policy.workingDays)} />
       </dl>
+
+      {/*
+        A change that has been saved but has not started.
+
+        Shown separately rather than in place of the times above, because both facts matter
+        and each alone misleads. This screen used to show the newest version as though it
+        were current, which made it the only place that disagreed with the rules lateness and
+        the Telegram shift reminders are actually judged against -- so a reminder arrived at
+        the old shift end and the screen offered no explanation.
+      */}
+      {policy.scheduled ? (
+        <div className="rounded-xl border border-brand-100 bg-brand-50 px-4 py-3.5">
+          <p className="text-sm font-semibold text-brand-800">
+            {`A change starts on ${policy.scheduled.effectiveFrom}`}
+          </p>
+          <p className="mt-1 text-sm text-brand-800/80">
+            {`Shift ${formatClock(policy.scheduled.workStartTime)} – ${formatClock(policy.scheduled.workEndTime)}, late after ${formatClock(policy.scheduled.bufferUntil)}, ${describeWeekend(policy.scheduled.workingDays)} off. Until that date, lateness and the shift reminders follow the times above.`}
+          </p>
+        </div>
+      ) : null}
 
       <div>
         <p className="text-sm font-semibold text-ink-700">Working days</p>
@@ -359,7 +411,7 @@ function CurrentPolicy({
       </div>
 
       <p className="text-xs text-ink-400">
-        {`Version ${String(policy.version)}, in force since ${policy.effectiveFrom}.`}
+        {`Version ${String(policy.version)}, in force since ${policy.effectiveFrom}. This is the version lateness is judged against and the one the Telegram shift reminders are sent from.`}
       </p>
     </div>
   );
