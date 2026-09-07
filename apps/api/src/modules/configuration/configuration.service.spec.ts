@@ -1,6 +1,76 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 
-import { assertCoherentDay, type AttendancePolicyInput } from './configuration.service';
+import {
+  assertCoherentDay,
+  type AttendancePolicyInput,
+  planPolicyChange,
+} from './configuration.service';
+
+describe('scheduling a policy change', () => {
+  const TODAY = '2026-09-07';
+  const inForce = { version: 3, effectiveFrom: '2026-09-01' };
+
+  it('appends a version, keeping the one in force attached to the days it judged', () => {
+    expect(planPolicyChange(inForce, '2026-09-08', TODAY)).toEqual({
+      mode: 'NEW_VERSION',
+      version: 4,
+    });
+  });
+
+  it('lets a change start today, which is what makes it apply today', () => {
+    /*
+     * The reported bug behind this. A shift end typed into Settings did not become the time
+     * the reminders used, because every change was pushed to a later date and the screen
+     * then showed the future version as though it were current.
+     *
+     * Safe to allow: attendance records point at the version they were judged against, so
+     * this morning's arrivals keep theirs.
+     */
+    expect(planPolicyChange(inForce, TODAY, TODAY)).toEqual({
+      mode: 'NEW_VERSION',
+      version: 4,
+    });
+  });
+
+  it('rewrites a change that has not started yet, rather than queueing another behind it', () => {
+    /*
+     * Nothing has been judged against a version that has not started, so there is no history
+     * to protect -- and refusing was a trap: the rule below wants a date after the latest
+     * version's, so somebody who scheduled the wrong shift for tomorrow could not correct it
+     * for tomorrow. They would have had to wait for their own mistake to take effect.
+     */
+    const pending = { version: 4, effectiveFrom: '2026-09-08' };
+
+    expect(planPolicyChange(pending, '2026-09-08', TODAY)).toEqual({
+      mode: 'REPLACE_PENDING',
+      version: 4,
+    });
+    // Including moving it to a different date, or bringing it forward to today.
+    expect(planPolicyChange(pending, '2026-09-20', TODAY).mode).toBe('REPLACE_PENDING');
+    expect(planPolicyChange(pending, TODAY, TODAY).mode).toBe('REPLACE_PENDING');
+  });
+
+  it('refuses a date in the past, which could not do what it appears to', () => {
+    // Those days were classified against the version in force at the time and every record
+    // points at it, so a backdated change would quietly do nothing at all.
+    expect(() => planPolicyChange(inForce, '2026-09-06', TODAY)).toThrow(ConflictException);
+    expect(() => planPolicyChange(inForce, '2026-09-06', TODAY)).toThrow(
+      /cannot start in the past/,
+    );
+  });
+
+  it('refuses a date the version in force already covers', () => {
+    // Two versions starting on the same day is not a policy anybody could read, and the one
+    // in force has records pointing at it, so it cannot be rewritten either.
+    expect(() => planPolicyChange({ version: 3, effectiveFrom: TODAY }, TODAY, TODAY)).toThrow(
+      /must start after the current one/,
+    );
+  });
+
+  it('numbers the first version 1 on a policy that has none', () => {
+    expect(planPolicyChange(null, TODAY, TODAY)).toEqual({ mode: 'NEW_VERSION', version: 1 });
+  });
+});
 
 /** A valid nine-to-six day, which each test then breaks in exactly one way. */
 function policy(overrides: Partial<AttendancePolicyInput> = {}): AttendancePolicyInput {

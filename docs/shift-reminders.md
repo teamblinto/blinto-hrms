@@ -49,12 +49,20 @@ link, pasted into a group, would repoint the whole organisation's feed.
 
 Four messages a day, to whoever has connected a chat:
 
-| When                                           | Who gets it                    |
-| ---------------------------------------------- | ------------------------------ |
-| The shift starts                               | Everybody expected in that day |
-| A configurable wait later (default 30 minutes) | Anybody with no clock-in yet   |
-| The shift ends                                 | Anybody still clocked in       |
-| A configurable wait later (default 30 minutes) | Anybody still clocked in       |
+| When                                           | Who gets it                  |
+| ---------------------------------------------- | ---------------------------- |
+| The shift starts                               | Anybody with no clock-in yet |
+| A configurable wait later (default 30 minutes) | Anybody with no clock-in yet |
+| The shift ends                                 | Anybody still clocked in     |
+| A configurable wait later (default 30 minutes) | Anybody still clocked in     |
+
+Every one of the four is addressed by where somebody stands rather than by the clock: the
+morning pair goes to whoever has nothing recorded yet, the evening pair to whoever is still
+clocked in. Anybody else has already done the thing the message would ask of them, and a
+reminder to do something already done is what teaches people to mute the channel -- after
+which they miss the one that mattered. The shift-start message once went to everybody
+expected that day, so an employee at their desk since ten past eight was told at half past to
+clock in.
 
 Nothing is sent on a declared holiday, on a weekday the person's attendance policy does not
 work, or while they are on approved leave. Somebody who clocked in anyway on a day they had
@@ -65,6 +73,19 @@ The shift times come from the attendance policy in force for that employee on th
 from a reminder setting. An organisation running two shifts therefore gets two sets of
 timings for free, moving a shift moves its reminders with it, and there is no second copy of
 the working day to drift out of step.
+
+**In force is not the same as latest.** A policy change is saved as a version that starts on a
+chosen date, so the newest version is often a day that has not arrived yet. Reminders use the
+version covering the date they are being sent for -- `effectiveFrom <= date < effectiveTo` --
+and so does lateness. **Settings → Shift & Working Days** shows that same version, with any
+change queued behind it named separately and dated.
+
+Getting this wrong is what produced the one bug worth recording here: the settings screen read
+the highest version number rather than the one in force, so it showed a shift ending at 5pm
+while reminders were still being sent against the 4:45pm version that actually applied. The
+message arrived fifteen minutes "early" and every screen agreed with the wrong answer. Saving a
+change dated **today** now applies it immediately, and a change dated later is rewritten rather
+than stacked on if it has not started -- so a mistake can be corrected before it takes effect.
 
 ## Setting up the bot
 

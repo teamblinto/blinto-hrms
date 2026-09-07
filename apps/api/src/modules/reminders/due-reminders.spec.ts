@@ -36,8 +36,25 @@ describe('what to remind somebody of', () => {
     expect(remindersDue(at('14:20', { presence: 'CLOCKED_IN' }))).toEqual([]);
   });
 
-  it('tells everybody expected today that their shift is starting', () => {
+  it('tells somebody whose shift is starting and who has not clocked in', () => {
     expect(remindersDue(at('08:30'))).toEqual([ReminderKind.SHIFT_START]);
+  });
+
+  it('says nothing at the shift start to somebody who clocked in early', () => {
+    /*
+     * The reported bug. Somebody at their desk since ten past eight was told at half past
+     * that their shift was starting and to clock in -- twenty minutes after they had.
+     *
+     * A reminder to do something already done is not a reminder. It is also the message that
+     * teaches people the channel is noise, and then they mute it and miss the one that
+     * mattered. `CLOCKED_OUT` counts too: they clocked in at some point today, which is what
+     * the message would be asking for.
+     */
+    expect(remindersDue(at('08:30', { presence: 'CLOCKED_IN' }))).toEqual([]);
+    expect(remindersDue(at('08:30', { presence: 'CLOCKED_OUT' }))).toEqual([]);
+
+    // And still nothing when the pass catches up a minute or two later.
+    expect(remindersDue(at('08:33', { presence: 'CLOCKED_IN' }))).toEqual([]);
   });
 
   it('chases somebody who has not clocked in, once the grace has passed', () => {
@@ -57,11 +74,19 @@ describe('what to remind somebody of', () => {
   });
 
   it('reminds only the people still clocked in to clock out', () => {
-    // Somebody who never came in has nothing to clock out of, and somebody who already went
-    // home has done it. Both would be a message about a day that is not theirs.
+    /*
+     * The mirror of the morning, and the other half of what was reported: somebody who
+     * clocked out at half four is not told at half five to clock out.
+     *
+     * Somebody who never came in has nothing to clock out of either. Both would be a message
+     * about a day that is not theirs.
+     */
     expect(remindersDue(at('17:30', { presence: 'CLOCKED_IN' }))).toEqual([ReminderKind.SHIFT_END]);
     expect(remindersDue(at('17:30', { presence: 'NOT_STARTED' }))).toEqual([]);
     expect(remindersDue(at('17:30', { presence: 'CLOCKED_OUT' }))).toEqual([]);
+
+    // Nor chased half an hour later, for the same reason.
+    expect(remindersDue(at('18:00', { presence: 'CLOCKED_OUT' }))).toEqual([]);
   });
 
   it('chases a session still open after the shift ended', () => {

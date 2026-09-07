@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -219,33 +220,56 @@ export class ConfigurationController {
 
   @Get('attendance-policy')
   @ApiOperation({
-    summary: 'The attendance rules currently in force: shift, grace, breaks, working days',
+    summary: 'The attendance rules in force today, plus any change queued behind them',
+    description:
+      'The version in force on today’s date in the organisation’s timezone -- the same one lateness and shift reminders are judged against -- and `scheduled`, a change that has been saved but starts later. Returning the newest version instead made this the only place that disagreed with them.',
   })
   @ApiOkResponse({ description: 'Null when no policy has been configured.' })
   async attendancePolicy(): Promise<AttendancePolicy | null> {
-    const version = await this.configuration.currentPolicy();
+    const [version, scheduled] = await Promise.all([
+      this.configuration.currentPolicy(),
+      this.configuration.scheduledPolicy(),
+    ]);
 
-    return version ? toAttendancePolicy(version) : null;
+    return version ? toAttendancePolicy(version, scheduled) : null;
   }
 
   @Post('attendance-policy')
   @Permissions(Permission.CONFIG_ATTENDANCE_POLICY)
   @ApiOperation({
-    summary: 'Change the attendance rules, writing a new version (HR and Admin)',
+    summary: 'Change the attendance rules (HR and Admin)',
     description:
-      'Past days keep the version they were judged against, so this never reclassifies history.',
+      'Writes a version starting on `effectiveFrom`, so past days keep the rules they were judged against and nothing is reclassified. A date of today takes effect immediately; a change already saved for a future date is rewritten rather than stacked on, so a mistake can be corrected before it starts. The response is the state afterwards: the rules in force now, and `scheduled` if the change starts later.',
   })
   async updateAttendancePolicy(
     @Body() dto: UpdateAttendancePolicyDto,
     @CurrentUser('id') actorUserId: string,
   ): Promise<AttendancePolicy> {
-    return toAttendancePolicy(
-      await this.configuration.updatePolicy(
-        // Absent means a day with no scheduled slots.
-        { ...dto, breaks: dto.breaks ?? [] },
-        actorUserId,
-      ),
+    await this.configuration.updatePolicy(
+      // Absent means a day with no scheduled slots.
+      { ...dto, breaks: dto.breaks ?? [] },
+      actorUserId,
     );
+
+    /*
+     * Re-read rather than returning what was just written.
+     *
+     * A change dated tomorrow is not the rules in force, and answering with it is exactly
+     * what made the screen show a shift the rest of the system was not using. Reading back
+     * gives the caller the same two facts the GET does, so the screen it repaints is right
+     * whether the change starts today or next week.
+     */
+    const [version, scheduled] = await Promise.all([
+      this.configuration.currentPolicy(),
+      this.configuration.scheduledPolicy(),
+    ]);
+
+    if (!version) {
+      // Unreachable: a change cannot be dated before today, so something is in force.
+      throw new NotFoundException('No attendance policy is in force.');
+    }
+
+    return toAttendancePolicy(version, scheduled);
   }
 
   @Get('organization')
