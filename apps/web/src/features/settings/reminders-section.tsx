@@ -83,7 +83,7 @@ export function RemindersSection({
   return (
     <SettingsPanel
       title="Reminders"
-      description="Telegram messages when a shift starts and ends, a nudge for anyone who has not clocked in or out, and an announcement each time somebody clocks. Nothing is sent on a day off, on a holiday, or to somebody on approved leave."
+      description="Telegram messages when a shift starts and ends, a nudge for anyone who has not clocked in or out, an announcement each time somebody clocks, and a morning summary of who is on leave. Nothing is sent on a day off, on a holiday, or to somebody on approved leave."
       readOnlyNote={
         canEdit ? undefined : 'Only HR and administrators can change when reminders go out.'
       }
@@ -116,7 +116,13 @@ export function RemindersSection({
       )}
 
       <TelegramBotPanel settings={settings} canEdit={canEditToken} />
-      <TelegramGroupPanel settings={settings} canEdit={canEditToken} />
+      {/*
+        Two groups, one bot, and deliberately never the same chat. An attendance room fills
+        up with arrivals all morning; a leave summary posted into it would be missed by
+        exactly the people who needed it, so connecting one chat to both is refused.
+      */}
+      <TelegramGroupPanel settings={settings} canEdit={canEditToken} feed="attendance" />
+      <TelegramGroupPanel settings={settings} canEdit={canEditToken} feed="leave" />
 
       {/*
         Announcements are switched separately from reminders, because they are different

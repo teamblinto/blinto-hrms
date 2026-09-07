@@ -74,21 +74,42 @@ export function TeamOperationsPage(): React.JSX.Element {
 
     // Captured before the mutation: a successful decision removes the row from the queue, so
     // by the time the callback runs there is nothing left to read the name from.
-    const name = requests.find((request) => request.id === id)?.employee.name ?? 'the employee';
+    const row = requests.find((request) => request.id === id);
+    const name = row?.employee.name ?? 'the employee';
+    /*
+     * Which of the two things in this queue is being decided.
+     *
+     * Read from the row rather than passed in by the button, because approving means
+     * opposite things for each -- granting the leave, or undoing it -- and a button that
+     * had to remember which would eventually forget.
+     */
+    const cancellation = row?.isCancellation ?? false;
 
     review.mutate(
-      { id, decision, ...(comment === undefined ? {} : { comment }) },
+      { id, decision, cancellation, ...(comment === undefined ? {} : { comment }) },
       {
         onSuccess: () => {
           // The row disappears on success, which on its own is indistinguishable from a
           // filter changing. The toast is what says a decision was actually recorded, and
           // names who it was about.
-          toast.success(decision === 'approve' ? 'Leave approved' : 'Leave declined', {
-            description:
-              decision === 'approve'
-                ? `${name} has been notified and the days are deducted from their balance.`
-                : `${name} has been notified, with the reason you gave.`,
-          });
+          toast.success(
+            cancellation
+              ? decision === 'approve'
+                ? 'Leave cancelled'
+                : 'Cancellation declined'
+              : decision === 'approve'
+                ? 'Leave approved'
+                : 'Leave declined',
+            {
+              description: cancellation
+                ? decision === 'approve'
+                  ? `${name} has been notified and the days are back on their balance.`
+                  : `${name} has been notified that the leave still stands, with the reason you gave.`
+                : decision === 'approve'
+                  ? `${name} has been notified and the days are deducted from their balance.`
+                  : `${name} has been notified, with the reason you gave.`,
+            },
+          );
         },
         onError: (error) => {
           // A request another reviewer has already handled comes back as a conflict;
@@ -222,7 +243,22 @@ export function TeamOperationsPage(): React.JSX.Element {
                 {request.label}
               </Td>
               <Td label="Reason" className="text-ink-500">
-                {request.reason}
+                {/*
+                  For a cancellation, the reason that matters is why they want it undone --
+                  the original reason for the leave is no longer the question being asked.
+                */}
+                {request.isCancellation ? (
+                  <>
+                    <span className="block text-xs font-bold tracking-wide text-warning-600 uppercase">
+                      Wants to cancel
+                    </span>
+                    <span className="block">
+                      {request.cancellationReason ?? 'No reason given.'}
+                    </span>
+                  </>
+                ) : (
+                  request.reason
+                )}
               </Td>
               <Td label="Duration">
                 <span className="block text-ink-800">{`${request.durationDays} Days`}</span>
@@ -232,6 +268,11 @@ export function TeamOperationsPage(): React.JSX.Element {
               </Td>
               <Td className="pr-6">
                 <span className="flex flex-wrap items-center gap-3">
+                  {/*
+                    Named for what the click does, not for which endpoint it hits. "Approve"
+                    over a cancellation reads as approving the leave, which is the opposite
+                    of what it would do.
+                  */}
                   <Button
                     variant="secondary"
                     size="sm"
@@ -239,7 +280,7 @@ export function TeamOperationsPage(): React.JSX.Element {
                     disabled={review.isPending}
                     onClick={() => setRejecting(request.id)}
                   >
-                    Decline
+                    {request.isCancellation ? 'Keep leave' : 'Decline'}
                   </Button>
                   <Button
                     size="sm"
@@ -247,7 +288,7 @@ export function TeamOperationsPage(): React.JSX.Element {
                     disabled={review.isPending}
                     onClick={() => decide(request.id, 'approve')}
                   >
-                    Approve
+                    {request.isCancellation ? 'Cancel leave' : 'Approve'}
                   </Button>
                 </span>
               </Td>
@@ -291,6 +332,11 @@ export function TeamOperationsPage(): React.JSX.Element {
       {/* The API requires a reason on rejection, so the dialog collects one first. */}
       <RejectLeaveDialog
         open={rejecting !== null}
+        mode={
+          requests.find((request) => request.id === rejecting)?.isCancellation
+            ? 'cancellation'
+            : 'request'
+        }
         onClose={() => setRejecting(null)}
         onConfirm={(comment) => {
           if (rejecting) {

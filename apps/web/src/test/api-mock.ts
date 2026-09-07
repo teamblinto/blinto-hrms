@@ -290,6 +290,9 @@ export function mockApi(options: MockOptions = {}): void {
       // No group by default: posting every arrival into a shared chat is something an
       // organisation opts into, so the fixture should not assume it.
       telegramGroupTitle: null,
+      // Nor a leave group: the summary is opted into the same way, and a fixture that
+      // arrived connected would let a screen assume every organisation has one.
+      telegramLeaveGroupTitle: null,
     },
     '/configuration/departments': [],
     '/configuration/designations': [],

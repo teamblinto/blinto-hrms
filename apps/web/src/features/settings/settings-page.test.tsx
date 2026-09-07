@@ -364,6 +364,29 @@ describe('settings screen', () => {
     expect(await screen.findByText(/no telegram bot is set up yet/i)).toBeInTheDocument();
   });
 
+  it('keeps the leave summary and the clock-in feed as two separate groups', async () => {
+    /*
+     * The separation is the point of the second group, so the screen has to make it
+     * obvious. One bot serves both -- a bot can be in any number of chats -- and the
+     * server refuses connecting one chat to both, because a leave summary posted into a
+     * room filling up with arrivals would be missed by the people who needed it.
+     *
+     * The buttons are named for which feed, not both "Connect a group": two buttons
+     * reading the same thing are told apart only by the heading above them, which is
+     * exactly the context a screen reader announcing a button does not carry.
+     */
+    const user = userEvent.setup();
+    renderSettings('ADMIN');
+
+    await user.click(await screen.findByRole('tab', { name: /reminders/i }));
+
+    expect(await screen.findByText('Group feed')).toBeInTheDocument();
+    expect(screen.getByText('Leave summary')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Connect the clock-in group' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Connect the leave group' })).toBeInTheDocument();
+    expect(screen.getByText(/nothing is sent on a day nobody is away/i)).toBeInTheDocument();
+  });
+
   it('lets an administrator add the bot token from the screen', async () => {
     /*
      * The point of keeping the token here rather than in the server's environment: adding a
@@ -431,7 +454,7 @@ describe('settings screen', () => {
     const user = userEvent.setup();
     await openReminders('ADMIN');
 
-    await user.click(await screen.findByRole('button', { name: /connect a group/i }));
+    await user.click(await screen.findByRole('button', { name: /connect the clock-in group/i }));
 
     expect(open).toHaveBeenCalledWith(
       'https://t.me/blinto_hrms_bot?startgroup=grouptoken',
@@ -487,7 +510,9 @@ describe('settings screen', () => {
     await openReminders('HR');
 
     expect(await screen.findByText(/group feed/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /connect a group/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /connect the clock-in group/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('does not offer to remove a token that lives in the server environment', async () => {

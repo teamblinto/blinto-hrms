@@ -128,6 +128,14 @@ export interface ReminderSettings {
    */
   clockAlertsEnabled: boolean;
   /**
+   * The group the daily leave summary is posted to, or null when it is posted nowhere.
+   *
+   * A different chat from the clock-in group and never the same one: a summary in a room
+   * filling up with arrivals would be missed by the people who needed it, and connecting one
+   * chat to both is refused. One bot serves both, so there is no second token to manage.
+   */
+  telegramLeaveGroupTitle: string | null;
+  /**
    * The connected group's name, or null when clock-ins are posted nowhere.
    *
    * The chat id is not published, for the same reason an employee's is not: it is an address
@@ -355,7 +363,16 @@ export interface LateArrivalsToday {
   items: LateArrival[];
 }
 
-export type LeaveRequestStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+/**
+ * What became of a request.
+ *
+ * `CANCELLATION_REQUESTED` is derived rather than stored: the row is still `APPROVED`,
+ * because that is what the leave still is until somebody rules on the cancellation -- its
+ * days are still spent and the person is still away. Deriving it is what keeps every reader
+ * of "is this leave approved" correct without knowing cancellations exist.
+ */
+export type LeaveRequestStatus =
+  'DRAFT' | 'PENDING' | 'APPROVED' | 'CANCELLATION_REQUESTED' | 'REJECTED' | 'CANCELLED';
 
 export type LeaveUrgency = 'REGULAR' | 'EMERGENCY';
 
@@ -469,7 +486,31 @@ export interface LeaveRequest {
   reviewedBy: PersonSummary | null;
   reviewedAt: string | null;
   reviewComment: string | null;
+  /**
+   * The ask to cancel this leave, once somebody has made one. Null when nobody has.
+   *
+   * Survives the decision either way, so a refusal can be shown to the person who asked --
+   * a request that simply reverted to "approved" would leave them wondering whether it had
+   * been sent at all.
+   */
+  cancellation: LeaveCancellation | null;
   days: LeaveRequestDay[];
+}
+
+/** Where a request to cancel approved leave stands. */
+export interface LeaveCancellation {
+  requestedAt: string;
+  /** Optional: giving days back rarely needs justifying. */
+  reason: string | null;
+  /**
+   * `PENDING` until HR rules on it. `REFUSED` means the leave still stands, which is why
+   * this is published rather than inferred from the request reverting to approved.
+   */
+  outcome: 'PENDING' | 'APPROVED' | 'REFUSED';
+  reviewedBy: PersonSummary | null;
+  reviewedAt: string | null;
+  /** Optional when allowing it, required when refusing it. */
+  comment: string | null;
 }
 
 /** The employee dashboard, assembled server-side so one request paints the screen. */

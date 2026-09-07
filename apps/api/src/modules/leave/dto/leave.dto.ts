@@ -195,6 +195,20 @@ export class SetOpeningUsedDto {
   leaveYear?: number;
 }
 
+export class RequestLeaveCancellationDto {
+  /**
+   * Why, in their words. Optional: giving days back rarely needs justifying, and a required
+   * field here would be friction on the one action that costs the organisation nothing.
+   *
+   * Shown to whoever decides, which is the only reason to collect it at all.
+   */
+  @ApiPropertyOptional({ example: 'Trip cancelled, I will be at work after all.', maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  reason?: string;
+}
+
 export class SetLeaveAllocationDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()

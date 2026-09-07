@@ -41,12 +41,16 @@ const KIND_ICON: Record<LeaveKind, string> = {
 const ROW_ACTION_ICON = {
   approved: eyeIcon,
   pending: pencilIcon,
+  // Still approved, and waiting on a decision about the cancellation: there is something to
+  // look at, not something to edit.
+  'cancellation-requested': eyeIcon,
   rejected: infoIcon,
   withdrawn: infoIcon,
 } as const;
 const ROW_ACTION_LABEL = {
   approved: 'View',
   pending: 'Edit',
+  'cancellation-requested': 'View',
   rejected: 'Details',
   withdrawn: 'Details',
 } as const;

@@ -39,6 +39,8 @@ import { UserEntity } from './user.entity';
 @Check('chk_leave_request_days', '"requested_days" >= 0')
 @Index(['userId', 'status'])
 @Index(['status'])
+// The cancellation queue reads "asked for, not yet decided", so that pair is the index.
+@Index('idx_leave_request_cancellation', ['cancellationRequestedAt', 'cancellationReviewedAt'])
 @Index(['startDate', 'endDate'])
 export class LeaveRequestEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -111,6 +113,40 @@ export class LeaveRequestEntity {
   @Column({ type: 'timestamptz', nullable: true })
   cancelledAt!: Date | null;
 
+  /*
+   * Cancelling approved leave is a request, not an act.
+   *
+   * The status stays `APPROVED` while one is outstanding, because that is what the leave
+   * still is: its days are still spent, it still shows on the calendar, and the person is
+   * still away. Everything that asks "is this leave approved" therefore keeps working
+   * without knowing this exists, and the state a client reads is derived from these columns.
+   */
+
+  /** When the employee asked to cancel. Null when nobody has asked. */
+  @Column({ type: 'timestamptz', nullable: true })
+  cancellationRequestedAt!: Date | null;
+
+  /** Why, in their words. Optional -- giving days back rarely needs justifying. */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  cancellationReason!: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  cancellationReviewedById!: string | null;
+
+  /**
+   * When HR decided. Null alongside a request means it is still waiting.
+   *
+   * A refusal leaves the row approved with all three review fields set, which is how the
+   * employee can be shown that they asked and were told no. Asking again overwrites them; the
+   * audit trail is what keeps the history of every attempt.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  cancellationReviewedAt!: Date | null;
+
+  /** Optional when allowing the cancellation, required when refusing it. */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  cancellationReviewComment!: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 
@@ -128,6 +164,10 @@ export class LeaveRequestEntity {
   @ManyToOne(() => UserEntity, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'reviewed_by_id' })
   reviewedBy!: UserEntity | null;
+
+  @ManyToOne(() => UserEntity, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'cancellation_reviewed_by_id' })
+  cancellationReviewedBy!: UserEntity | null;
 
   @OneToMany(() => LeaveRequestDayEntity, (day) => day.leaveRequest)
   days!: LeaveRequestDayEntity[];
