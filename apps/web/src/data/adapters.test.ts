@@ -118,6 +118,8 @@ describe('the workforce board', () => {
 
 function buildRequest(status: ApiLeaveRequest['status']): ApiLeaveRequest {
   return {
+    // Nobody has asked to cancel it, which is the ordinary case.
+    cancellation: null,
     id: 'request-id',
     employee: {
       id: 'user-id',

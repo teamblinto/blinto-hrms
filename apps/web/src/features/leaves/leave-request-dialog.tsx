@@ -5,7 +5,12 @@ import { Field } from '@/components/ui/field';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast-context';
-import { useCancelLeaveRequest, useLeaveTypes, useUpdateLeaveRequest } from '@/data/queries';
+import {
+  useCancelLeaveRequest,
+  useLeaveTypes,
+  useRequestLeaveCancellation,
+  useUpdateLeaveRequest,
+} from '@/data/queries';
 import type { LeaveRequest } from '@/data/types';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
@@ -44,9 +49,21 @@ export function LeaveRequestDialog({
   const leaveTypes = useLeaveTypes();
   const updateRequest = useUpdateLeaveRequest();
   const cancelRequest = useCancelLeaveRequest();
+  const askToCancel = useRequestLeaveCancellation();
 
   const isOwner = request.employeeId === useCurrentUser().id;
   const editable = request.status === 'pending' && isOwner;
+
+  /*
+   * Approved leave can be given back at any time, but not by the person giving it back.
+   *
+   * The days have been granted, so releasing them is a decision -- which is why this asks
+   * rather than does, and why the button says so. A refusal does not close the door: they may
+   * ask again, because the reason they are asking can change.
+   */
+  const canAskToCancel = isOwner && request.status === 'approved';
+  const awaitingCancellation = request.status === 'cancellation-requested';
+  const refusedCancellation = request.cancellation?.outcome === 'REFUSED';
 
   const [leaveTypeId, setLeaveTypeId] = useState(request.leaveTypeId);
   const [startDate, setStartDate] = useState(request.startDate);
@@ -55,8 +72,9 @@ export function LeaveRequestDialog({
   const [urgency, setUrgency] = useState(request.urgency);
   const [error, setError] = useState<string | null>(null);
 
+  const [cancellationReason, setCancellationReason] = useState('');
   const toast = useToast();
-  const busy = updateRequest.isPending || cancelRequest.isPending;
+  const busy = updateRequest.isPending || cancelRequest.isPending || askToCancel.isPending;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -100,6 +118,27 @@ export function LeaveRequestDialog({
     }
   }
 
+  async function handleAskToCancel(): Promise<void> {
+    setError(null);
+
+    try {
+      await askToCancel.mutateAsync({
+        id: request.id,
+        ...(cancellationReason.trim() ? { reason: cancellationReason.trim() } : {}),
+      });
+      onClose();
+      toast.success('Cancellation requested', {
+        description:
+          'HR has been asked to cancel this leave. The days stay booked until they decide.',
+      });
+    } catch (cause) {
+      const message =
+        cause instanceof ApiError ? cause.message : 'Could not ask to cancel this leave.';
+      setError(message);
+      toast.error('Not requested', { description: message });
+    }
+  }
+
   return (
     <Modal
       open
@@ -117,11 +156,15 @@ export function LeaveRequestDialog({
       description={
         editable
           ? 'Still awaiting a decision, so it can be corrected or withdrawn.'
-          : isOwner
-            ? 'Already decided, so it is shown as it stands.'
-            : request.status === 'pending'
-              ? 'Read-only. Approve or decline it from Team Operations.'
-              : 'Read-only, and already decided.'
+          : awaitingCancellation
+            ? 'Approved, and waiting on a decision about cancelling it.'
+            : canAskToCancel
+              ? 'Approved. You can ask HR to cancel it — the days stay booked until they decide.'
+              : isOwner
+                ? 'Already decided, so it is shown as it stands.'
+                : request.status === 'pending'
+                  ? 'Read-only. Approve or decline it from Team Operations.'
+                  : 'Read-only, and already decided.'
       }
       size="md"
       footer={
@@ -134,11 +177,56 @@ export function LeaveRequestDialog({
               {updateRequest.isPending ? 'Saving…' : 'Save Changes'}
             </Button>
           </>
+        ) : canAskToCancel ? (
+          <>
+            <Button variant="secondary" onClick={onClose} disabled={busy}>
+              Close
+            </Button>
+            <Button disabled={busy} onClick={() => void handleAskToCancel()}>
+              {askToCancel.isPending ? 'Asking…' : 'Request cancellation'}
+            </Button>
+          </>
         ) : (
           <Button onClick={onClose}>Close</Button>
         )
       }
     >
+      {/*
+        Everything about cancelling this leave, in one place.
+
+        Three states and each needs saying out loud. Asked and waiting: their days are still
+        booked, which is the part people assume is not true. Refused: they are still expected
+        to take the leave, with the reason given. Neither yet: the field to ask with.
+      */}
+      {awaitingCancellation ? (
+        <div className="mb-5 rounded-xl border border-warning-100 bg-warning-50 px-4 py-3.5">
+          <p className="text-sm font-semibold text-warning-900">Cancellation requested</p>
+          <p className="mt-1 text-sm text-warning-900/80">
+            {isOwner
+              ? 'HR has been asked to cancel this leave and has not decided yet. Until they do, the days stay booked and you are still expected to be away.'
+              : 'This employee has asked to cancel it. Approve or refuse from Team Operations.'}
+          </p>
+          {request.cancellation?.reason ? (
+            <p className="mt-2 text-sm text-warning-900/80">
+              <span className="font-semibold">Their reason: </span>
+              {request.cancellation.reason}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {refusedCancellation ? (
+        <div className="mb-5 rounded-xl border border-line-300 bg-surface-subtle px-4 py-3.5">
+          <p className="text-sm font-semibold text-ink-800">
+            {`Cancellation declined${request.cancellation?.reviewedBy ? ` by ${request.cancellation.reviewedBy}` : ''}`}
+          </p>
+          <p className="mt-1 text-sm text-ink-500">
+            {request.cancellation?.comment ??
+              'The leave still stands and the days remain deducted.'}
+          </p>
+        </div>
+      ) : null}
+
       {error ? (
         <p
           role="alert"
@@ -281,6 +369,24 @@ export function LeaveRequestDialog({
           ) : null}
         </dl>
       )}
+      {canAskToCancel ? (
+        <Field
+          className="mt-5"
+          label="Why do you want to cancel it?"
+          hint="Optional, and read by whoever decides. Giving days back rarely needs a reason, but a line here saves them asking."
+        >
+          {(props) => (
+            <Textarea
+              {...props}
+              rows={2}
+              maxLength={200}
+              placeholder="e.g. Trip cancelled, I will be at work after all."
+              value={cancellationReason}
+              onChange={(event) => setCancellationReason(event.target.value)}
+            />
+          )}
+        </Field>
+      ) : null}
     </Modal>
   );
 }

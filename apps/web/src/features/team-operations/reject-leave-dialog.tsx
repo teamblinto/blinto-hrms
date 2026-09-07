@@ -13,9 +13,19 @@ export interface RejectLeaveDialogProps {
   open: boolean;
   onClose: () => void;
   onConfirm: (comment: string) => void;
+  /**
+   * What is being refused.
+   *
+   * The queue holds two kinds of decision, and refusing them means opposite things: one
+   * declines the leave, the other declines undoing it and leaves the employee still expected
+   * to be away. A dialog that asked "reject the leave application?" over the second would be
+   * asking about something else entirely.
+   */
+  mode?: 'request' | 'cancellation';
 }
 
 export function RejectLeaveDialog({
+  mode = 'request',
   onClose,
   onConfirm,
   open,
@@ -33,8 +43,16 @@ export function RejectLeaveDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Do You Want To Reject The Leave Application?"
-      description="Please note that once Rejected it can’t be changed."
+      title={
+        mode === 'cancellation'
+          ? 'Keep this leave as approved?'
+          : 'Do You Want To Reject The Leave Application?'
+      }
+      description={
+        mode === 'cancellation'
+          ? 'The leave stands and the days stay deducted. A reason is required — the employee is being told they must still take the time off.'
+          : 'Please note that once Rejected it can’t be changed.'
+      }
       size="md"
       className="bg-white"
       icon={

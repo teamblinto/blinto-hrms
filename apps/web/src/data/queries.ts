@@ -319,14 +319,52 @@ export interface ReviewLeaveInput {
   id: string;
   decision: 'approve' | 'reject';
   comment?: string;
+  /** True when the thing being decided is a cancellation rather than the leave itself. */
+  cancellation?: boolean;
 }
 
+/**
+ * Records a decision on one queue item, whichever kind it is.
+ *
+ * `cancellation` picks the endpoint rather than the caller doing it, because the queue holds
+ * both kinds and the buttons are the same two buttons -- and approving means opposite things
+ * for each, which is exactly the mistake worth making impossible here.
+ */
 export function useReviewLeaveRequest() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ comment, decision, id }: ReviewLeaveInput) =>
-      decision === 'approve' ? leaveApi.approve(id, comment) : leaveApi.reject(id, comment ?? ''),
+    mutationFn: ({ cancellation, comment, decision, id }: ReviewLeaveInput) => {
+      if (cancellation) {
+        return decision === 'approve'
+          ? leaveApi.approveCancellation(id, comment)
+          : leaveApi.rejectCancellation(id, comment ?? '');
+      }
+
+      return decision === 'approve'
+        ? leaveApi.approve(id, comment)
+        : leaveApi.reject(id, comment ?? '');
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
+/**
+ * Asks to cancel the signed-in employee's own approved leave.
+ *
+ * Invalidates the dashboards as well as leave, because the request appears in the approval
+ * queue the moment it is made -- and does not touch the balance, which is the server's rule
+ * rather than this hook's.
+ */
+export function useRequestLeaveCancellation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
+      leaveApi.requestCancellation(id, reason),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
       await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });

@@ -156,6 +156,34 @@ A poll is frozen once anybody votes -- rewording an answer already chosen would 
 that vote meant, and nothing in the result would show it had happened. Withdrawing archives
 the poll rather than deleting it, so the question and the answers survive.
 
+## Cancelling approved leave
+
+An employee can ask to cancel leave at any time, including leave that has already started or
+finished. They cannot cancel it themselves: the days were granted, so releasing them is a
+decision, and it goes to whoever holds `leave:approve` — HR and administrators.
+
+Withdrawing a request nobody has decided yet is different in kind and stays immediate. Nobody
+agreed to anything, so taking it back needs no permission.
+
+Three things are worth knowing before changing that area:
+
+- **The ask does not move the balance.** The days stay spent until somebody rules on it.
+  Otherwise the approval would be a formality that could be skipped by never coming back for
+  it.
+- **The stored status stays `APPROVED`** while a cancellation is outstanding, because that is
+  what the leave still is — it holds its days, shows on the calendar, marks the person away,
+  and keeps the shift reminders off them. `CANCELLATION_REQUESTED` is derived on the way out
+  by `cancellation-state.ts`. Four places outside the leave module decide behaviour from
+  `status = 'APPROVED'`, and a stored status would have had to be threaded through every one,
+  each omission being a silent bug.
+- **Both kinds of decision share one queue.** A request waiting for approval and an approved
+  leave waiting on its cancellation both need answering, and the employee is waiting either
+  way. The buttons are named for what they do — "Cancel leave" rather than "Approve", which
+  over a cancellation would read as the opposite of its effect.
+
+A refusal is kept on the row rather than reverting it silently, so the person who asked can
+see they were told no and why. They may ask again; the audit trail holds every attempt.
+
 ## Workspace layout
 
 ```text

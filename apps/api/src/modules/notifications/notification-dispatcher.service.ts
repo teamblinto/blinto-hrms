@@ -10,6 +10,8 @@ import {
   type EmployeeJoinedEvent,
   type SignupRequestedEvent,
   type HolidayDeclaredEvent,
+  type LeaveCancellationDecidedEvent,
+  type LeaveCancellationRequestedEvent,
   type LeaveCancelledEvent,
   type LeaveDecidedEvent,
   type LeaveRequestedEvent,
@@ -99,6 +101,45 @@ export class NotificationDispatcher {
       entityId: event.requestId,
       actorUserId: event.userId,
       recipientIds: await this.audience.managers(event.userId),
+    });
+  }
+
+  /**
+   * Somebody wants approved leave undone.
+   *
+   * Typed as an ordinary leave request rather than as a cancellation of its own, because
+   * that is what it is to a reviewer: an item in their queue awaiting a decision. The title
+   * carries the difference, which is where a reader looks anyway.
+   */
+  @OnEvent(NotificationEvent.LEAVE_CANCELLATION_REQUESTED)
+  async onLeaveCancellationRequested(event: LeaveCancellationRequestedEvent): Promise<void> {
+    await this.notifications.publish({
+      category: NotificationCategory.LEAVE,
+      type: NotificationType.LEAVE_REQUESTED,
+      title: `${event.employeeName} asked to cancel ${days(event.requestedDays)} of ${event.leaveTypeName}`,
+      body: event.reason ?? dateRange(event.startDate, event.endDate),
+      entityType: 'leave_request',
+      entityId: event.requestId,
+      actorUserId: event.userId,
+      recipientIds: await this.audience.managers(event.userId),
+    });
+  }
+
+  @OnEvent(NotificationEvent.LEAVE_CANCELLATION_DECIDED)
+  async onLeaveCancellationDecided(event: LeaveCancellationDecidedEvent): Promise<void> {
+    // The outcome belongs to the person who asked. A refusal says so plainly: they are still
+    // expected to take the days, which is the part they need to act on.
+    await this.notifications.publish({
+      category: NotificationCategory.LEAVE,
+      type: event.approved ? NotificationType.LEAVE_CANCELLED : NotificationType.LEAVE_REJECTED,
+      title: event.approved
+        ? `Your ${event.leaveTypeName} was cancelled and the days returned`
+        : `Your request to cancel ${event.leaveTypeName} was declined`,
+      body: event.comment ?? dateRange(event.startDate, event.endDate),
+      entityType: 'leave_request',
+      entityId: event.requestId,
+      actorUserId: event.reviewerId,
+      recipientIds: [event.userId],
     });
   }
 

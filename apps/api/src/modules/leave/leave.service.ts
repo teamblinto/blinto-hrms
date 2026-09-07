@@ -16,6 +16,7 @@ import type {
 import {
   DataSource,
   In,
+  IsNull,
   LessThanOrEqual,
   MoreThanOrEqual,
   Not,
@@ -52,6 +53,11 @@ import { OrganizationSettingsService } from '../settings/organization-settings.s
 import { toLeaveType } from '../configuration/configuration.service';
 import { toPersonSummary } from '../users/user.mapper';
 import { composeBalance } from './balance-arithmetic';
+import {
+  cancellationOutcome,
+  isCancellationPending,
+  publishedLeaveStatus,
+} from './cancellation-state';
 import { leaveYearStart } from './working-calendar';
 import { UsersService } from '../users/users.service';
 
@@ -93,6 +99,7 @@ const REQUEST_RELATIONS = {
   user: { department: true, designation: true },
   leaveType: true,
   reviewedBy: { department: true, designation: true },
+  cancellationReviewedBy: { department: true, designation: true },
   days: true,
 } as const;
 
@@ -336,11 +343,25 @@ export class LeaveService {
    * on their own Leaves page, where it is their pending request rather than a decision.
    */
   async pending(reviewerUserId?: string, limit = 20): Promise<LeaveRequestResponse[]> {
+    const mine = reviewerUserId ? { userId: Not(reviewerUserId) } : {};
     const items = await this.requests.find({
-      where: {
-        status: LeaveRequestStatus.PENDING,
-        ...(reviewerUserId ? { userId: Not(reviewerUserId) } : {}),
-      },
+      /*
+       * Two things need a decision, and they belong in one queue.
+       *
+       * A request waiting to be approved, and an approved leave whose cancellation is waiting
+       * to be ruled on. Keeping the second in a queue of its own would mean a decision nobody
+       * was looking at -- and the employee is waiting on it either way, since their days stay
+       * spent until it is answered.
+       */
+      where: [
+        { status: LeaveRequestStatus.PENDING, ...mine },
+        {
+          status: LeaveRequestStatus.APPROVED,
+          cancellationRequestedAt: Not(IsNull()),
+          cancellationReviewedAt: IsNull(),
+          ...mine,
+        },
+      ],
       relations: REQUEST_RELATIONS,
       order: { urgency: 'ASC', createdAt: 'ASC' },
       take: limit,
@@ -357,10 +378,19 @@ export class LeaveService {
    * numbers are defensible on their own.
    */
   async countPending(reviewerUserId?: string): Promise<number> {
-    return this.requests.countBy({
-      status: LeaveRequestStatus.PENDING,
-      ...(reviewerUserId ? { userId: Not(reviewerUserId) } : {}),
-    });
+    const mine = reviewerUserId ? { userId: Not(reviewerUserId) } : {};
+
+    // Both branches of the queue above, or the badge would undercount the cancellations
+    // sitting in it -- and a count that disagrees with the rows reads as a bug in both.
+    return this.requests.countBy([
+      { status: LeaveRequestStatus.PENDING, ...mine },
+      {
+        status: LeaveRequestStatus.APPROVED,
+        cancellationRequestedAt: Not(IsNull()),
+        cancellationReviewedAt: IsNull(),
+        ...mine,
+      },
+    ]);
   }
 
   /**
@@ -787,13 +817,22 @@ export class LeaveService {
     return response;
   }
 
-  /** Withdraws a request. Returns whatever the request was holding or had consumed. */
+  /**
+   * Withdraws a request nobody has decided yet, and returns whatever it was holding.
+   *
+   * Deliberately no longer covers approved leave. An employee could withdraw leave HR had
+   * already granted -- on their own, at any point, including a day they had already taken --
+   * and the days went straight back onto the balance with nobody asked. Approved leave goes
+   * through {@link requestCancellation} instead.
+   *
+   * A draft or a pending request is different in kind: nobody has agreed to anything, so
+   * taking it back needs no permission. That is a withdrawal, and it stays immediate.
+   */
   async cancel(id: string, actorUserId: string): Promise<LeaveRequestResponse> {
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [
         LeaveRequestStatus.DRAFT,
         LeaveRequestStatus.PENDING,
-        LeaveRequestStatus.APPROVED,
       ]);
 
       if (request.userId !== actorUserId) {
@@ -1088,6 +1127,217 @@ export class LeaveService {
     return this.balancesFor(userId, year);
   }
 
+  /**
+   * Asks to cancel leave that has already been approved.
+   *
+   * Nothing moves on the balance yet, and that is the whole point: the days stay spent until
+   * somebody with the authority to release them says so. Letting the ask itself free the days
+   * would make the approval a formality that could be skipped by never coming back for it.
+   *
+   * Allowed at any point, including for leave that has already started or finished. That is a
+   * real case -- somebody marked as away who actually worked -- and it is exactly why it needs
+   * a decision rather than a button: giving back days for a day nobody was here is not
+   * something an employee should be able to do alone. The reviewer sees the dates, so a
+   * request about the past is refusable on sight.
+   */
+  async requestCancellation(
+    id: string,
+    actorUserId: string,
+    reason?: string,
+  ): Promise<LeaveRequestResponse> {
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
+
+      if (request.userId !== actorUserId) {
+        throw new ForbiddenException('You may only cancel your own leave.');
+      }
+
+      if (isCancellationPending(request)) {
+        throw new ConflictException({
+          code: 'LEAVE_CANCELLATION_ALREADY_REQUESTED',
+          message: 'You have already asked to cancel this leave. HR has not decided yet.',
+        });
+      }
+
+      /*
+       * A fresh ask clears the last decision.
+       *
+       * Somebody refused once may ask again -- circumstances change -- and leaving the old
+       * refusal attached would show them a "no" against a question they have just re-asked.
+       * The audit trail keeps every attempt; the row keeps the current one.
+       */
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          cancellationRequestedAt: new Date(),
+          cancellationReason: reason?.trim() ? reason.trim() : null,
+          cancellationReviewedById: null,
+          cancellationReviewedAt: null,
+          cancellationReviewComment: null,
+        },
+      );
+
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_CANCELLATION_REQUESTED,
+          entityType: 'leave_request',
+          entityId: id,
+          newValues: { reason: reason?.trim() ?? null, days: Number(request.requestedDays) },
+        },
+        manager,
+      );
+    });
+
+    const response = await this.findOne(id);
+
+    this.events.emit(NotificationEvent.LEAVE_CANCELLATION_REQUESTED, {
+      requestId: response.id,
+      userId: response.employee.id,
+      employeeName: response.employee.fullName,
+      leaveTypeName: response.leaveTypeName,
+      startDate: response.startDate,
+      endDate: response.endDate,
+      requestedDays: response.requestedDays,
+      reason: response.cancellation?.reason ?? null,
+    });
+
+    return response;
+  }
+
+  /**
+   * Allows the cancellation: the leave is cancelled and its days come back.
+   *
+   * This is the moment the balance moves, which is why it is also the moment the ledger gets
+   * its reversal -- the entry and the effect are the same event, so a balance can always be
+   * explained by the rows that produced it.
+   */
+  async approveCancellation(
+    id: string,
+    actorUserId: string,
+    comment?: string,
+  ): Promise<LeaveRequestResponse> {
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
+      this.assertCancellationPending(request);
+      this.assertNotSelfReview(request, actorUserId);
+
+      const decidedAt = new Date();
+
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          status: LeaveRequestStatus.CANCELLED,
+          cancelledAt: decidedAt,
+          cancellationReviewedById: actorUserId,
+          cancellationReviewedAt: decidedAt,
+          cancellationReviewComment: comment?.trim() ? comment.trim() : null,
+        },
+      );
+
+      await this.writeLedger(
+        manager,
+        request,
+        LeaveTransactionType.REVERSAL,
+        Number(request.requestedDays),
+      );
+
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_CANCELLATION_APPROVED,
+          entityType: 'leave_request',
+          entityId: id,
+          newValues: { days: Number(request.requestedDays), comment: comment ?? null },
+        },
+        manager,
+      );
+    });
+
+    const response = await this.findOne(id);
+    this.emitCancellationDecided(response, actorUserId, true, comment);
+
+    return response;
+  }
+
+  /**
+   * Refuses the cancellation. The leave stands and the days stay spent.
+   *
+   * A reason is required, exactly as it is for refusing the leave itself: somebody is being
+   * told they must still take days off they have asked to give back, and "no" without a
+   * reason is the answer that generates the conversation this field exists to hold.
+   */
+  async rejectCancellation(
+    id: string,
+    actorUserId: string,
+    comment: string,
+  ): Promise<LeaveRequestResponse> {
+    if (!comment.trim()) {
+      throw new BadRequestException('A reason is required when refusing a cancellation.');
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
+      this.assertCancellationPending(request);
+      this.assertNotSelfReview(request, actorUserId);
+
+      // The status is untouched: it was approved before the ask and it is approved after the
+      // refusal. Only the record of the decision changes.
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          cancellationReviewedById: actorUserId,
+          cancellationReviewedAt: new Date(),
+          cancellationReviewComment: comment.trim(),
+        },
+      );
+
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_CANCELLATION_REJECTED,
+          entityType: 'leave_request',
+          entityId: id,
+          newValues: { comment },
+        },
+        manager,
+      );
+    });
+
+    const response = await this.findOne(id);
+    this.emitCancellationDecided(response, actorUserId, false, comment);
+
+    return response;
+  }
+
+  private assertCancellationPending(request: LeaveRequestEntity): void {
+    if (!isCancellationPending(request)) {
+      throw new ConflictException({
+        code: 'LEAVE_CANCELLATION_NOT_PENDING',
+        message: 'There is no cancellation waiting for a decision on this leave.',
+      });
+    }
+  }
+
+  private emitCancellationDecided(
+    request: LeaveRequestResponse,
+    reviewerId: string,
+    approved: boolean,
+    comment?: string,
+  ): void {
+    this.events.emit(NotificationEvent.LEAVE_CANCELLATION_DECIDED, {
+      requestId: request.id,
+      userId: request.employee.id,
+      leaveTypeName: request.leaveTypeName,
+      startDate: request.startDate,
+      endDate: request.endDate,
+      approved,
+      reviewerId,
+      reviewerName: request.cancellation?.reviewedBy?.fullName ?? '',
+      comment: comment ?? null,
+    });
+  }
+
   async currentLeaveYear(): Promise<number> {
     const settings = await this.settings.get();
     const today = new Date().toLocaleDateString('en-CA', { timeZone: settings.timezone });
@@ -1149,6 +1399,22 @@ export class LeaveService {
     }
 
     if (!allowed.includes(request.status)) {
+      /*
+       * Approved leave gets its own answer, because "already processed" would be misleading:
+       * there *is* something the employee can do, it just needs a decision. A client that
+       * still calls the old withdraw path is told where to go.
+       */
+      if (
+        request.status === LeaveRequestStatus.APPROVED &&
+        !allowed.includes(LeaveRequestStatus.APPROVED)
+      ) {
+        throw new ConflictException({
+          code: 'LEAVE_CANCELLATION_NEEDS_APPROVAL',
+          message:
+            'This leave has been approved, so it cannot be withdrawn directly. Ask to cancel it and HR will decide.',
+        });
+      }
+
       throw new ConflictException({
         code: 'LEAVE_REQUEST_ALREADY_PROCESSED',
         message: `This request is ${request.status.toLowerCase()} and can no longer be changed.`,
@@ -1349,6 +1615,32 @@ function toEntitlementBreakdown(
   };
 }
 
+/**
+ * The ask to cancel, if anybody has made one.
+ *
+ * Kept after the decision either way, so a refusal is visible to the person who asked. A row
+ * that simply went back to "approved" would leave them unsure whether the request had been
+ * sent at all.
+ */
+function toCancellation(request: LeaveRequestEntity): LeaveRequestResponse['cancellation'] {
+  const outcome = cancellationOutcome(request);
+
+  if (!request.cancellationRequestedAt || !outcome) {
+    return null;
+  }
+
+  return {
+    requestedAt: request.cancellationRequestedAt.toISOString(),
+    reason: request.cancellationReason,
+    outcome,
+    reviewedBy: request.cancellationReviewedBy
+      ? toPersonSummary(request.cancellationReviewedBy)
+      : null,
+    reviewedAt: request.cancellationReviewedAt?.toISOString() ?? null,
+    comment: request.cancellationReviewComment,
+  };
+}
+
 function toLeaveRequestResponse(request: LeaveRequestEntity): LeaveRequestResponse {
   return {
     id: request.id,
@@ -1362,11 +1654,14 @@ function toLeaveRequestResponse(request: LeaveRequestEntity): LeaveRequestRespon
     requestedDays: Number(request.requestedDays),
     urgency: request.urgency,
     reason: request.reason,
-    status: request.status,
+    // Derived, not stored: a leave awaiting a decision on its cancellation is still an
+    // approved leave in the database, because that is what it still is.
+    status: publishedLeaveStatus(request),
     appliedAt: request.appliedAt?.toISOString() ?? null,
     reviewedBy: request.reviewedBy ? toPersonSummary(request.reviewedBy) : null,
     reviewedAt: request.reviewedAt?.toISOString() ?? null,
     reviewComment: request.reviewComment,
+    cancellation: toCancellation(request),
     days: [...(request.days ?? [])]
       .sort((a, b) => a.leaveDate.localeCompare(b.leaveDate))
       .map((day) => ({

@@ -36,6 +36,7 @@ import {
   UpdateLeaveRequestDto,
   LeaveYearDto,
   ListLeaveRequestsDto,
+  RequestLeaveCancellationDto,
   SetLeaveAllocationDto,
   SetOpeningUsedDto,
   ReviewLeaveRequestDto,
@@ -291,12 +292,69 @@ export class LeaveController {
   @Post('requests/:id/cancel')
   @Permissions(Permission.LEAVE_SELF)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Withdraw your own request and release its days' })
+  @ApiOperation({
+    summary: 'Withdraw your own request that nobody has decided yet',
+    description:
+      'Drafts and pending requests only. Approved leave has been granted, so undoing it needs a decision -- see `request-cancellation`.',
+  })
   cancel(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,
   ): Promise<LeaveRequest> {
     return this.leave.cancel(id, userId);
+  }
+
+  @Post('requests/:id/request-cancellation')
+  @Permissions(Permission.LEAVE_SELF)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Ask to cancel your own approved leave',
+    description:
+      'Approved leave cannot be withdrawn directly -- the days have been granted, so releasing them is a decision. This records the ask and puts it in the approval queue; the balance does not move until HR rules on it. Allowed for leave that has already started or finished, which is the case the reviewer needs to see rather than the one to forbid.',
+  })
+  @ApiConflictResponse({ description: 'A cancellation is already waiting for a decision.' })
+  requestCancellation(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RequestLeaveCancellationDto,
+    @CurrentUser('id') userId: string,
+  ): Promise<LeaveRequest> {
+    return this.leave.requestCancellation(id, userId, dto.reason);
+  }
+
+  @Post('requests/:id/cancellation/approve')
+  @Permissions(Permission.LEAVE_APPROVE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Allow a cancellation: the leave is cancelled and its days come back (HR and Admin)',
+  })
+  approveCancellation(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewLeaveRequestDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<LeaveRequest> {
+    return this.leave.approveCancellation(id, actorUserId, dto.comment);
+  }
+
+  @Post('requests/:id/cancellation/reject')
+  @Permissions(Permission.LEAVE_APPROVE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Refuse a cancellation; the leave stands and a reason is required (HR and Admin)',
+  })
+  rejectCancellation(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewLeaveRequestDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<LeaveRequest> {
+    if (!dto.comment?.trim()) {
+      throw new BadRequestException({
+        code: 'VALIDATION_FAILED',
+        message: 'A reason is required when refusing a cancellation.',
+        details: { comment: ['A reason is required when refusing a cancellation.'] },
+      });
+    }
+
+    return this.leave.rejectCancellation(id, actorUserId, dto.comment);
   }
 
   @Post('entitlements/recalculate')

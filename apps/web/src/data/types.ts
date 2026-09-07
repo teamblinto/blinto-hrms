@@ -26,7 +26,8 @@ export type LeaveKind = 'annual' | 'sick' | 'personal' | 'casual' | 'compensator
  * themselves, and showing the first when the second happened misrepresents the record to
  * everybody who reads it afterwards.
  */
-export type RequestStatus = 'approved' | 'pending' | 'rejected' | 'withdrawn';
+export type RequestStatus =
+  'approved' | 'pending' | 'cancellation-requested' | 'rejected' | 'withdrawn';
 
 export type PayrollStatus = 'approved' | 'pending' | 'on-hold';
 
@@ -214,6 +215,18 @@ export interface LeaveRequest {
   reviewComment: string | null;
   /** The reviewer's name, for saying who decided rather than that somebody did. */
   reviewedBy: string | null;
+  /**
+   * The ask to cancel this leave, once somebody has made one.
+   *
+   * Kept after the decision either way. A refusal that simply put the request back to
+   * "approved" would leave the person who asked unsure it had been sent at all.
+   */
+  cancellation: {
+    reason: string | null;
+    outcome: 'PENDING' | 'APPROVED' | 'REFUSED';
+    reviewedBy: string | null;
+    comment: string | null;
+  } | null;
   reviewedAt: string | null;
 }
 
@@ -226,6 +239,16 @@ export interface TeamLeaveRequest {
   durationDays: number;
   startDate: string;
   endDate: string;
+  /**
+   * True when what needs deciding is a cancellation, not the leave itself.
+   *
+   * One queue holds both, because the employee is waiting either way -- their days stay
+   * spent until the cancellation is answered. The row has to know which it is, since
+   * approving means opposite things: granting the leave, or undoing it.
+   */
+  isCancellation: boolean;
+  /** Why they want it cancelled, when they said. */
+  cancellationReason: string | null;
 }
 
 export interface Paystub {

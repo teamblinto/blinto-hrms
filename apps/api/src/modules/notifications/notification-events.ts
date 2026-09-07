@@ -15,6 +15,8 @@ export const NotificationEvent = {
   LEAVE_REQUESTED: 'notify.leave.requested',
   LEAVE_DECIDED: 'notify.leave.decided',
   LEAVE_CANCELLED: 'notify.leave.cancelled',
+  LEAVE_CANCELLATION_REQUESTED: 'notify.leave.cancellation.requested',
+  LEAVE_CANCELLATION_DECIDED: 'notify.leave.cancellation.decided',
   ANNOUNCEMENT_PUBLISHED: 'notify.announcement.published',
   ANNOUNCEMENT_SCHEDULED: 'notify.announcement.scheduled',
   EVENT_CREATED: 'notify.event.created',
@@ -54,6 +56,31 @@ export interface LeaveCancelledEvent {
   leaveTypeName: string;
   startDate: string;
   endDate: string;
+}
+
+/** Somebody wants approved leave undone, and it is waiting on HR. */
+export interface LeaveCancellationRequestedEvent {
+  requestId: string;
+  userId: string;
+  employeeName: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+  requestedDays: number;
+  reason: string | null;
+}
+
+export interface LeaveCancellationDecidedEvent {
+  requestId: string;
+  userId: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+  /** True when the leave was cancelled, false when the ask was refused. */
+  approved: boolean;
+  reviewerId: string;
+  reviewerName: string;
+  comment?: string | null;
 }
 
 export interface AnnouncementEvent {
