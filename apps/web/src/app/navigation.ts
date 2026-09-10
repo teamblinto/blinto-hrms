@@ -1,3 +1,11 @@
+import navAnnouncements from '@/assets/icons/nav-announcements.svg';
+import navCalendar from '@/assets/icons/nav-calendar.svg';
+import navDashboard from '@/assets/icons/nav-dashboard.svg';
+import navLeaveHistory from '@/assets/icons/nav-leave-history.svg';
+import navLeaves from '@/assets/icons/nav-leaves.svg';
+import navPolls from '@/assets/icons/nav-polls.svg';
+import navTeamOperations from '@/assets/icons/nav-team-operations.svg';
+import navWorkforce from '@/assets/icons/nav-workforce.svg';
 import type { Role } from '@/data/types';
 
 export const ROUTES = {
@@ -46,6 +54,12 @@ export type NavCategory = 'LEAVE' | 'ANNOUNCEMENT' | 'CALENDAR' | 'WORKFORCE';
 export interface NavItem {
   label: string;
   to: string;
+  /**
+   * The 24px glyph beside the label, and the *only* thing identifying the item once the
+   * sidebar is collapsed to its rail. Required for that reason: an item added without one
+   * would be an unlabelled blank square rather than a missing decoration.
+   */
+  icon: string;
   /** Roles allowed to see the entry; omitted means every role. */
   roles?: Role[];
   /** Unread notifications in this category are counted beside the label. */
@@ -53,10 +67,17 @@ export interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', to: ROUTES.dashboard },
-  { category: 'WORKFORCE', label: 'Workforce', roles: ['hr', 'admin'], to: ROUTES.workforce },
+  { icon: navDashboard, label: 'Dashboard', to: ROUTES.dashboard },
+  {
+    category: 'WORKFORCE',
+    icon: navWorkforce,
+    label: 'Workforce',
+    roles: ['hr', 'admin'],
+    to: ROUTES.workforce,
+  },
   {
     category: 'LEAVE',
+    icon: navTeamOperations,
     label: 'Team Operations',
     roles: ['hr', 'admin'],
     to: ROUTES.teamOperations,
@@ -68,10 +89,20 @@ const NAV_ITEMS: NavItem[] = [
    * own leave, not the team's -- and calling it "Leaves" beside a Leave History entry that
    * does show everybody's would leave the two indistinguishable from the sidebar.
    */
-  { category: 'LEAVE', label: 'My Leaves', to: ROUTES.leaves },
-  { label: 'Leave History', roles: ['hr', 'admin'], to: ROUTES.leaveHistory },
-  { category: 'CALENDAR', label: 'Calendar', to: ROUTES.calendar },
-  { category: 'ANNOUNCEMENT', label: 'Announcements', to: ROUTES.announcements },
+  { category: 'LEAVE', icon: navLeaves, label: 'My Leaves', to: ROUTES.leaves },
+  {
+    icon: navLeaveHistory,
+    label: 'Leave History',
+    roles: ['hr', 'admin'],
+    to: ROUTES.leaveHistory,
+  },
+  { category: 'CALENDAR', icon: navCalendar, label: 'Calendar', to: ROUTES.calendar },
+  {
+    category: 'ANNOUNCEMENT',
+    icon: navAnnouncements,
+    label: 'Announcements',
+    to: ROUTES.announcements,
+  },
   /*
    * Visible to every role, because a poll is put to the whole organisation: an employee who
    * could not reach the page could not answer the question being asked of them.
@@ -80,7 +111,7 @@ const NAV_ITEMS: NavItem[] = [
    * poll produces no notifications yet -- an entry carrying a badge that could never appear
    * would be a promise the sidebar cannot keep.
    */
-  { label: 'Polls', to: ROUTES.polls },
+  { icon: navPolls, label: 'Polls', to: ROUTES.polls },
 ];
 
 export function navItemsFor(role: Role): NavItem[] {

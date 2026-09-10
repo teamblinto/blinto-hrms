@@ -1,27 +1,75 @@
-import { useNavigate } from 'react-router-dom';
-
-import { ROUTES } from '@/app/navigation';
-import { ProfileBanner } from '@/components/layout/profile-banner';
-import { Button } from '@/components/ui/button';
+import { isManager } from '@/app/navigation';
 import { ErrorState, LoadingState } from '@/components/ui/states';
-import { toLeaveBalance, toTodayStatus, toWorkforceMembers, toWorkingDay } from '@/data/adapters';
 import { useToast } from '@/components/ui/toast-context';
-import { ApiError } from '@/lib/api-client';
-import { useClockMutation, useEmployeeDashboard } from '@/data/queries';
+import {
+  toLeaveBalance,
+  toTeamLeaveRequest,
+  toTodayStatus,
+  toWorkforceMembers,
+  toWorkingDay,
+} from '@/data/adapters';
+import { useClockMutation, useEmployeeDashboard, useTeamDashboard } from '@/data/queries';
 import { useCurrentUser } from '@/features/auth/session-context';
+import { ApiError } from '@/lib/api-client';
+import { cn } from '@/lib/cn';
 
+import { AnnouncementsCard } from './announcements-card';
+import { CelebrationsCard } from './celebrations-card';
+import { GreetingHero } from './greeting-hero';
 import { LateArrivalsCard } from './late-arrivals-card';
-import { LeaveBalancesCard } from './leave-balances-card';
+import { PendingLeaveCard } from './pending-leave-card';
+import { QuickActions } from './quick-actions';
+import { QuoteBanner } from './quote-banner';
 import { TodayStatusCard } from './today-status-card';
 import { WorkforceStatusCard } from './workforce-status-card';
 import { WorkingDaysCard } from './working-days-card';
 
+/**
+ * The dashboard, as the Figma "Version 2.0" frame lays it out.
+ *
+ * Read top to bottom it goes: who you are and where today stands, the shortcuts, what needs
+ * deciding, what the office is doing, a breath, and then the slower reading. That order is
+ * the design's and it is worth keeping — the two things somebody signs in to do are check
+ * their own clock and clear whatever is waiting on them, and both are above the fold.
+ *
+ * Two dashboards' worth of data, and only one of them for everybody. `/dashboard/me` serves
+ * every role; `/dashboard/team` is fetched only when the caller can act on leave, because the
+ * endpoint requires `leave:approve` and asking for it as an employee would be a guaranteed
+ * 403 on every page load.
+ */
 export function DashboardPage(): React.JSX.Element {
   const user = useCurrentUser();
-  const navigate = useNavigate();
+  const manager = isManager(user.role);
   const { data, error, isPending } = useEmployeeDashboard();
+  const team = useTeamDashboard(manager);
   const clock = useClockMutation();
   const toast = useToast();
+
+  /**
+   * Clocking in or out, with the result stated.
+   *
+   * The card redraws on success, but the change is a time appearing in a field somebody is
+   * not necessarily looking at — and on a phone the button and the field are not on screen
+   * together. Saying it outright is the difference between "did that register?" and knowing.
+   */
+  function clockFor(direction: 'in' | 'out'): void {
+    clock.mutate(direction, {
+      onError: (error) => {
+        toast.error(direction === 'in' ? 'Could not clock in' : 'Could not clock out', {
+          description:
+            error instanceof ApiError ? error.message : 'Please check your connection and retry.',
+        });
+      },
+      onSuccess: () => {
+        toast.success(direction === 'in' ? 'Clocked in' : 'Clocked out', {
+          description:
+            direction === 'in'
+              ? 'Your arrival has been recorded against today.'
+              : 'Your hours for today have been totalled.',
+        });
+      },
+    });
+  }
 
   if (isPending) {
     return <LoadingState cards={2} />;
@@ -41,99 +89,28 @@ export function DashboardPage(): React.JSX.Element {
   const members = toWorkforceMembers(data.workforce);
   const workingDays = data.lastWorkingDays.map(toWorkingDay);
 
-  // Presence comes from the server, so the button reflects the actual session rather
-  // than anything this tab happens to remember.
-  /**
-   * Clocking in or out, with the result stated.
-   *
-   * The card redraws on success, but the change is a time appearing in a field somebody is
-   * not necessarily looking at -- and on a phone the button and the field are not on screen
-   * together. Saying it outright is the difference between "did that register?" and knowing.
-   */
-  function clockFor(direction: 'in' | 'out'): void {
-    clock.mutate(direction, {
-      onSuccess: () => {
-        toast.success(direction === 'in' ? 'Clocked in' : 'Clocked out', {
-          description:
-            direction === 'in'
-              ? 'Your arrival has been recorded against today.'
-              : 'Your hours for today have been totalled.',
-        });
-      },
-      onError: (error) => {
-        toast.error(direction === 'in' ? 'Could not clock in' : 'Could not clock out', {
-          description:
-            error instanceof ApiError ? error.message : 'Please check your connection and retry.',
-        });
-      },
-    });
-  }
-
   /*
    * Late Today is HR's and the administrators' panel, and the server decides that.
    *
-   * `lateToday` is null for everybody else -- not an empty list, which would mean the office
-   * was punctual -- so there is nothing here to hide and nothing to hide it from. An employee
+   * `lateToday` is null for everybody else — not an empty list, which would mean the office
+   * was punctual — so there is nothing here to hide and nothing to hide it from. An employee
    * sees their own arrival on their own card instead, where being late is a fact about them
    * rather than a list of colleagues.
    */
-  const board = (
-    <WorkforceStatusCard
-      members={members}
-      presentCount={data.workforce.presentCount}
-      onLeaveCount={data.workforce.onLeaveCount}
-    />
-  );
   const lateToday = data.lateToday;
-
-  const clockedIn = data.today.presence === 'CLOCKED_IN';
-  const toggleClock = (): void => {
-    clockFor(clockedIn ? 'out' : 'in');
-  };
+  const pendingRequests = (team.data?.pendingLeaveRequests ?? []).map(toTeamLeaveRequest);
 
   return (
     <>
-      <ProfileBanner
-        user={user}
-        actionNote={`Shift start at: ${user.shiftStart}`}
-        action={
-          <Button
-            variant="onBrand"
-            size="lg"
-            // Full width on a phone, matching the leave screen's hero. A 240px button
-            // left-aligned in a full-width column reads as unfinished rather than as a
-            // deliberate size, and this is the one control on the dashboard.
-            className="w-full sm:w-auto sm:min-w-[240px]"
-            onClick={toggleClock}
-            disabled={clock.isPending}
-          >
-            {clock.isPending ? 'Saving…' : clockedIn ? 'Clock Out' : 'Clock In'}
-          </Button>
-        }
-      />
-
       {/*
-        Two halves at xl: the left one is itself split, so the workforce board and today's
-        late arrivals take a quarter of the page each -- both answer "what is happening right
-        now", and neither needs half a screen to do it -- while the right half is the card
-        about you.
-
-        For an employee, who is not shown the late arrivals, the board takes the left half
-        alone rather than sitting in a two-column grid with an empty column beside it.
-
-        Stacked below that, and the card about you comes first. It is the only one on the
-        dashboard with something to press: burying Clock In under two panels of other
-        people's whereabouts meant scrolling most of a phone screen to start your own day.
-
-        Done by DOM order, with the card sent back to the right at xl, rather than by
-        ordering it first in CSS and leaving it last in the markup. Reading order and focus
-        order follow the DOM and not the order property, so the CSS-only version would have
-        put the one interactive card last for a screen reader and for anybody tabbing -- on
-        exactly the layout where it was moved to be first.
+        The hero takes the room it is given and Today's Status keeps a fixed column, which is
+        the design's own split. Below `xl` they stack rather than shrinking: the status card
+        carries two rows each holding an icon, a label, a time and a control, and there is no
+        width between "half of 1100" and "all of 700" where that reads well.
       */}
-      <div className="stagger grid gap-5 sm:gap-6 xl:grid-cols-2 xl:gap-8">
+      <div className="grid gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <GreetingHero user={user} status={status} balance={balances[0]} />
         <TodayStatusCard
-          className="xl:order-last"
           status={status}
           onCheckIn={() => {
             clockFor('in');
@@ -142,34 +119,58 @@ export function DashboardPage(): React.JSX.Element {
             clockFor('out');
           }}
         />
-
-        {lateToday === null ? (
-          board
-        ) : (
-          <div className="grid gap-5 sm:grid-cols-2 sm:gap-6">
-            {board}
-            <LateArrivalsCard lateToday={lateToday} />
-          </div>
-        )}
       </div>
 
+      <QuickActions role={user.role} />
+
       {/*
-        Your own figures below the shared ones. Balances are shown to every role, including
-        administrators: an admin takes leave like anybody else, and the previous arrangement --
-        which gave them the workforce board *instead* -- is what let the board be rendered
-        twice on one screen without anyone noticing.
+        What is waiting on a decision, directly under the shortcuts.
+
+        Only for the people who can decide, and placed here rather than further down for the
+        reason the panel exists at all: an application nobody sees until they think to open
+        Team Operations is an employee waiting a day longer than they needed to.
       */}
-      <div className="stagger grid gap-5 sm:gap-6 xl:grid-cols-2 xl:gap-8">
-        <LeaveBalancesCard
-          balances={balances}
-          onViewAll={() => void navigate(ROUTES.leaves)}
-          footer={
-            <Button fullWidth onClick={() => void navigate(ROUTES.leaves)}>
-              Request a Leave
-            </Button>
-          }
+      {manager ? (
+        <PendingLeaveCard
+          requests={pendingRequests}
+          totalPending={team.data?.metrics.pendingLeaves ?? pendingRequests.length}
         />
-        <WorkingDaysCard days={workingDays} />
+      ) : null}
+
+      {/*
+        Three panels for a manager, two for everybody else, and the grid says which without a
+        second layout: `xl:grid-cols-3` only ever has three children to place because Late
+        Today is not rendered at all for an employee.
+      */}
+      <div
+        className={cn(
+          'stagger grid gap-4 sm:gap-6 md:grid-cols-2',
+          lateToday === null ? 'xl:grid-cols-2' : 'xl:grid-cols-3',
+        )}
+      >
+        <WorkforceStatusCard
+          members={members}
+          presentCount={data.workforce.presentCount}
+          onLeaveCount={data.workforce.onLeaveCount}
+        />
+        {lateToday === null ? null : <LateArrivalsCard lateToday={lateToday} />}
+        {/*
+          Last on a manager's row and second on an employee's, which is where the design puts
+          it either way: it is the only panel here about the reader rather than the office.
+          On a two-column grid with three cards it drops to a full-width row of its own, so
+          the table gets the width it wants.
+        */}
+        <WorkingDaysCard
+          days={workingDays}
+          className={cn(lateToday !== null && 'md:col-span-2 xl:col-span-1')}
+        />
+      </div>
+
+      <QuoteBanner />
+
+      <div className="grid gap-4 sm:gap-6 xl:grid-cols-2">
+        <CelebrationsCard />
+        <AnnouncementsCard />
       </div>
     </>
   );

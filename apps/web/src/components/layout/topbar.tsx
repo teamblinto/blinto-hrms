@@ -1,75 +1,118 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 
-import { navItemsFor, ROUTES } from '@/app/navigation';
+import logoMark from '@/assets/icons/logo-mark.svg';
+import sidebarToggle from '@/assets/icons/sidebar-toggle.svg';
+import { ROUTES } from '@/app/navigation';
 import { NotificationBell } from '@/features/notifications/notification-bell';
 import { Avatar } from '@/components/ui/avatar';
 import { IconButton } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
 import { SearchInput } from '@/components/ui/input';
-import type { CurrentUser } from '@/data/types';
+import type { CurrentUser, Role } from '@/data/types';
 import { cn } from '@/lib/cn';
+
+/**
+ * The line under the wordmark.
+ *
+ * Named for the reader rather than for the access level in the database: somebody signed in
+ * as HR is looking at the HR portal, and telling them "EMPLOYEE" — or telling everybody
+ * "Employee portal" regardless — is the kind of small untruth that makes a product feel
+ * generic.
+ */
+const PORTAL_LABEL: Record<Role, string> = {
+  admin: 'Admin portal',
+  employee: 'Employee portal',
+  hr: 'HR portal',
+};
 
 export interface TopbarProps {
   user: CurrentUser;
-  onOpenSidebar: () => void;
-  sidebarOpen: boolean;
+  /** Whether the desktop sidebar is collapsed to its rail. */
+  collapsed: boolean;
+  /** Whether the mobile drawer is showing. */
+  drawerOpen: boolean;
+  onToggleSidebar: () => void;
 }
 
-export function Topbar({ onOpenSidebar, sidebarOpen, user }: TopbarProps): React.JSX.Element {
+/**
+ * The window-wide bar the design puts above everything.
+ *
+ * It carries no navigation of its own any more. The sidebar owns that, and the two lists
+ * duplicating each other was the arrangement this replaces — the bar repeated every section
+ * the sidebar already showed, so a wide screen displayed the same eight destinations twice
+ * and a narrow one silently dropped one of the copies.
+ *
+ * What is left is what belongs to the window rather than to a page: who you are, what is
+ * waiting for you, search, and the control that opens or narrows the sidebar. The toggle sits
+ * at the right edge of a block exactly as wide as the sidebar beneath it, so it reads as
+ * belonging to the column it operates on.
+ */
+export function Topbar({
+  collapsed,
+  drawerOpen,
+  onToggleSidebar,
+  user,
+}: TopbarProps): React.JSX.Element {
   const navigate = useNavigate();
 
   return (
-    // A card rather than bare content: it separates the chrome from the page beneath it,
-    // which is what stops a long table from appearing to run into the navigation.
-    // Opaque white, not translucent: the header behind it already blurs the page, and a
-    // second translucent layer let scrolling text show through the bar.
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-line-200 bg-white px-3 py-2.5 shadow-card sm:gap-6 sm:px-4 sm:py-3">
-      <div className="flex min-w-0 items-center gap-4">
-        <IconButton
-          label="Open navigation"
-          aria-expanded={sidebarOpen}
-          aria-controls="app-sidebar"
-          onClick={onOpenSidebar}
-          className="lg:hidden"
-        >
-          {/* The middle bar shortens on hover -- a small tell that the icon is a control. */}
-          <span aria-hidden="true" className="group flex flex-col gap-1">
-            <span className="block h-0.5 w-5 rounded-full bg-ink-800 transition-all duration-200" />
-            <span className="block h-0.5 w-5 rounded-full bg-ink-800 transition-all duration-200 group-hover:w-3.5" />
-            <span className="block h-0.5 w-5 rounded-full bg-ink-800 transition-all duration-200" />
-          </span>
-        </IconButton>
+    <div className="flex items-center justify-between gap-3 sm:gap-6">
+      <div className="flex min-w-0 items-center gap-3 lg:w-60 lg:shrink-0 lg:gap-0">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex items-center justify-between gap-2">
+            <NavLink
+              to={ROUTES.dashboard}
+              aria-label="Blinto HRMS home"
+              className="flex min-w-0 items-center gap-1.5 rounded transition-opacity duration-200 hover:opacity-80"
+            >
+              <img
+                src={logoMark}
+                alt=""
+                aria-hidden="true"
+                width={23}
+                height={21}
+                // Both axes are stated because the mark is 22.29 x 20.77 in the design and
+                // an intrinsic-sized SVG left to itself will not honour either.
+                style={{ height: 21, width: 23 }}
+                className="shrink-0"
+              />
+              <span className="truncate text-lg leading-tight font-medium text-brand-500 sm:text-[22px]">
+                Blinto HRMS
+              </span>
+            </NavLink>
 
-        <nav aria-label="Sections" className="hidden min-w-0 md:block">
-          <ul className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {navItemsFor(user.role).map((item) => (
-              <li key={item.to}>
-                <NavLink
-                  to={item.to}
-                  className={({ isActive }) =>
-                    cn(
-                      // A pill rather than an underline: at this size an underline sits so
-                      // close to the descenders that it reads as a typo, and the filled
-                      // shape matches the sidebar's active treatment.
-                      'rounded-lg px-2.5 py-1.5 text-sm font-medium transition-all duration-200 ease-out',
-                      isActive
-                        ? 'bg-brand-50 font-semibold text-brand-700'
-                        : 'text-ink-600 hover:bg-surface-subtle hover:text-brand-600',
-                    )
-                  }
-                >
-                  {item.label}
-                </NavLink>
-              </li>
-            ))}
-          </ul>
-        </nav>
+            {/*
+              One control, two jobs, because it is the same idea at both sizes: make the
+              navigation take less room. Above `lg` it collapses the sidebar to its rail;
+              below, where the sidebar is an overlay, it opens and closes the drawer.
+            */}
+            <IconButton
+              label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+              aria-expanded={!collapsed || drawerOpen}
+              aria-controls="app-sidebar"
+              onClick={onToggleSidebar}
+              className="shrink-0 p-1.5"
+            >
+              <Icon
+                src={sidebarToggle}
+                size={24}
+                className={cn(
+                  'transition-transform duration-300 ease-out',
+                  collapsed && 'rotate-180',
+                )}
+              />
+            </IconButton>
+          </div>
+
+          <p className="truncate text-xs text-ink-400">{PORTAL_LABEL[user.role]}</p>
+        </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-6">
         <SearchInput
           label="Search Blinto"
-          containerClassName="hidden w-[214px] sm:block"
-          className="py-2"
+          containerClassName="hidden w-47 md:block"
+          className="rounded-2xl py-2 text-xs"
         />
         <NotificationBell />
         <button
@@ -78,7 +121,7 @@ export function Topbar({ onOpenSidebar, sidebarOpen, user }: TopbarProps): React
           aria-label={`Open profile for ${user.name}`}
           className="rounded-full transition-all duration-200 ease-out hover:scale-105 hover:ring-2 hover:ring-brand-200 active:scale-100"
         >
-          <Avatar name={user.name} src={user.avatarUrl} size={32} />
+          <Avatar name={user.name} src={user.avatarUrl} size={34} className="ring-brand-50" />
         </button>
       </div>
     </div>

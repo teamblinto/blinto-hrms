@@ -13,9 +13,18 @@ import { afterEach } from 'vitest';
  *
  * Raised rather than reached for per assertion: it changes only the patience, never what is
  * asserted. A test that passes in a second still passes in a second; one that is genuinely
- * broken still fails, four seconds later.
+ * broken still fails, nine seconds later.
+ *
+ * Raised again, from five seconds, when the dashboard redesign made the application shell
+ * heavier: the sidebar and top bar now carry a dozen icon assets, and the dashboard mounts
+ * six panels and five queries rather than three. Nothing renders slowly enough to notice in a
+ * browser, but twenty-three jsdom workers competing for one machine do — and the symptom was
+ * a *different* full-application test timing out on each run, which is precisely the
+ * uninformative failure this setting exists to prevent. It stays below the fifteen-second
+ * `testTimeout` in `vite.config.ts`, or a slow `findBy*` would spend the whole test budget
+ * waiting and report the less useful of the two errors.
  */
-configure({ asyncUtilTimeout: 5_000 });
+configure({ asyncUtilTimeout: 10_000 });
 
 /*
  * jsdom implements no ResizeObserver, and a component that measures itself is not wrong for

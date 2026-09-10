@@ -331,6 +331,7 @@ export function toCalendarEvent(entry: ApiCalendarEntry): CalendarEvent {
     ...(entry.audienceLabel ? { visibility: entry.audienceLabel } : {}),
     ...(entry.description ? { description: entry.description } : {}),
     color: entry.color,
+    person: entry.person ? toPerson(entry.person) : null,
     editable: entry.editable,
   };
 }
