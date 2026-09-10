@@ -303,6 +303,14 @@ export interface CalendarEvent {
   description?: string;
   /** Chip fill, decided by the server so a new leave type needs no client change. */
   color: string;
+  /**
+   * Whose entry it is, for the two kinds that belong to somebody: leave and anniversaries.
+   * Null for holidays and company events, which belong to the organisation.
+   *
+   * Carried so a panel can show a face beside a name without a second request. The month
+   * grid ignores it -- a cell has room for a chip and nothing else.
+   */
+  person: Person | null;
   /** True only for company events; everything else is managed where it lives. */
   editable: boolean;
 }

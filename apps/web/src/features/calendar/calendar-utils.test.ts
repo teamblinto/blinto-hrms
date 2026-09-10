@@ -19,6 +19,9 @@ function entry(
     editable: false,
     endDate: overrides.date,
     kind: 'leave',
+    // Null rather than a person: the month grid never reads it, and a fixture that carried
+    // one would suggest it did.
+    person: null,
     sourceId: overrides.id,
     title: 'Entry',
     ...overrides,

@@ -46,6 +46,15 @@
   --color-warning-500: #b4a145;
   --color-warning-600: #f58f29;
   --color-warning-900: #271902;
+  /*
+   * The design's `cyan/500`, used by exactly one thing: the fourth quick-action chip.
+   *
+   * Named `accent` rather than `cyan` on purpose — Tailwind ships a `cyan` palette of its
+   * own, and redefining `--color-cyan-500` would silently change the meaning of `text-cyan-500`
+   * anywhere it is ever used.
+   */
+  --color-accent-500: #04ade5;
+
   --color-danger-50: #fee2e2;
   --color-danger-500: #ba1a1a;
   --color-danger-700: #991b1b;
@@ -61,6 +70,15 @@
 
   /* Layout */
   --spacing-sidebar: 232px;
+  /*
+   * Height of the window-wide top bar.
+   *
+   * A token rather than a literal because three places have to agree on it: the bar's own
+   * height, the offset the sticky sidebar starts at, and the height that sidebar subtracts
+   * from the viewport. They were a hand-copied `78px` in each, and the sidebar drifting a
+   * few pixels under the bar is exactly the kind of thing nobody notices until it scrolls.
+   */
+  --spacing-topbar: 78px;
   --shadow-field: 5px 2px 10px 3px rgb(0 0 0 / 0.05);
 
   /*
