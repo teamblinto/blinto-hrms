@@ -127,7 +127,10 @@ describe('App', () => {
     renderApp('/dashboard');
 
     expect(await screen.findByRole('heading', { name: /today’s status/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /leave balances/i })).toBeInTheDocument();
+    // A second panel, so the assertion is about the dashboard composing rather than about
+    // one card rendering. The per-leave-type balances moved to My Leaves with the redesign;
+    // the hero carries the headline figure and Quick Actions is what replaced the card here.
+    expect(screen.getByRole('heading', { name: /quick actions/i })).toBeInTheDocument();
   });
 
   it('signs in with credentials and lands on the dashboard', async () => {
@@ -296,10 +299,12 @@ describe('App', () => {
     });
     renderApp('/dashboard');
 
-    // No ambiguity about which card these came from: an employee is not shown Late Today,
-    // so the only lateness anywhere on this page is their own.
-    expect(await screen.findByText('Late')).toBeInTheDocument();
-    expect(screen.getByText('18m late')).toBeInTheDocument();
+    // Scoped to the card, because the hero tile now carries the same verdict at a glance.
+    // The minutes are this card's alone -- the hero deliberately does not repeat them.
+    const status = await screen.findByRole('region', { name: /today’s status/i });
+
+    expect(within(status).getByText('Late')).toBeInTheDocument();
+    expect(within(status).getByText('18m late')).toBeInTheDocument();
   });
 
   it('separates the grace period from being on time', async () => {
@@ -318,7 +323,11 @@ describe('App', () => {
     });
     renderApp('/dashboard');
 
-    expect(await screen.findByText('Within Grace')).toBeInTheDocument();
+    const status = await screen.findByRole('region', { name: /today’s status/i });
+
+    expect(within(status).getByText('Within Grace')).toBeInTheDocument();
+    // Absence is asserted across the whole page, which is the stronger claim: nothing
+    // anywhere may tell them they were on time.
     expect(screen.queryByText('On Time')).not.toBeInTheDocument();
     // Nothing to charge them for: the grace period is granted, not counted.
     expect(screen.queryByText(/late$/)).not.toBeInTheDocument();

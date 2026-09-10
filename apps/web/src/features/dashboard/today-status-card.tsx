@@ -1,10 +1,9 @@
-import checkCircle from '@/assets/icons/check-circle-green.svg';
-import checkInIcon from '@/assets/icons/check-in.svg';
-import checkOutIcon from '@/assets/icons/check-out.svg';
-import stopwatch from '@/assets/icons/stopwatch.svg';
-import { Badge } from '@/components/ui/badge';
+import clockInIcon from '@/assets/icons/clock-in.svg';
+import clockOutIcon from '@/assets/icons/clock-out.svg';
+import statusActive from '@/assets/icons/status-active.svg';
+import workingHours from '@/assets/icons/working-hours.svg';
 import { Button } from '@/components/ui/button';
-import { Card, CardHeader } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import type { ArrivalVerdict, TodayStatus } from '@/data/types';
 import { cn } from '@/lib/cn';
@@ -13,21 +12,24 @@ import { formatDuration } from '@/lib/format';
 /**
  * The badge on your own check-in, one per verdict.
  *
- * This is where an employee learns they were late, and it is the only place they do: the
- * Late Today panel names colleagues and belongs to HR. So the three outcomes are told apart
- * here rather than collapsed -- being inside the grace period is not the same as being on
- * time, and being told "On Time" on a morning the policy recorded as grace teaches somebody
- * their arrival was earlier than it was.
+ * This is where an employee learns they were late, and it is the only place they do: the Late
+ * Today panel names colleagues and belongs to HR. So the three outcomes are told apart here
+ * rather than collapsed -- being inside the grace period is not the same as being on time,
+ * and being told "On Time" on a morning the policy recorded as grace teaches somebody their
+ * arrival was earlier than it was.
  *
- * Solid fills, matching the "Completed" badge on the row below rather than the pale pills
- * used in tables: this card is read at a glance from across a phone screen.
+ * Solid fills, matching the design's pills rather than the tinted badges used in tables: this
+ * card is read at a glance from across a phone screen.
  */
 const ARRIVAL_BADGE: Record<ArrivalVerdict, { label: string; className: string }> = {
-  'on-time': { label: 'On Time', className: 'bg-success-600 text-white' },
-  grace: { label: 'Within Grace', className: 'bg-warning-600 text-white' },
-  late: { label: 'Late', className: 'bg-red-200 text-green-500 ' },
+  grace: { className: 'bg-warning-600 text-white', label: 'Within Grace' },
+  late: { className: 'bg-danger-500 text-white', label: 'Late' },
+  'on-time': { className: 'bg-success-600 text-white', label: 'On Time' },
   // No verdict on the record. Saying nothing beats guessing, and guessing here meant "Late".
-  unknown: { label: 'Checked In', className: '' },
+  unknown: {
+    className: 'bg-surface-subtle text-ink-600 ring-1 ring-line-300',
+    label: 'Checked In',
+  },
 };
 
 export interface TodayStatusCardProps {
@@ -45,48 +47,72 @@ export function TodayStatusCard({
 }: TodayStatusCardProps): React.JSX.Element {
   const checkedIn = status.checkInAt !== null;
   const checkedOut = status.checkOutAt !== null;
+  const arrival = ARRIVAL_BADGE[status.arrival];
 
   return (
-    <Card className={className}>
-      <div className="flex h-full flex-col p-6">
-        <CardHeader title="Today’s Status" size="lg" />
+    /*
+      A named region, not just a card.
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-          <p className="flex items-center gap-2 text-base text-ink-700">
-            <Icon src={stopwatch} size={16} />
-            <span>Working Hours:</span>
-            <strong className="font-semibold text-ink-800">{status.workingHours}</strong>
-          </p>
-          <p className="flex items-center gap-2 text-base text-ink-700">
-            <span>Status:</span>
-            <Badge tone="success" className="gap-1 px-2.5">
-              <Icon src={checkCircle} size={12} />
-              {status.active ? 'Active' : 'Away'}
-            </Badge>
-          </p>
+      The arrival verdict now appears twice on the dashboard — once as a glance on the hero
+      tile and once here with the time and the minutes beside it, which is what the design
+      asks for. That makes "is the employee told they were within grace" a question about a
+      particular panel rather than about the page, and a landmark is what lets both a screen
+      reader and a test address this one.
+    */
+    <Card
+      role="region"
+      aria-labelledby="today-status-heading"
+      className={cn('flex flex-col', className)}
+    >
+      <div className="flex h-full flex-col gap-6 p-5 sm:p-6">
+        <div className="flex flex-col gap-2">
+          <h2
+            id="today-status-heading"
+            className="font-display text-xl leading-tight font-semibold tracking-tight text-ink-900 sm:text-2xl"
+          >
+            Today’s Status
+          </h2>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="flex items-center gap-2 text-base text-ink-500">
+              <Icon src={workingHours} size={16} />
+              <span>Working Hours:</span>
+              <strong className="font-medium text-ink-900">{status.workingHours}</strong>
+            </p>
+            <p className="flex items-center gap-3 text-base text-ink-500">
+              <span>Status:</span>
+              <span className="inline-flex items-center gap-1 rounded-lg border border-line-200 bg-white py-1 pr-2 pl-1 text-sm text-ink-500">
+                <Icon src={statusActive} size={16} className={cn(!status.active && 'grayscale')} />
+                {status.active ? 'Active' : 'Away'}
+              </span>
+            </p>
+          </div>
         </div>
 
-        <ul className="mt-6 flex flex-col gap-4">
+        <ul className="flex flex-1 flex-col gap-4">
           <ClockRow
-            icon={checkInIcon}
+            icon={clockInIcon}
             title="Check In"
             detail={status.checkInAt ?? 'Not Yet'}
+            // The row that still needs doing is the one drawn in brand colours. Before any
+            // clock-in that is this one; afterwards it moves to Check Out.
             highlighted={!checkedIn}
             trailing={
               checkedIn ? (
-                <div className="flex flex-col items-end gap-1">
-                  <Badge
-                    tone={status.arrival === 'unknown' ? 'neutral' : 'success'}
-                    className={ARRIVAL_BADGE[status.arrival].className}
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <span
+                    className={cn(
+                      'rounded-full px-4 py-2 text-xs font-medium whitespace-nowrap',
+                      arrival.className,
+                    )}
                   >
-                    {ARRIVAL_BADGE[status.arrival].label}
-                  </Badge>
+                    {arrival.label}
+                  </span>
                   {/*
-                    How late, directly under the word Late.
-                    Measured from "Late after", so the grace period the policy grants is not
-                    charged back -- the same figure, from the same calculation, that HR reads
-                    on their own panel. Rendered only when there is one, which is only ever
-                    on a late day.
+                    How late, directly under the word Late. Measured from "Late after", so the
+                    grace period the policy grants is not charged back -- the same figure, from
+                    the same calculation, that HR reads on their own panel. Rendered only when
+                    there is one, which is only ever on a late day.
                   */}
                   {status.minutesLate === null ? null : (
                     <span className="text-xs font-semibold text-danger-700 tabular-nums">
@@ -95,24 +121,29 @@ export function TodayStatusCard({
                   )}
                 </div>
               ) : (
-                <Button size="sm" onClick={onCheckIn}>
+                <Button size="sm" className="shrink-0 rounded-2xl" onClick={onCheckIn}>
                   Check In
                 </Button>
               )
             }
           />
           <ClockRow
-            icon={checkOutIcon}
+            icon={clockOutIcon}
             title="Check Out"
             detail={status.checkOutAt ?? 'Not Yet'}
             highlighted={checkedIn && !checkedOut}
             trailing={
               checkedOut ? (
-                <Badge tone="success" className="bg-success-600 text-white">
+                <span className="shrink-0 rounded-full bg-success-600 px-4 py-2 text-xs font-medium whitespace-nowrap text-white">
                   Completed
-                </Badge>
+                </span>
               ) : (
-                <Button size="sm" onClick={onCheckOut} disabled={!checkedIn}>
+                <Button
+                  size="sm"
+                  className="shrink-0 rounded-2xl"
+                  onClick={onCheckOut}
+                  disabled={!checkedIn}
+                >
                   Check Out
                 </Button>
               )
@@ -142,18 +173,16 @@ function ClockRow({
   return (
     <li
       className={cn(
-        'flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4 transition-colors',
-        highlighted ? 'border-brand-500 bg-brand-50/60' : 'border-line-400 bg-white',
+        'flex flex-1 flex-wrap items-center gap-4 rounded-2xl border p-4 transition-colors duration-200',
+        highlighted ? 'border-brand-500 bg-brand-50' : 'border-line-200 bg-white',
       )}
     >
-      <div className="flex items-center gap-4">
-        <span className="flex size-10 items-center justify-center rounded-lg bg-brand-50">
-          <Icon src={icon} size={20} />
-        </span>
-        <div>
-          <p className="text-base font-semibold text-ink-800">{title}</p>
-          <p className="text-sm text-ink-300">{detail}</p>
-        </div>
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-[10px] border border-line-200 bg-white shadow-card">
+        <Icon src={icon} size={20} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-base font-medium text-ink-900">{title}</p>
+        <p className="truncate text-sm text-ink-500">{detail}</p>
       </div>
       {trailing}
     </li>

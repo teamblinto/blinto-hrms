@@ -1,4 +1,4 @@
-import usersIcon from '@/assets/icons/users.svg';
+import workforceHeading from '@/assets/icons/workforce-heading.svg';
 import { Avatar } from '@/components/ui/avatar';
 import { DotLegend, Tag } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
@@ -34,100 +34,83 @@ export function WorkforceStatusCard({
   presentCount,
 }: WorkforceStatusCardProps): React.JSX.Element {
   return (
-    <Card className={className}>
-      <div className="flex h-full flex-col p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-300 pb-4">
-          <h2 className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-ink-800 sm:text-2xl">
-            <Icon src={usersIcon} size={20} className="h-3 w-5" />
-            Workforce Status
-          </h2>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
-            <DotLegend color="var(--color-brand-500)" className="text-xs text-brand-500">
-              {`${presentCount} Present`}
-            </DotLegend>
-            <DotLegend
-              color={onLeaveCount > 0 ? 'var(--color-warning-600)' : 'var(--color-ink-400)'}
-              className="text-xs text-ink-600"
-            >
-              {`${onLeaveCount} On Leave`}
-            </DotLegend>
-          </div>
+    <Card className={cn('flex flex-col overflow-hidden', className)}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-300 p-5">
+        <h2 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight text-ink-800 sm:text-[22px]">
+          <Icon src={workforceHeading} size={24} className="h-3 w-6" />
+          Workforce Status
+        </h2>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-bold">
+          <DotLegend color="var(--color-brand-650)" className="text-xs text-brand-650">
+            {`${String(presentCount)} Present`}
+          </DotLegend>
+          <DotLegend color="var(--color-ink-400)" className="text-xs font-semibold text-ink-600">
+            {`${String(onLeaveCount)} On Leave`}
+          </DotLegend>
         </div>
-
-        {/*
-          Bounded and scrollable rather than growing with the roster.
-
-          The card sits in a two-up grid beside Late Today, and both stretch to the taller of
-          them: thirty employees made this one several screens long and dragged its neighbour
-          down with it. A ceiling keeps the dashboard the shape it was designed as, and the
-          people worth seeing are sorted to the top of the list anyway.
-
-          A plain max-height rather than flex-1, deliberately. Filling the leftover space
-          would look tidier when the neighbouring card is taller, but it makes the height
-          depend on how the grid row resolves -- and a flex item with a zero basis and no
-          minimum can collapse outright in a container whose own height came from its
-          content. The cap alone always behaves the same way: grow to the content, stop, then
-          scroll. About five rows at 66px each.
-
-          The negative margin and matching padding keep the scrollbar clear of the text
-          rather than overlapping the tags on the right.
-
-          Shorter on a phone, and that is the opposite of what it looks like it should be.
-          The cards sit side by side from sm up, where the cap stops one stretching the other;
-          below sm they stack, so a card's height is simply how far somebody has to scroll to
-          reach the next one. Four cards at half a screen each is a long way down, so the list
-          gives up a row rather than the page giving up its shape. Nothing is lost either way
-          -- the list still scrolls, and the people who are actually in are sorted to the top
-          of it.
-        */}
-        <ul className="scrollbar-thin -mr-2 max-h-64 overflow-y-auto pr-2 sm:max-h-80">
-          {members.map((member) => {
-            // Present is the thing this panel is for, so it is the only state drawn at full
-            // strength. Everyone else recedes rather than disappears -- they are still on the
-            // roster, they are just not the answer to "who is in".
-            const present = member.state === 'clocked-in';
-            const tag = PRESENCE_TAG[member.state];
-
-            return (
-              <li
-                key={member.id}
-                className="flex items-center justify-between gap-4 border-b border-line-300 py-3 last:border-b-0"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <Avatar
-                    name={member.name}
-                    src={member.avatarUrl}
-                    size={40}
-                    className={cn(!present && 'opacity-55')}
-                  />
-                  <div className="min-w-0">
-                    <p
-                      className={cn(
-                        'truncate text-sm',
-                        present ? 'font-bold text-ink-800' : 'font-medium text-ink-400',
-                      )}
-                    >
-                      {member.name}
-                    </p>
-                    <p
-                      className={cn('truncate text-xs', present ? 'text-ink-400' : 'text-ink-300')}
-                    >
-                      {member.title}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 flex-col items-end gap-1">
-                  <Tag tone={tag.tone}>{tag.label}</Tag>
-                  <span className={cn('text-xs', present ? 'text-ink-600' : 'text-ink-400')}>
-                    {member.detail}
-                  </span>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
       </div>
+
+      {/*
+        Bounded and scrollable rather than growing with the roster.
+
+        The card sits in a row of two or three that all stretch to the tallest of them, so
+        thirty employees would drag its neighbours down with it. A ceiling keeps the dashboard
+        the shape it was designed as, and the people worth seeing are sorted to the top of the
+        list anyway.
+
+        A plain max-height rather than flex-1, deliberately. Filling the leftover space would
+        look tidier when a neighbouring card is taller, but it makes the height depend on how
+        the grid row resolves -- and a flex item with a zero basis and no minimum can collapse
+        outright in a container whose own height came from its content. The cap alone always
+        behaves the same way: grow to the content, stop, then scroll.
+      */}
+      <ul className="scrollbar-thin max-h-[22rem] flex-1 overflow-y-auto">
+        {members.map((member) => {
+          // Present is the thing this panel is for, so it is the only state drawn at full
+          // strength. Everyone else recedes rather than disappears -- they are still on the
+          // roster, they are just not the answer to "who is in".
+          const present = member.state === 'clocked-in';
+          const tag = PRESENCE_TAG[member.state];
+
+          return (
+            <li
+              key={member.id}
+              className="flex items-center justify-between gap-4 border-t border-line-300 p-4 first:border-t-0"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <Avatar
+                  name={member.name}
+                  src={member.avatarUrl}
+                  size={40}
+                  className={cn(!present && 'opacity-55')}
+                />
+                <div className="min-w-0">
+                  <p
+                    className={cn(
+                      'truncate text-[13px] leading-4.5',
+                      present ? 'font-bold text-ink-800' : 'font-medium text-ink-400',
+                    )}
+                  >
+                    {member.name}
+                  </p>
+                  <p className={cn('truncate text-xs', present ? 'text-ink-600' : 'text-ink-300')}>
+                    {member.title}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                <Tag tone={tag.tone}>{tag.label}</Tag>
+                <span
+                  className={cn('text-xs font-semibold', present ? 'text-ink-600' : 'text-ink-400')}
+                >
+                  {member.detail}
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </Card>
   );
 }

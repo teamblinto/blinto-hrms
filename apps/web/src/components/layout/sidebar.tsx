@@ -1,7 +1,9 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 
-import logo from '@/assets/icons/logo-blinto.svg';
+import navLogout from '@/assets/icons/nav-logout.svg';
+import navSettings from '@/assets/icons/nav-settings.svg';
 import { navItemsFor, ROUTES } from '@/app/navigation';
+import { Icon } from '@/components/ui/icon';
 import { useNotificationCounts } from '@/data/queries';
 import { useSession } from '@/features/auth/session-context';
 import type { Role } from '@/data/types';
@@ -9,128 +11,184 @@ import { cn } from '@/lib/cn';
 
 export interface SidebarProps {
   role: Role;
+  /**
+   * Collapsed to the icon rail. Desktop only — the mobile drawer always shows labels,
+   * because it is summoned deliberately and then covers the page either way.
+   */
+  collapsed: boolean;
   /** Mobile drawer state — the sidebar is permanently visible from `lg` up. */
   open: boolean;
   onNavigate: () => void;
 }
 
-/*
- * A nav item, active or not.
+/**
+ * A nav item, in whichever of its three states.
  *
- * The active state is a white card with a brand accent bar down its left edge. The bar is
- * what makes "where am I" answerable from the corner of the eye -- a background change
- * alone is easy to miss in a list of eight, and the vertical rule reads as a position in a
- * way a fill does not.
+ * The active item is a white card on the sidebar's tinted ground, which is the design's own
+ * treatment and does the work an accent bar used to: white against `#fafafa` is legible from
+ * the corner of the eye at any width, and it survives the collapse to a rail where a 3px bar
+ * beside a centred icon would not.
  *
- * Inactive items shift 2px right on hover rather than only tinting: the movement points
- * toward the content the item leads to.
+ * Icons are exported Figma SVGs rendered as images, so they carry their own `#45474C`.
+ * `brightness-0` is what turns that into the black the active item uses — a filter rather
+ * than a second export, so every item needs exactly one asset.
  */
-function itemClass({ isActive }: { isActive: boolean }): string {
+function itemClass(isActive: boolean, collapsed: boolean): string {
   return cn(
-    'relative block rounded-xl px-4 py-2.5 text-base transition-all duration-200 ease-out',
-    'before:absolute before:top-1/2 before:left-0 before:h-0 before:w-0.75 before:-translate-y-1/2',
-    'before:rounded-r-full before:bg-brand-500 before:transition-all before:duration-200',
+    'group relative flex items-center rounded-lg transition-all duration-200 ease-out',
+    /*
+     * Tighter than the design's `px-16`, and the labels are why.
+     *
+     * The Figma sidebar carries five short words — Dashboard, Leaves, Payroll, Calendar,
+     * Announcements — while this application has eight, two of which ("Team Operations",
+     * "Leave History") are a good deal longer, and several also carry an unread count. At
+     * 16px with 16px of padding inside a 240px column they truncated to "Team Ope…", which
+     * reads as a rendering fault rather than as a design.
+     *
+     * Narrowing the padding and dropping the label a point buys the ~30px that makes every
+     * item fit whole, at a width the design fixes. The alternative was abbreviating the
+     * sections, which would have made the sidebar disagree with the page headings they lead
+     * to.
+     */
+    collapsed ? 'justify-center px-3 py-3' : 'gap-2 px-3 py-2',
     isActive
-      ? 'bg-white font-semibold text-brand-700 shadow-card before:h-5'
-      : 'text-ink-700 hover:translate-x-0.5 hover:bg-white/80 hover:text-ink-900',
+      ? 'bg-white font-semibold text-ink-900 shadow-card'
+      : 'font-normal text-ink-600 hover:bg-white/70 hover:text-ink-900',
   );
 }
 
-export function Sidebar({ onNavigate, open, role }: SidebarProps): React.JSX.Element {
+export function Sidebar({ collapsed, onNavigate, open, role }: SidebarProps): React.JSX.Element {
   const counts = useNotificationCounts();
   const { signOut } = useSession();
   const navigate = useNavigate();
+
+  function signOutAndLeave(): void {
+    onNavigate();
+    // Replaced rather than pushed, so Back does not return to a page the session no longer
+    // reaches and bounce straight out again.
+    void signOut().then(() => navigate(ROUTES.login, { replace: true }));
+  }
 
   return (
     <aside
       id="app-sidebar"
       className={cn(
-        'fixed inset-y-0 left-0 z-40 flex w-sidebar flex-col justify-between overflow-y-auto',
-        // A hairline right border as well as the tint: without it the sidebar and the page
-        // are two whites meeting with nothing to separate them on a bright display.
-        'scrollbar-thin border-r border-line-200 bg-surface-muted p-6 lg:p-8',
-        'transition-transform duration-300 ease-out lg:translate-x-0',
-        open ? 'translate-x-0 shadow-float' : '-translate-x-full',
+        // A rounded card on the page rather than a full-height column, which is how the
+        // design draws it: the top bar spans the window and the sidebar sits under it as
+        // one more surface, inset from the edge.
+        'flex flex-col justify-between overflow-y-auto rounded-2xl bg-surface-muted',
+        'scrollbar-thin transition-[width,transform] duration-300 ease-out',
+        // Below `lg` it leaves the flow and becomes an overlay drawer. Labels are always
+        // shown there: it is opened on purpose and dismissed on the first tap.
+        'fixed inset-y-0 left-0 z-40 w-66 rounded-none p-6 shadow-float',
+        'lg:sticky lg:top-[calc(var(--spacing-topbar)+1.5rem)] lg:z-auto lg:rounded-2xl lg:shadow-none',
+        'lg:h-[calc(100dvh-var(--spacing-topbar)-3rem)] lg:translate-x-0',
+        collapsed ? 'lg:w-21 lg:p-3' : 'lg:w-60 lg:p-5',
+        open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
       )}
     >
-      <div className="flex flex-col gap-12">
-        <NavLink to={ROUTES.dashboard} onClick={onNavigate} aria-label="Blinto home">
-          <img
-            src={logo}
-            alt="Blinto"
-            width={168}
-            height={40}
-            className="h-10 w-auto transition-opacity duration-200 hover:opacity-80"
-          />
-        </NavLink>
+      <nav aria-label="Main">
+        <ul className="flex flex-col gap-2">
+          {navItemsFor(role).map((item) => {
+            const unread = item.category ? (counts.data?.byCategory[item.category] ?? 0) : 0;
 
-        <nav aria-label="Main">
-          <ul className="flex flex-col gap-1">
-            {navItemsFor(role).map((item) => {
-              const unread = item.category ? (counts.data?.byCategory[item.category] ?? 0) : 0;
+            return (
+              <li key={item.to}>
+                <NavLink
+                  to={item.to}
+                  onClick={onNavigate}
+                  // The label is the accessible name in both states, so the rail is not a
+                  // row of unnamed buttons to a screen reader. `title` gives sighted users
+                  // the same thing on hover once the text is gone.
+                  title={collapsed ? item.label : undefined}
+                  className={({ isActive }) => cn(itemClass(isActive, collapsed), 'lg:w-full')}
+                >
+                  {({ isActive }) => (
+                    <>
+                      <span className="relative flex shrink-0 items-center justify-center">
+                        <Icon
+                          src={item.icon}
+                          size={24}
+                          className={cn(isActive && 'brightness-0')}
+                        />
+                        {/*
+                          Collapsed, the count has nowhere to sit without covering the glyph,
+                          so it becomes a dot. It still says "there is something here", which
+                          is the part that matters at this width; the number returns with the
+                          label.
+                        */}
+                        {collapsed && unread > 0 ? (
+                          <span
+                            aria-hidden="true"
+                            className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-brand-500 ring-2 ring-surface-muted"
+                          />
+                        ) : null}
+                      </span>
 
-              return (
-                <li key={item.to}>
-                  <NavLink to={item.to} onClick={onNavigate} className={itemClass}>
-                    <span className="flex items-center justify-between gap-2">
-                      {item.label}
-                      {/* Unread in this section. Cleared by visiting the page, which is
-                          what the number is claiming there is a reason to do. */}
+                      <span className={cn('flex-1 truncate text-sm', collapsed && 'lg:hidden')}>
+                        {item.label}
+                      </span>
+
+                      {/* Unread in this section. Cleared by visiting the page, which is what
+                          the number is claiming there is a reason to do. */}
                       {unread > 0 ? (
                         <span
                           aria-label={`${String(unread)} unread`}
-                          className="flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-500 px-1.5 text-xs font-bold text-white shadow-brand"
+                          className={cn(
+                            'flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-500 px-1.5 text-xs font-bold text-white shadow-brand',
+                            collapsed && 'lg:hidden',
+                          )}
                         >
                           {unread > 9 ? '9+' : unread}
                         </span>
                       ) : null}
-                    </span>
-                  </NavLink>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      </div>
+                    </>
+                  )}
+                </NavLink>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
 
       {/*
-        Settings and sign-out sit together at the foot of the sidebar, away from the sections.
-        Neither is a place in the app the way the nav items are, and sign-out in particular
-        wants distance from anything clicked routinely.
+        Sign-out and Settings sit together at the foot, away from the sections. Neither is a
+        place in the app the way the nav items are.
+
+        The order is the design's: Log out above Settings. It is worth knowing that is
+        deliberate rather than a slip here, because the conventional arrangement puts the
+        destructive item last.
       */}
-      <div className="flex flex-col gap-1">
+      <div className="mt-6 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={signOutAndLeave}
+          title={collapsed ? 'Log out' : undefined}
+          className={cn(
+            itemClass(false, collapsed),
+            'w-full text-left',
+            // Danger colouring only on hover: it is a destructive action, but a red item
+            // sitting in the sidebar all day reads as a warning about something being wrong.
+            'hover:bg-danger-50 hover:text-danger-700',
+          )}
+        >
+          <Icon src={navLogout} size={24} />
+          <span className={cn('text-sm', collapsed && 'lg:hidden')}>Log out</span>
+        </button>
+
         <NavLink
           to={ROUTES.settings}
           onClick={onNavigate}
-          className={({ isActive }) =>
-            cn(
-              'rounded-xl px-4 py-2.5 text-base transition-all duration-200 ease-out',
-              isActive
-                ? 'bg-white font-semibold text-brand-700 shadow-card'
-                : 'text-ink-700 hover:translate-x-0.5 hover:bg-white/80 hover:text-ink-900',
-            )
-          }
+          title={collapsed ? 'Settings' : undefined}
+          className={({ isActive }) => cn(itemClass(isActive, collapsed), 'w-full')}
         >
-          Settings
-        </NavLink>
-
-        <button
-          type="button"
-          onClick={() => {
-            onNavigate();
-            // Replaced rather than pushed, so Back does not return to a page the session no
-            // longer reaches and bounce straight out again.
-            void signOut().then(() => navigate(ROUTES.login, { replace: true }));
-          }}
-          className={cn(
-            'rounded-xl px-4 py-2.5 text-left text-base transition-all duration-200 ease-out',
-            // Danger colouring only on hover: it is a destructive action, but a red item
-            // sitting in the sidebar all day reads as a warning about something being wrong.
-            'text-ink-700 hover:translate-x-0.5 hover:bg-danger-50 hover:text-danger-700',
+          {({ isActive }) => (
+            <>
+              <Icon src={navSettings} size={24} className={cn(isActive && 'brightness-0')} />
+              <span className={cn('text-sm', collapsed && 'lg:hidden')}>Settings</span>
+            </>
           )}
-        >
-          Log out
-        </button>
+        </NavLink>
       </div>
     </aside>
   );

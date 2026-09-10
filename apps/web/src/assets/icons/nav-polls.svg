@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="polls">
+<path id="Vector" opacity="0.4" d="M3.75 8C3.75 5.37868 3.75 4.06802 4.56802 3.25C5.38604 2.43198 6.6967 2.43198 9.31802 2.43198H14.682C17.3033 2.43198 18.614 2.43198 19.432 3.25C20.25 4.06802 20.25 5.37868 20.25 8V16C20.25 18.6213 20.25 19.932 19.432 20.75C18.614 21.568 17.3033 21.568 14.682 21.568H9.31802C6.6967 21.568 5.38604 21.568 4.56802 20.75C3.75 19.932 3.75 18.6213 3.75 16V8Z" fill="#45474C"/>
+<path id="Vector_2" d="M3.75 12C3.75 7.75736 3.75 5.63604 5.06802 4.31802C6.38604 3 8.50736 3 12.75 3C16.9926 3 19.114 3 20.432 4.31802C21.75 5.63604 21.75 7.75736 21.75 12C21.75 16.2426 21.75 18.364 20.432 19.682C19.114 21 16.9926 21 12.75 21C8.50736 21 6.38604 21 5.06802 19.682C3.75 18.364 3.75 16.2426 3.75 12Z" stroke="#45474C" stroke-width="1.5" stroke-linejoin="round"/>
+<path id="Vector_3" d="M8.25 16V11.5" stroke="#45474C" stroke-width="1.5" stroke-linecap="round"/>
+<path id="Vector_4" d="M12.75 16V8" stroke="#45474C" stroke-width="1.5" stroke-linecap="round"/>
+<path id="Vector_5" d="M17.25 16V13.5" stroke="#45474C" stroke-width="1.5" stroke-linecap="round"/>
+</g>
+</svg>
