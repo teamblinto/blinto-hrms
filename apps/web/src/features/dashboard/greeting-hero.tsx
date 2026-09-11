@@ -49,8 +49,8 @@ const ARRIVAL_BADGE: Record<ArrivalVerdict, { label: string; className: string }
 export interface GreetingHeroProps {
   user: CurrentUser;
   status: TodayStatus;
-  /** The leave type the tile reports on — the first configured one, normally Annual. */
-  balance: LeaveBalance | undefined;
+  /** Every leave type this person holds, in the order the balances endpoint lists them. */
+  balances: readonly LeaveBalance[];
   className?: string;
 }
 
@@ -63,7 +63,7 @@ export interface GreetingHeroProps {
  * Status, the balance on the leave cards — so they are deliberately terse here.
  */
 export function GreetingHero({
-  balance,
+  balances,
   className,
   status,
   user,
@@ -137,26 +137,38 @@ export function GreetingHero({
           }
         />
 
+        {/*
+          One column per leave type, not the first type alone. A person with annual, casual
+          and sick leave has three balances, and a tile that showed one of them was answering
+          a question nobody asked. The columns wrap on a narrow tile rather than shrinking,
+          so a figure never loses its label.
+        */}
         <HeroTile
           label="Leave Balance"
           icon={calendarIcon}
           iconClassName="bg-success-50"
-          value={
-            balance ? (
-              <>
-                {balance.remaining}
-                <span className="font-normal text-ink-900/60">{`/${String(balance.total)}`}</span>
-              </>
+          body={
+            balances.length === 0 ? (
+              <p className="text-2xl leading-8 font-medium text-ink-900">—</p>
             ) : (
-              '—'
+              <ul
+                aria-label="Leave balances"
+                className="grid gap-x-3 gap-y-3 grid-cols-[repeat(auto-fit,minmax(72px,1fr))]"
+              >
+                {balances.map((balance) => (
+                  <li key={balance.kind} className="flex flex-col items-start gap-1.5">
+                    <p className="text-2xl leading-8 font-medium text-ink-900">
+                      {balance.remaining}
+                      <span className="font-normal text-ink-900/60">{`/${String(balance.total)}`}</span>
+                    </p>
+                    <span className="rounded-full bg-white/70 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-ink-700">
+                      {/* "Annual", not "Annual Leave": the tile is already headed Leave Balance. */}
+                      {balance.label.replace(/\s+leave$/i, '')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )
-          }
-          badge={
-            balance ? (
-              <span className="rounded-full bg-white/70 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-ink-700">
-                {balance.label}
-              </span>
-            ) : null
           }
         />
       </div>
@@ -168,11 +180,21 @@ interface HeroTileProps {
   label: string;
   icon: string;
   iconClassName: string;
-  value: React.ReactNode;
-  badge: React.ReactNode;
+  /** A single figure with its badge beside it. */
+  value?: React.ReactNode;
+  badge?: React.ReactNode;
+  /** Or the whole lower half, for a tile that shows more than one figure. */
+  body?: React.ReactNode;
 }
 
-function HeroTile({ badge, icon, iconClassName, label, value }: HeroTileProps): React.JSX.Element {
+function HeroTile({
+  badge,
+  body,
+  icon,
+  iconClassName,
+  label,
+  value,
+}: HeroTileProps): React.JSX.Element {
   return (
     // `bg-white/60` plus a blur, which is what makes the tile readable over an arbitrary
     // photograph. A solid fill would work too and would flatten the hero into two panels.
@@ -188,10 +210,12 @@ function HeroTile({ badge, icon, iconClassName, label, value }: HeroTileProps): 
           <Icon src={icon} size={20} />
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="text-2xl leading-8 font-medium text-ink-900">{value}</p>
-        {badge}
-      </div>
+      {body ?? (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-2xl leading-8 font-medium text-ink-900">{value}</p>
+          {badge}
+        </div>
+      )}
     </div>
   );
 }

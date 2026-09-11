@@ -111,7 +111,7 @@ export function DashboardPage(): React.JSX.Element {
         width between "half of 1100" and "all of 700" where that reads well.
       */}
       <div className="grid gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
-        <GreetingHero user={user} status={status} balance={balances[0]} />
+        <GreetingHero user={user} status={status} balances={balances} />
         <TodayStatusCard
           status={status}
           onCheckIn={() => {
