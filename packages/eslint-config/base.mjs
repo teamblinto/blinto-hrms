@@ -3,7 +3,16 @@ import eslintConfigPrettier from 'eslint-config-prettier';
 import tseslint from 'typescript-eslint';
 
 export const ignores = {
-  ignores: ['**/dist/**', '**/.turbo/**', '**/.vite/**', '**/*.config.{js,cjs,mjs,ts,cts,mts}'],
+  ignores: [
+    '**/dist/**',
+    '**/.turbo/**',
+    '**/.vite/**',
+    '**/*.config.{js,cjs,mjs,ts,cts,mts}',
+    // tsup bundles its config to `tsup.config.bundled_<id>.mjs` for a moment while a build
+    // runs, and turbo runs a package's lint beside its build. ESLint would list the file and
+    // then fail to open it once tsup had deleted it -- a race, not a lint problem.
+    '**/*.config.bundled_*.{js,cjs,mjs}',
+  ],
 };
 
 export default tseslint.config(
