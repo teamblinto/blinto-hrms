@@ -9,7 +9,14 @@ import type {
 } from '@repo/types';
 import { ALL_PERMISSIONS } from '@repo/types';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsBoolean, IsIn, IsOptional, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsBoolean,
+  IsIn,
+  IsOptional,
+  ValidateNested,
+} from 'class-validator';
 
 export class PermissionChangeDto implements PermissionChange {
   @ApiProperty({ enum: ALL_PERMISSIONS, example: 'leave:approve' })
