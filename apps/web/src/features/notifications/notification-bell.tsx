@@ -31,7 +31,7 @@ const FILTERS: { label: string; value: NotificationCategory | 'all' }[] = [
 /** Where clicking a notification should take you. */
 const ROUTE_BY_CATEGORY: Record<NotificationCategory, string> = {
   ANNOUNCEMENT: ROUTES.announcements,
-  ATTENDANCE: ROUTES.dashboard,
+  ATTENDANCE: ROUTES.attendance,
   CALENDAR: ROUTES.calendar,
   LEAVE: ROUTES.leaves,
   WORKFORCE: ROUTES.workforce,
