@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import type { PermissionChange, PermissionOverride } from '@repo/types';
 
 import { resolveEmploymentDates } from './employment';
 import {
@@ -31,9 +32,11 @@ import {
   AttendancePolicyVersionEntity,
   EmployeeTypeEntity,
   UserEntity,
+  UserPermissionOverrideEntity,
   type User,
 } from '../../database/entities';
 import { Role, UserStatus } from '../../database/enums';
+import { ALL_PERMISSIONS } from '../rbac/permission';
 import { AuthErrorCode } from '../auth/auth.constants';
 
 export interface CreateUserInput {
@@ -173,6 +176,8 @@ export class UsersService {
     private readonly users: Repository<UserEntity>,
     @InjectRepository(EmployeeTypeEntity)
     private readonly employeeTypes: Repository<EmployeeTypeEntity>,
+    @InjectRepository(UserPermissionOverrideEntity)
+    private readonly overrides: Repository<UserPermissionOverrideEntity>,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -681,10 +686,68 @@ export class UsersService {
     return this.getById(id);
   }
 
+  /**
+   * Changes an access level, and forgets the exceptions made under the old one.
+   *
+   * The overrides were decisions about a person *in a role*: "this HR user may not touch the
+   * attendance policy", "this employee may approve leave". Moved to another role, the
+   * revocation names a capability the new role never had and the grant may be exactly what
+   * the new role already gives; neither means what it meant. Starting again from the new
+   * role's defaults is the only reading that cannot surprise anyone, and the screen that
+   * changes a level says so.
+   */
   async updateRole(id: string, role: Role): Promise<User> {
-    await this.users.update({ id }, { role });
+    await this.dataSource.transaction(async (manager) => {
+      await manager.getRepository(UserEntity).update({ id }, { role });
+      await manager.getRepository(UserPermissionOverrideEntity).delete({ userId: id });
+    });
 
     return this.getById(id);
+  }
+
+  /** This person's stored exceptions to their role's defaults, in catalogue order. */
+  async permissionOverridesFor(userId: string): Promise<PermissionOverride[]> {
+    const rows = await this.overrides.find({ where: { userId } });
+    const byPermission = new Map(rows.map((row) => [row.permission, row.granted]));
+
+    return ALL_PERMISSIONS.filter((permission) => byPermission.has(permission)).map(
+      (permission) => ({ permission, granted: byPermission.get(permission) === true }),
+    );
+  }
+
+  /**
+   * Applies a batch of changes to one person's overrides.
+   *
+   * Each change is one of three things: grant, revoke, or forget -- and "forget" (a null
+   * `granted`) is what returns the capability to the role's defaults, which is why the row is
+   * deleted rather than written as whatever the default happens to be. The stored table is
+   * then always exactly the set of differences, and a person on their defaults has no rows.
+   *
+   * One transaction, so a screen that flips several switches and saves once cannot be left
+   * half applied.
+   */
+  async setPermissionOverrides(
+    userId: string,
+    changes: readonly PermissionChange[],
+    changedById: string,
+  ): Promise<PermissionOverride[]> {
+    await this.dataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(UserPermissionOverrideEntity);
+
+      for (const change of changes) {
+        if (change.granted === null) {
+          await repository.delete({ userId, permission: change.permission });
+          continue;
+        }
+
+        await repository.upsert(
+          { userId, permission: change.permission, granted: change.granted, changedById },
+          { conflictPaths: ['userId', 'permission'] },
+        );
+      }
+    });
+
+    return this.permissionOverridesFor(userId);
   }
 
   async updateStatus(id: string, status: UserStatus): Promise<User> {

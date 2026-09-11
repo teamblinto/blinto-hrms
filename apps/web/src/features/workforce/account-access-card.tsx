@@ -14,6 +14,7 @@ import {
   useUpdateEmployeeRole,
   useUpdateEmployeeStatus,
 } from '@/data/queries';
+import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
 import { formatMediumDate } from '@/lib/format';
@@ -69,11 +70,21 @@ export function AccountAccessCard({
    * Each is also asked about *this* person, not just about the caller: the second half is
    * what stops HR reaching an administrator's account at all.
    */
+  // Each is also a capability, since the bound alone no longer says who may act: an
+  // administrator can hand the level switch to somebody, or take the state switch from HR.
   const mayManageLevel =
-    levels.length > 0 && canManageAccessLevelOf(actor.role, person.role) && !isSelf;
-  const mayManageState = canManageAccountStateOf(actor.role, person.role) && !isSelf;
+    can(actor, 'user:manage:roles') &&
+    levels.length > 0 &&
+    canManageAccessLevelOf(actor.role, person.role) &&
+    !isSelf;
+  const mayManageState =
+    can(actor, 'user:manage:status') && canManageAccountStateOf(actor.role, person.role) && !isSelf;
+  // Removal and restoration share the level bound -- whoever may not grant a level may not
+  // remove somebody who holds it -- but are their own capability.
+  const mayRemove =
+    can(actor, 'user:delete') && canManageAccessLevelOf(actor.role, person.role) && !isSelf;
 
-  if (!mayManageLevel && !mayManageState) {
+  if (!mayManageLevel && !mayManageState && !mayRemove) {
     return null;
   }
 
@@ -118,7 +129,7 @@ export function AccountAccessCard({
         </p>
       ) : null}
 
-      {removed ? (
+      {removed && !mayRemove ? null : removed ? (
         /*
          * A removed employee gets no access-level control. Changing what a former employee
          * may do is a meaningless action, and offering it invites somebody to try it and
@@ -253,7 +264,7 @@ export function AccountAccessCard({
             </div>
           ) : null}
 
-          {mayManageLevel ? (
+          {mayRemove ? (
             <div className="flex flex-col gap-2 border-t border-line-200 pt-5">
               <p className="text-[13px] font-medium text-ink-700">Remove from the organisation</p>
               <p className="text-xs leading-relaxed text-ink-500">

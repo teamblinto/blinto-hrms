@@ -128,7 +128,7 @@ export function AppShell(): React.JSX.Element {
 
       <div className="flex items-start gap-6 px-4 sm:px-6">
         <Sidebar
-          role={user.role}
+          user={user}
           collapsed={collapsed}
           open={drawerOpen}
           onNavigate={closeDrawer}

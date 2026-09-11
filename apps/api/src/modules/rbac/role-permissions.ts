@@ -1,7 +1,9 @@
 import type { Role as WireRole } from '@repo/types';
+import { effectivePermissions, ROLE_DEFAULT_PERMISSIONS } from '@repo/types';
 
+import type { UserPermissionOverrideEntity } from '../../database/entities/user-permission-override.entity';
 import { Role } from '../../database/enums';
-import { ALL_PERMISSIONS, Permission } from './permission';
+import type { Permission } from './permission';
 
 /**
  * Fails to compile if the persisted role enum and the published wire contract drift
@@ -11,73 +13,33 @@ type AssertAssignable<TSource extends TTarget, TTarget> = TSource;
 export type _RolesInSync = [AssertAssignable<Role, WireRole>, AssertAssignable<WireRole, Role>];
 
 /**
- * The single source of truth for what each role may do.
+ * What each role holds before anybody adjusts it.
  *
- * Keeping this in code rather than in the database means permission changes are
- * reviewed, versioned, and deployed like any other behaviour change, and authorization
- * costs no query. Swapping to database-backed roles later means replacing this lookup,
- * not rewriting the guards.
+ * The bundles themselves are defined in `@repo/types`, beside the catalogue, so the client
+ * can show "default for this role" without a second copy of the list. A role is the starting
+ * point for an account, not the last word: per-person overrides in `user_permission_overrides`
+ * are applied on top by {@link effectivePermissionsFor}, and that resolved list -- never the
+ * role -- is what the guards read.
  */
-/** Held by every role: acting on your own record. */
-const SELF_PERMISSIONS: readonly Permission[] = [
-  Permission.USER_READ_SELF,
-  Permission.USER_UPDATE_SELF,
-  Permission.ATTENDANCE_SELF,
-  Permission.LEAVE_SELF,
-  // Answering a poll is acting on your own record in the same sense: it is your own vote,
-  // and a poll the workforce could not answer would measure nothing.
-  Permission.POLL_VOTE,
-];
+export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = ROLE_DEFAULT_PERMISSIONS;
 
-export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
-  [Role.ADMIN]: ALL_PERMISSIONS,
-  // HR runs the day-to-day: the whole workforce, attendance corrections, leave
-  // decisions, and the configuration those depend on. What it deliberately lacks is the
-  // organisation's own structure, which stays with administrators.
-  //
-  // Two account-shaped powers HR does hold, both bounded by ASSIGNABLE_ROLES below
-  // rather than by the capability alone: granting access levels up to HR, and
-  // offboarding. Somebody joining or leaving is an HR event, not an administrative one.
-  // The bound is what matters -- any capability HR could point at an administrator's
-  // account would be a way around the split.
-  [Role.HR]: [
-    ...SELF_PERMISSIONS,
-    Permission.USER_READ_ANY,
-    Permission.USER_LIST,
-    Permission.USER_UPDATE_ANY,
-    Permission.SIGNUP_APPROVE,
-    // Bounded by ASSIGNABLE_ROLES exactly as the approval path is: HR may create an
-    // employee or an HR colleague, never an administrator.
-    Permission.USER_CREATE,
-    // Bounded: HR may grant EMPLOYEE or HR, never ADMIN, and may not change the level of
-    // an account that already holds ADMIN. See ASSIGNABLE_ROLES.
-    Permission.USER_MANAGE_ROLES,
-    // Bounded the same way: HR may offboard an employee, not an HR or admin account.
-    Permission.USER_DELETE,
-    // Bounded more tightly still. Switching an account off is governed by `outranks`,
-    // which requires a level strictly below the caller's -- so HR may disable an employee
-    // but not a colleague at its own level, and no administrator may disable another.
-    Permission.USER_MANAGE_STATUS,
-    Permission.ATTENDANCE_BOARD,
-    Permission.ATTENDANCE_READ_ANY,
-    Permission.ATTENDANCE_CORRECT,
-    Permission.LEAVE_READ_ANY,
-    Permission.LEAVE_APPROVE,
-    Permission.LEAVE_MANAGE_BALANCE,
-    Permission.CONFIG_LEAVE_TYPES,
-    Permission.CONFIG_HOLIDAYS,
-    Permission.CONFIG_ATTENDANCE_POLICY,
-    // HR runs internal communications: the broadcasts, the polls, and the shared calendar.
-    Permission.ANNOUNCEMENT_MANAGE,
-    Permission.POLL_MANAGE,
-    Permission.EVENT_MANAGE,
-    Permission.AUDIT_READ,
-  ],
-  // Employees can also see the workforce board, which the dashboard shows to everyone.
-  // The board only, not `ATTENDANCE_READ_ANY`: "who is in right now" is a shared fact,
-  // while "when did she arrive every day last month" is not.
-  [Role.EMPLOYEE]: [...SELF_PERMISSIONS, Permission.ATTENDANCE_BOARD],
-};
+/** A loaded user row with its overrides beside it, which is all resolution needs. */
+export interface ResolvableUser {
+  role: Role;
+  permissionOverrides?: readonly Pick<UserPermissionOverrideEntity, 'permission' | 'granted'>[];
+}
+
+/**
+ * The permissions a person actually holds: role defaults, then their overrides.
+ *
+ * The overrides are optional on the type because not every path that loads a user asks for
+ * the relation, and a missing relation must mean "on the defaults" rather than a crash. The
+ * two paths that decide access -- the request guard and the Telegram bot's group binding --
+ * both load it explicitly.
+ */
+export function effectivePermissionsFor(user: ResolvableUser): Permission[] {
+  return effectivePermissions(user.role, user.permissionOverrides ?? []);
+}
 
 /**
  * Which access levels each role may grant.
@@ -85,19 +47,20 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
  * Separate from the capability that guards the endpoint, and both are needed. The
  * capability answers "may this person change access levels at all"; this answers "to
  * what" -- and only the second can express the rule the organisation actually wants,
- * which is that HR administers people up to its own level and no further.
+ * which is that nobody administers people above their own level.
  *
  * Listed most-privileged first, so a client can render the list in order without
  * re-sorting it and without deciding the order itself.
  *
- * An employee gets an empty list rather than being absent from the table: "may grant
- * nothing" is a real answer, and making it explicit means adding a role cannot
- * accidentally inherit somebody else's grants.
+ * An employee may grant their own level and nothing else. That is the same rule HR has,
+ * stated for one level rather than two, and it is what gives the "change access levels"
+ * switch a meaning when an administrator hands it to an employee: without it the capability
+ * would be granted and the bound would still refuse everything.
  */
 const ASSIGNABLE_ROLES: Record<Role, readonly Role[]> = {
   [Role.ADMIN]: [Role.ADMIN, Role.HR, Role.EMPLOYEE],
   [Role.HR]: [Role.HR, Role.EMPLOYEE],
-  [Role.EMPLOYEE]: [],
+  [Role.EMPLOYEE]: [Role.EMPLOYEE],
 };
 
 /** The access levels this role may hand out, most privileged first. */
@@ -150,6 +113,7 @@ export function outranks(actor: Role, target: Role): boolean {
   return ROLE_RANK[actor] > ROLE_RANK[target];
 }
 
+/** The role's defaults alone, before any override. */
 export function permissionsForRole(role: Role): readonly Permission[] {
   return ROLE_PERMISSIONS[role];
 }

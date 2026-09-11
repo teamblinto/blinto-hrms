@@ -1,9 +1,9 @@
 /**
  * HRMS domain contracts shared between the API and clients.
  *
- * Type-only by design: the API is CommonJS while this package is ESM, so runtime values
- * (the entity enums, the permission registry) stay inside the API and are checked
- * against these declarations at compile time.
+ * Type-only by design: runtime values such as the entity enums stay inside the API and are
+ * checked against these declarations at compile time. The permission catalogue in
+ * `permissions.ts` is the one shared value, for the reason given there.
  *
  * Day counts cross the wire as `number` and dates as ISO strings. Anything the server can
  * compute -- remaining balance, worked seconds, head count -- is computed there, so two
@@ -546,7 +546,8 @@ export interface TeamDashboard {
   metrics: TeamMetrics;
   pendingLeaveRequests: LeaveRequest[];
   workforce: WorkforceStatus;
-  lateToday: LateArrivalsToday;
+  /** Null for a reviewer who may decide on leave but not see who arrived late. */
+  lateToday: LateArrivalsToday | null;
 }
 
 export interface AuditLogEntry {

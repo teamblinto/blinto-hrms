@@ -15,8 +15,8 @@ import type { TelegramGroupLink } from '@repo/types';
 import type { Environment } from '../../config/environment';
 import { TelegramLinkTokenEntity, UserEntity } from '../../database/entities';
 import { TelegramLinkPurpose } from '../../database/enums';
-import { Permission } from '../rbac/permission';
-import { roleHasPermission } from '../rbac/role-permissions';
+import { hasPermission, Permission } from '../rbac/permission';
+import { effectivePermissionsFor } from '../rbac/role-permissions';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { escapeHtml, TelegramService } from './telegram.service';
 
@@ -307,10 +307,19 @@ export class TelegramLinkService implements OnApplicationBootstrap {
     chat: RedeemingChat,
     purpose: GroupPurpose,
   ): Promise<string> {
-    const actor = await this.users.findOne({ where: { id: row.userId } });
+    // With the overrides, because the answer is about this person and not their role: the
+    // Telegram switch can be handed to somebody who is not an administrator, and taken from
+    // one who was.
+    const actor = await this.users.findOne({
+      where: { id: row.userId },
+      relations: { permissionOverrides: true },
+    });
 
-    if (!actor || !roleHasPermission(actor.role, Permission.CONFIG_SETTINGS)) {
-      return 'Only an administrator can connect a group.';
+    if (
+      !actor ||
+      !hasPermission({ permissions: effectivePermissionsFor(actor) }, Permission.CONFIG_TELEGRAM)
+    ) {
+      return 'Only somebody who manages the Telegram bot can connect a group.';
     }
 
     /*

@@ -4,6 +4,8 @@
  * requires a new implementation of `src/data/repository.ts`.
  */
 
+import type { Permission } from '@repo/types';
+
 export type Role = 'employee' | 'hr' | 'admin';
 
 /**
@@ -85,6 +87,12 @@ export interface CurrentUser extends Person {
   telegramLinked: boolean;
   /** The connected account's @username, when Telegram exposes one. Display only. */
   telegramUsername: string | null;
+  /**
+   * Everything this person may do, already resolved by the server from their role and
+   * their overrides. Screens ask `can(user, permission)` and never reason about the role,
+   * because two people with the same role can hold different lists.
+   */
+  permissions: readonly Permission[];
 }
 
 /**

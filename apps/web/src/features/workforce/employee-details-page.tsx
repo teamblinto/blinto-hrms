@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { generatePath, useNavigate, useParams } from 'react-router-dom';
 
 import { ROUTES } from '@/app/navigation';
 import { Avatar } from '@/components/ui/avatar';
@@ -22,6 +22,7 @@ import {
 import { formatInstantDateTime, formatMediumDate } from '@/lib/format';
 import { humanizeEnum } from '@/lib/labels';
 
+import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 
 import { AccountAccessCard } from './account-access-card';
@@ -63,6 +64,13 @@ export function EmployeeDetailsPage(): React.JSX.Element {
   /** And the one for the allowance itself, which is a different question entirely. */
   const [settingAllowance, setSettingAllowance] = useState(false);
   const user = useCurrentUser();
+  const navigate = useNavigate();
+  const canSetAllowance = can(user, 'leave:set:allocation');
+  const canRecordTaken = can(user, 'leave:set:opening-balance');
+  const canEditDetails = can(user, 'user:update:any');
+  // Never for yourself: the server refuses it, and the editor would show a page of switches
+  // with nothing to press.
+  const canSetPermissions = can(user, 'permission:manage') && user.id !== userId;
 
   const employee = useEmployee(userId);
   const balances = useEmployeeBalances(userId);
@@ -103,7 +111,19 @@ export function EmployeeDetailsPage(): React.JSX.Element {
       <PageHeader
         title={person.fullName}
         description={person.designation ?? 'No job title set'}
-        actions={<Button onClick={() => setEditing(true)}>Edit details</Button>}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {canSetPermissions ? (
+              <Button
+                variant="secondary"
+                onClick={() => void navigate(generatePath(ROUTES.permissionsFor, { userId }))}
+              >
+                Permissions
+              </Button>
+            ) : null}
+            {canEditDetails ? <Button onClick={() => setEditing(true)}>Edit details</Button> : null}
+          </div>
+        }
       />
 
       {editing ? <EditEmploymentDialog person={person} onClose={() => setEditing(false)} /> : null}
@@ -266,8 +286,8 @@ export function EmployeeDetailsPage(): React.JSX.Element {
               description="The current leave year. An earned type shows how far through the next day this person is."
               action={
                 /*
-                 * Administrators only, and the server agrees: the capabilities behind both
-                 * buttons are held by ADMIN alone, so HR seeing them would be two buttons
+                 * The "override entitlements" switch, and the server agrees: each button is
+                 * behind its own capability, so somebody without them would see two buttons
                  * that fail.
                  *
                  * Two different questions, which is why they are two buttons rather than one
@@ -278,26 +298,30 @@ export function EmployeeDetailsPage(): React.JSX.Element {
                  * HR already has, which corrects a figure by a few days and leaves it
                  * following the default.
                  */
-                user.role === 'admin' ? (
+                canSetAllowance || canRecordTaken ? (
                   <>
-                    <Button
-                      variant="secondary"
-                      className="rounded-lg"
-                      onClick={() => {
-                        setSettingAllowance(true);
-                      }}
-                    >
-                      Set allowance
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      className="rounded-lg"
-                      onClick={() => {
-                        setRecordingTaken(true);
-                      }}
-                    >
-                      Already taken
-                    </Button>
+                    {canSetAllowance ? (
+                      <Button
+                        variant="secondary"
+                        className="rounded-lg"
+                        onClick={() => {
+                          setSettingAllowance(true);
+                        }}
+                      >
+                        Set allowance
+                      </Button>
+                    ) : null}
+                    {canRecordTaken ? (
+                      <Button
+                        variant="secondary"
+                        className="rounded-lg"
+                        onClick={() => {
+                          setRecordingTaken(true);
+                        }}
+                      >
+                        Already taken
+                      </Button>
+                    ) : null}
                   </>
                 ) : undefined
               }

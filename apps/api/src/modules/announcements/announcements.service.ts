@@ -5,7 +5,7 @@ import type { Announcement, AnnouncementStatus, PaginatedResponse } from '@repo/
 import { Repository } from 'typeorm';
 
 import { AnnouncementEntity, DepartmentEntity } from '../../database/entities';
-import { AnnouncementCategory, AudienceScope, Role } from '../../database/enums';
+import { AnnouncementCategory, AudienceScope } from '../../database/enums';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { NotificationEvent } from '../notifications/notification-events';
 import { toPersonSummary } from '../users/user.mapper';
@@ -25,7 +25,8 @@ export interface AnnouncementInput {
 
 export interface AnnouncementReader {
   userId: string;
-  role: Role;
+  /** Holds `announcement:manage`: sees drafts, scheduled items, and every audience. */
+  manages: boolean;
   departmentId: string | null;
 }
 
@@ -63,7 +64,7 @@ export class AnnouncementsService {
       .leftJoinAndSelect('announcement.department', 'department')
       .leftJoinAndSelect('announcement.createdBy', 'createdBy');
 
-    if (canManage(reader.role)) {
+    if (reader.manages) {
       // Managers see everything except what has been withdrawn.
       builder.where('announcement.archived_at IS NULL');
     } else {
@@ -126,7 +127,7 @@ export class AnnouncementsService {
       throw new NotFoundException('Announcement not found.');
     }
 
-    if (!canManage(reader.role) && !isVisibleTo(row, reader)) {
+    if (!reader.manages && !isVisibleTo(row, reader)) {
       // Deliberately the same answer as a missing row: telling someone an announcement
       // exists but is not for them is itself a disclosure.
       throw new NotFoundException('Announcement not found.');
@@ -274,10 +275,6 @@ export class AnnouncementsService {
       throw new NotFoundException('Department not found.');
     }
   }
-}
-
-function canManage(role: Role): boolean {
-  return role === Role.ADMIN || role === Role.HR;
 }
 
 function isVisibleTo(row: AnnouncementEntity, reader: AnnouncementReader): boolean {

@@ -3,6 +3,7 @@ import { ALL_PERMISSIONS, Permission } from './permission';
 import {
   assignableRoles,
   canAssignRole,
+  effectivePermissionsFor,
   outranks,
   roleHasEveryPermission,
   roleHasPermission,
@@ -142,12 +143,14 @@ describe('role permissions registry', () => {
       expect(canAssignRole(Role.HR, Role.ADMIN)).toBe(false);
     });
 
-    it('gives an employee nothing to grant', () => {
-      expect(assignableRoles(Role.EMPLOYEE)).toEqual([]);
-
-      for (const role of Object.values(Role)) {
-        expect(canAssignRole(Role.EMPLOYEE, role)).toBe(false);
-      }
+    it('lets an employee grant their own level and nothing above it', () => {
+      // The same rule as HR, one level down. It only matters once an administrator hands
+      // an employee the "change access levels" switch -- without it that switch would be
+      // granted and every level still refused.
+      expect(assignableRoles(Role.EMPLOYEE)).toEqual([Role.EMPLOYEE]);
+      expect(canAssignRole(Role.EMPLOYEE, Role.EMPLOYEE)).toBe(true);
+      expect(canAssignRole(Role.EMPLOYEE, Role.HR)).toBe(false);
+      expect(canAssignRole(Role.EMPLOYEE, Role.ADMIN)).toBe(false);
     });
 
     it('stops HR from demoting an administrator', () => {
@@ -216,5 +219,59 @@ describe('role permissions registry', () => {
       expect(canAssignRole(Role.HR, Role.HR)).toBe(true);
       expect(outranks(Role.HR, Role.HR)).toBe(false);
     });
+  });
+});
+
+describe('effective permissions', () => {
+  it('is the role alone when nothing has been overridden', () => {
+    // Compared as sets: the resolved list is in catalogue order, the role's is in its own.
+    expect(new Set(effectivePermissionsFor({ role: Role.HR }))).toEqual(
+      new Set(ROLE_PERMISSIONS[Role.HR]),
+    );
+    expect(
+      new Set(effectivePermissionsFor({ role: Role.EMPLOYEE, permissionOverrides: [] })),
+    ).toEqual(new Set(ROLE_PERMISSIONS[Role.EMPLOYEE]));
+  });
+
+  it('adds a grant to a role that lacks it and removes a revocation from one that has it', () => {
+    const employee = effectivePermissionsFor({
+      role: Role.EMPLOYEE,
+      permissionOverrides: [{ permission: Permission.LEAVE_APPROVE, granted: true }],
+    });
+    const hr = effectivePermissionsFor({
+      role: Role.HR,
+      permissionOverrides: [{ permission: Permission.CONFIG_ATTENDANCE_POLICY, granted: false }],
+    });
+
+    expect(employee).toContain(Permission.LEAVE_APPROVE);
+    // And nothing else moved.
+    expect(employee).not.toContain(Permission.USER_LIST);
+    expect(hr).not.toContain(Permission.CONFIG_ATTENDANCE_POLICY);
+    expect(hr).toContain(Permission.LEAVE_APPROVE);
+  });
+
+  it('never narrows an administrator', () => {
+    // A row left behind by an earlier role, or a crafted one: ignored, not honoured.
+    expect(
+      effectivePermissionsFor({
+        role: Role.ADMIN,
+        permissionOverrides: [{ permission: Permission.PERMISSION_MANAGE, granted: false }],
+      }),
+    ).toEqual(ALL_PERMISSIONS);
+  });
+
+  it('keeps permission management with administrators by default', () => {
+    expect(roleHasPermission(Role.HR, Permission.PERMISSION_MANAGE)).toBe(false);
+    expect(roleHasPermission(Role.EMPLOYEE, Permission.PERMISSION_MANAGE)).toBe(false);
+    expect(roleHasPermission(Role.ADMIN, Permission.PERMISSION_MANAGE)).toBe(true);
+  });
+
+  it('gives HR the late report and the Telegram split to administrators', () => {
+    // Two capabilities carved out of older ones. The late card is what HR already saw, so
+    // it stays; the bot credentials were part of the organisation settings HR never had.
+    expect(roleHasPermission(Role.HR, Permission.ATTENDANCE_LATE_REPORT)).toBe(true);
+    expect(roleHasPermission(Role.EMPLOYEE, Permission.ATTENDANCE_LATE_REPORT)).toBe(false);
+    expect(roleHasPermission(Role.HR, Permission.CONFIG_TELEGRAM)).toBe(false);
+    expect(roleHasPermission(Role.HR, Permission.CONFIG_SETTINGS)).toBe(false);
   });
 });

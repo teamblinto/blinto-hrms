@@ -6,11 +6,12 @@ import { navItemsFor, ROUTES } from '@/app/navigation';
 import { Icon } from '@/components/ui/icon';
 import { useNotificationCounts } from '@/data/queries';
 import { useSession } from '@/features/auth/session-context';
-import type { Role } from '@/data/types';
+import type { CurrentUser } from '@/data/types';
 import { cn } from '@/lib/cn';
 
 export interface SidebarProps {
-  role: Role;
+  /** Whose sidebar: the entries drawn are the ones their permissions open. */
+  user: Pick<CurrentUser, 'permissions'>;
   /**
    * Collapsed to the icon rail. Desktop only — the mobile drawer always shows labels,
    * because it is summoned deliberately and then covers the page either way.
@@ -57,7 +58,7 @@ function itemClass(isActive: boolean, collapsed: boolean): string {
   );
 }
 
-export function Sidebar({ collapsed, onNavigate, open, role }: SidebarProps): React.JSX.Element {
+export function Sidebar({ collapsed, onNavigate, open, user }: SidebarProps): React.JSX.Element {
   const counts = useNotificationCounts();
   const { signOut } = useSession();
   const navigate = useNavigate();
@@ -89,7 +90,7 @@ export function Sidebar({ collapsed, onNavigate, open, role }: SidebarProps): Re
     >
       <nav aria-label="Main">
         <ul className="flex flex-col gap-2">
-          {navItemsFor(role).map((item) => {
+          {navItemsFor(user).map((item) => {
             const unread = item.category ? (counts.data?.byCategory[item.category] ?? 0) : 0;
 
             return (

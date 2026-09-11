@@ -1,12 +1,13 @@
 import type {
-  AuthenticatedUser,
   EmployeeDashboard,
   EmployeeType,
   LateArrivalsToday,
   LeaveType,
   Role,
+  SessionUser,
   TeamDashboard,
 } from '@repo/types';
+import { ROLE_DEFAULT_PERMISSIONS } from '@repo/types';
 import { vi } from 'vitest';
 
 /**
@@ -17,11 +18,11 @@ import { vi } from 'vitest';
  * the contract without the test suite noticing.
  */
 
-export function buildUser(
-  role: Role,
-  overrides: Partial<AuthenticatedUser> = {},
-): AuthenticatedUser {
+export function buildUser(role: Role, overrides: Partial<SessionUser> = {}): SessionUser {
   return {
+    // The role's defaults, as the server resolves them for an account nobody has adjusted.
+    // A test about a granted or revoked capability overrides the list directly.
+    permissions: [...ROLE_DEFAULT_PERMISSIONS[role]],
     id: '11111111-1111-4111-8111-111111111111',
     employeeId: 'EMP-0002',
     employeeCode: 'BLT-0002',
@@ -251,7 +252,7 @@ export function requestedUrl(input: RequestInfo | URL): string {
 
 export interface MockOptions {
   /** Null makes `/auth/me` answer 401, which is what a signed-out visitor sees. */
-  user?: AuthenticatedUser | null;
+  user?: SessionUser | null;
   /** Extra routes, keyed by the path after `/api/v1`. */
   routes?: Record<string, unknown>;
 }

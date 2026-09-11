@@ -24,15 +24,18 @@ import type {
   OrganizationSettings,
   PaginatedResponse,
   PendingSignup,
+  PermissionChange,
   PolicyBreakInput,
   Poll,
   ReminderSettings,
   Role,
+  SessionUser,
   TeamDashboard,
   TelegramConnectLink,
   TelegramGroupLink,
   TelegramLinkStatus,
   TodayAttendance,
+  UserPermissions,
   UserStatus,
   WorkforceStatus,
 } from '@repo/types';
@@ -50,7 +53,7 @@ export const authApi = {
   login: (email: string, password: string): Promise<AuthSessionResponse> =>
     apiRequest('/auth/login', { method: 'POST', body: { email, password } }),
 
-  me: (signal?: AbortSignal): Promise<AuthenticatedUser> =>
+  me: (signal?: AbortSignal): Promise<SessionUser> =>
     apiRequest('/auth/me', signal ? { signal } : {}),
 
   logout: (): Promise<{ success: true }> => apiRequest('/auth/logout', { method: 'POST' }),
@@ -385,6 +388,18 @@ export const employeesApi = {
    */
   updateRole: (id: string, role: Role): Promise<AuthenticatedUser> =>
     apiRequest(`/users/${id}/role`, { method: 'PATCH', body: { role } }),
+
+  /** What one person may do: their role's defaults, their overrides, and the result. */
+  permissions: (id: string): Promise<UserPermissions> => apiRequest(`/users/${id}/permissions`),
+
+  /**
+   * Grants, revokes, or resets capabilities on one account, all at once.
+   *
+   * A change with `granted: null` forgets the override and lets the role's default apply
+   * again, which is how a switch is put back rather than set to whatever the default is.
+   */
+  setPermissions: (id: string, changes: PermissionChange[]): Promise<UserPermissions> =>
+    apiRequest(`/users/${id}/permissions`, { method: 'PUT', body: { changes } }),
 
   /**
    * Disables an account, or switches it back on.

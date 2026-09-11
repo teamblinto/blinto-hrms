@@ -563,14 +563,41 @@ describe('settings screen', () => {
     expect(screen.queryByRole('button', { name: /change shift/i })).not.toBeInTheDocument();
   });
 
-  it('reserves the organisation section for an administrator', async () => {
+  it('reserves the organisation section for whoever holds the capability', async () => {
     const user = userEvent.setup();
     renderSettings('HR');
 
     await user.click(await screen.findByRole('tab', { name: /organisation/i }));
 
     // HR may read the timezone but not change it, matching the server's `config:settings`.
-    expect(await screen.findByText(/only an administrator can change these/i)).toBeInTheDocument();
+    expect(await screen.findByText(/only somebody who may edit/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/timezone/i)).toBeDisabled();
+  });
+
+  it('unlocks the organisation details for an HR user granted the capability', async () => {
+    // The point of per-person permissions: the role is where somebody starts, not what
+    // decides the screen. Granted `config:settings`, HR edits the details -- and only those,
+    // since the structure is a separate switch they were not given.
+    const user = userEvent.setup();
+    const hr = buildUser('HR');
+    mockApi({
+      user: { ...hr, permissions: [...hr.permissions, 'config:settings'] },
+      routes: SETTINGS_ROUTES,
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/settings']}>
+          <SessionProvider>
+            <App />
+          </SessionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByRole('tab', { name: /organisation/i }));
+
+    expect(await screen.findByLabelText(/timezone/i)).toBeEnabled();
+    expect(screen.queryByText(/only somebody who may edit/i)).not.toBeInTheDocument();
   });
 });

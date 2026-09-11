@@ -27,6 +27,7 @@ import { ReminderDeliveryEntity } from './reminder-delivery.entity';
 import { SessionEntity } from './session.entity';
 import { TelegramDigestDeliveryEntity } from './telegram-digest-delivery.entity';
 import { TelegramLinkTokenEntity } from './telegram-link-token.entity';
+import { UserPermissionOverrideEntity } from './user-permission-override.entity';
 import { UserEntity } from './user.entity';
 
 export { AnnouncementEntity } from './announcement.entity';
@@ -58,6 +59,7 @@ export { ReminderDeliveryEntity } from './reminder-delivery.entity';
 export { TelegramDigestDeliveryEntity } from './telegram-digest-delivery.entity';
 export { TelegramLinkTokenEntity } from './telegram-link-token.entity';
 export { SessionEntity, type Session } from './session.entity';
+export { UserPermissionOverrideEntity } from './user-permission-override.entity';
 export { UserEntity, type User } from './user.entity';
 
 /**
@@ -114,4 +116,5 @@ export const ENTITIES = [
   TelegramDigestDeliveryEntity,
   TelegramLinkTokenEntity,
   UserEntity,
+  UserPermissionOverrideEntity,
 ];

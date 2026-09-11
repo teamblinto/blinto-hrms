@@ -37,11 +37,13 @@ export const ACCESS_LEVELS: readonly { value: ApiRole; label: string; summary: s
  * A deliberate mirror of `assignableRoles` in the API's `role-permissions.ts`, and the
  * server is the one that enforces it: every approval, level change, and removal is checked
  * there against the caller's own level, so a mistake here shows the wrong options rather
- * than granting anything. Kept in step by hand because the types package is type-only and
- * carries no runtime values.
+ * than granting anything.
  *
  * The rule is that nobody grants a level above their own: an administrator may grant all
- * three, HR may grant HR or Employee, and an employee may grant nothing.
+ * three, HR may grant HR or Employee, and an employee may grant Employee. Whether the person
+ * may change levels *at all* is a separate question -- the `user:manage:roles` capability --
+ * which is why an employee has an answer here at all: once an administrator hands them that
+ * switch, "their own level" is what it means.
  */
 export function assignableAccessLevels(actor: Role): readonly (typeof ACCESS_LEVELS)[number][] {
   switch (actor) {
@@ -50,13 +52,8 @@ export function assignableAccessLevels(actor: Role): readonly (typeof ACCESS_LEV
     case 'hr':
       return ACCESS_LEVELS.filter((level) => level.value !== 'ADMIN');
     default:
-      return [];
+      return ACCESS_LEVELS.filter((level) => level.value === 'EMPLOYEE');
   }
-}
-
-/** Whether this person may change access levels at all, which is what hides the control. */
-export function canAssignAccessLevel(actor: Role): boolean {
-  return assignableAccessLevels(actor).length > 0;
 }
 
 /**

@@ -2,7 +2,6 @@ import type { Poll } from '@repo/types';
 import { useState } from 'react';
 
 import plusWhite from '@/assets/icons/plus-white.svg';
-import { isManager } from '@/app/navigation';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
@@ -10,6 +9,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { TableFooter } from '@/components/ui/pagination';
 import { EmptyState, LoadingState } from '@/components/ui/states';
 import { usePolls } from '@/data/queries';
+import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 
 import { PollCard } from './poll-card';
@@ -30,7 +30,7 @@ const PAGE_SIZE = 10;
  */
 export function PollsPage(): React.JSX.Element {
   const user = useCurrentUser();
-  const canManage = isManager(user.role);
+  const canManage = can(user, 'poll:manage');
 
   const [page, setPage] = useState(1);
   const [composing, setComposing] = useState(false);

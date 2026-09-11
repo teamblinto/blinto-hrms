@@ -2,7 +2,6 @@ import type { AttendanceDay } from '@repo/types';
 import { useSearchParams } from 'react-router-dom';
 
 import downloadIcon from '@/assets/icons/download.svg';
-import { isManager } from '@/app/navigation';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EnumBadge } from '@/components/ui/enum-badge';
@@ -15,6 +14,7 @@ import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table
 import { exportsApi } from '@/data/api';
 import { toClockTime } from '@/data/adapters';
 import { useEmployeeAttendance, useEmployees } from '@/data/queries';
+import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { cn } from '@/lib/cn';
 import { formatDurationFromSeconds } from '@/lib/format';
@@ -95,7 +95,7 @@ function matchesFilter(day: AttendanceDay, filter: string): boolean {
  */
 export function AttendancePage(): React.JSX.Element {
   const user = useCurrentUser();
-  const manager = isManager(user.role);
+  const manager = can(user, 'attendance:read:any');
   const [params, setParams] = useSearchParams();
 
   // The URL is the state. Read with defaults; written back without the defaults, so a fresh

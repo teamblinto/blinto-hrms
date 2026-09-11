@@ -18,7 +18,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { AnnouncementCategory, AudienceScope } from '../../database/enums';
-import { Permission } from '../rbac/permission';
+import { hasPermission, Permission } from '../rbac/permission';
 import {
   type AnnouncementInput,
   type AnnouncementReader,
@@ -115,7 +115,11 @@ export class AnnouncementsController {
 }
 
 function readerOf(user: RequestUser): AnnouncementReader {
-  return { userId: user.id, role: user.role, departmentId: user.departmentId };
+  return {
+    userId: user.id,
+    manages: hasPermission(user, Permission.ANNOUNCEMENT_MANAGE),
+    departmentId: user.departmentId,
+  };
 }
 
 /**

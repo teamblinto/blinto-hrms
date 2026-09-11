@@ -12,6 +12,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import {
@@ -28,7 +29,9 @@ import type {
   AuthenticatedUser,
   PaginatedResponse,
   PendingSignup,
+  PermissionOverride,
   ProvisionedCredentials,
+  UserPermissions,
 } from '@repo/types';
 
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -43,10 +46,11 @@ import { AuthenticatedUserDto, ProvisionedCredentialsDto } from '../auth/dto/aut
 import { PasswordService } from '../auth/password.service';
 import { TokenService } from '../auth/token.service';
 import { NotificationEvent } from '../notifications/notification-events';
-import { Permission } from '../rbac/permission';
-import { canAssignRole, outranks, roleHasPermission } from '../rbac/role-permissions';
+import { hasPermission, Permission } from '../rbac/permission';
+import { canAssignRole, effectivePermissionsFor, outranks } from '../rbac/role-permissions';
 import { ApproveSignupDto } from './dto/approve-signup.dto';
 import { CreateEmployeeDto, ListEmployeesDto, UpdateEmployeeDto } from './dto/employee.dto';
+import { SetPermissionsDto, UserPermissionsDto } from './dto/permissions.dto';
 import { UpdateUserRoleDto, UpdateUserStatusDto } from './dto/update-user-role.dto';
 import { toAuthenticatedUser } from './user.mapper';
 import { UsersService } from './users.service';
@@ -329,7 +333,7 @@ export class UsersController {
   ): Promise<AuthenticatedUser> {
     // Expressed here rather than as a decorator because the rule depends on the
     // requested id, which guards cannot see without duplicating routing knowledge.
-    const readsAnyone = roleHasPermission(actor.role, Permission.USER_READ_ANY);
+    const readsAnyone = hasPermission(actor, Permission.USER_READ_ANY);
 
     if (id !== actor.id && !readsAnyone) {
       throw new ForbiddenException('You may only view your own profile.');
@@ -629,6 +633,97 @@ export class UsersController {
     });
 
     return toAuthenticatedUser(restored);
+  }
+
+  @Get(':id/permissions')
+  @Permissions(Permission.PERMISSION_MANAGE)
+  @ApiOperation({
+    summary: "One person's access: their role's defaults, their overrides, and the result",
+    description:
+      'What the permission editor reads. `effective` is the list the guards enforce for this person; `overrides` is only the stored exceptions to their role, so an account on its defaults has none.',
+  })
+  @ApiOkResponse({ type: UserPermissionsDto })
+  @ApiNotFoundResponse({ description: 'User not found.' })
+  async permissions(@Param('id', ParseUUIDPipe) id: string): Promise<UserPermissions> {
+    const user = await this.users.getById(id);
+
+    return this.describePermissions(user);
+  }
+
+  @Put(':id/permissions')
+  @Permissions(Permission.PERMISSION_MANAGE)
+  @ApiOperation({
+    summary: "Grant, revoke, or reset capabilities on one person's account (Admin)",
+    description:
+      "Each change names a capability and whether it is granted, revoked, or returned to the role's default. Applied together. An administrator's access cannot be edited, and `permission:manage` itself cannot be handed out.",
+  })
+  @ApiOkResponse({ type: UserPermissionsDto })
+  @ApiForbiddenResponse({ description: 'The target is an administrator, or the caller themself.' })
+  async setPermissions(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetPermissionsDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<UserPermissions> {
+    if (id === actor.id) {
+      // The same rule as changing your own level: an administrator's own access is not a
+      // thing they adjust from inside it.
+      throw new BadRequestException('You cannot change your own permissions.');
+    }
+
+    const target = await this.users.getById(id);
+
+    if (target.role === Role.ADMIN) {
+      // An administrator holds everything by definition, and the editor shows their switches
+      // locked on. Refused here too, so a crafted request cannot store a revocation that the
+      // resolver would ignore today and somebody might honour tomorrow.
+      throw new ForbiddenException({
+        code: 'INSUFFICIENT_PERMISSIONS',
+        message: 'An administrator holds every permission. Change their access level instead.',
+      });
+    }
+
+    if (dto.changes.some((change) => change.permission === Permission.PERMISSION_MANAGE)) {
+      // Not delegable, in either direction: nobody below administrator holds it, so there
+      // is nothing to revoke, and granting it would be minting an administrator by another
+      // name.
+      throw new ForbiddenException({
+        code: 'INSUFFICIENT_PERMISSIONS',
+        message: 'Permission management stays with administrators and cannot be granted.',
+      });
+    }
+
+    const before = await this.users.permissionOverridesFor(id);
+    const overrides = await this.users.setPermissionOverrides(
+      id,
+      // The validator lets `granted` be absent; absent means "back to default", like null.
+      dto.changes.map((change) => ({ permission: change.permission, granted: change.granted ?? null })),
+      actor.id,
+    );
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      action: AuditAction.EMPLOYEE_PERMISSIONS_CHANGED,
+      entityType: 'user',
+      entityId: id,
+      oldValues: { overrides: before },
+      newValues: { overrides },
+    });
+
+    return this.describePermissions(target, overrides);
+  }
+
+  private async describePermissions(
+    user: Pick<RequestUser, 'id' | 'role'>,
+    overrides?: PermissionOverride[],
+  ): Promise<UserPermissions> {
+    const stored = overrides ?? (await this.users.permissionOverridesFor(user.id));
+
+    return {
+      userId: user.id,
+      role: user.role,
+      effective: effectivePermissionsFor({ role: user.role, permissionOverrides: stored }),
+      overrides: stored,
+    };
   }
 
   /**

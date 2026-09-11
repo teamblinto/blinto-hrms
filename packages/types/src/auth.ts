@@ -2,13 +2,16 @@
  * Authentication, authorization, and identity contracts shared between the API and
  * clients.
  *
- * These are intentionally type-only. The API is CommonJS while this package is ESM, so
- * runtime values (the entity enums, the permission registry) stay inside the API and are
- * checked against these types at compile time.
+ * These are type-only. Runtime values such as the entity enums stay inside the API and are
+ * checked against these types at compile time. The one exception is the permission
+ * catalogue in `permissions.ts`, which both the server and the client have to read as a
+ * value; the package is built as ESM and CommonJS side by side so that either can.
  *
  * Identity lives here rather than in `hrms.ts` because attendance and leave both refer
  * to a person, while nothing here needs to know what a leave request is.
  */
+
+import type { Permission } from './permissions';
 
 export type Role = 'ADMIN' | 'HR' | 'EMPLOYEE';
 
@@ -228,8 +231,21 @@ export interface ApproveSignupInput {
  * access-token lifetime, which lets a client schedule a refresh before expiry.
  */
 export interface AuthSessionResponse {
-  user: AuthenticatedUser;
+  user: SessionUser;
   expiresIn: number;
+}
+
+/**
+ * The signed-in person, as `/auth/me` and the sign-in responses describe them.
+ *
+ * The profile plus what they may do. Permissions ride on the session rather than on every
+ * `AuthenticatedUser` because they are the one thing the client needs about *itself* on
+ * every screen, and the one thing it does not need about everybody in a directory listing.
+ * They are effective permissions -- the role's defaults with any per-person overrides
+ * applied -- so a client never has to know the rule that combined them.
+ */
+export interface SessionUser extends AuthenticatedUser {
+  permissions: Permission[];
 }
 
 export interface LogoutResponse {

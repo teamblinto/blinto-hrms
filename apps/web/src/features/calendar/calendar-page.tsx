@@ -4,7 +4,6 @@ import chevronLeft from '@/assets/icons/chevron-left.svg';
 import chevronRight from '@/assets/icons/chevron-right.svg';
 import downloadIcon from '@/assets/icons/download.svg';
 import plusWhite from '@/assets/icons/plus-white.svg';
-import { isManager } from '@/app/navigation';
 import { DotLegend } from '@/components/ui/badge';
 import { Button, IconButton } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -14,6 +13,7 @@ import { Skeleton } from '@/components/ui/states';
 import { exportsApi } from '@/data/api';
 import { useCalendarEntries } from '@/data/queries';
 import type { CalendarEvent, CalendarEventKind } from '@/data/types';
+import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { useClearSection } from '@/features/notifications/use-clear-section';
 import { formatMonthYear } from '@/lib/format';
@@ -52,7 +52,7 @@ export function CalendarPage(): React.JSX.Element {
   useClearSection('CALENDAR');
 
   const user = useCurrentUser();
-  const canManageEvents = isManager(user.role);
+  const canManageEvents = can(user, 'event:manage');
 
   const [month, setMonth] = useState(currentMonth);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
