@@ -187,6 +187,55 @@ describe('App', () => {
     expect(screen.getByText('Abu Sayem')).toBeInTheDocument();
   });
 
+  it('shows every leave type in the hero, one column each', async () => {
+    // Three types, three figures. The tile used to show the first balance alone, which for
+    // somebody with annual, casual and sick leave was two of three answers missing.
+    const dashboard = buildDashboard('EMPLOYEE');
+    const annual = dashboard.balances[0]!;
+    mockApi({
+      user: buildUser('EMPLOYEE'),
+      routes: {
+        '/dashboard/me': {
+          ...dashboard,
+          balances: [
+            annual,
+            {
+              ...annual,
+              leaveTypeId: 'c',
+              leaveTypeName: 'Casual Leave',
+              leaveTypeCode: 'CASUAL',
+              allocated: 10,
+              used: 4,
+              remaining: 6,
+            },
+            {
+              ...annual,
+              leaveTypeId: 's',
+              leaveTypeName: 'Sick Leave',
+              leaveTypeCode: 'SICK',
+              allocated: 3,
+              used: 0,
+              remaining: 3,
+            },
+          ],
+        },
+      },
+    });
+    renderApp('/dashboard');
+
+    const tile = await screen.findByRole('list', { name: /leave balances/i });
+    const columns = within(tile).getAllByRole('listitem');
+
+    expect(columns).toHaveLength(3);
+    expect(columns[0]).toHaveTextContent('13/15');
+    // The pill drops the word the tile heading already says.
+    expect(columns[0]).toHaveTextContent('Annual');
+    expect(columns[0]).not.toHaveTextContent('Annual Leave');
+    expect(columns[1]).toHaveTextContent('6/10');
+    expect(columns[2]).toHaveTextContent('3/3');
+    expect(columns[2]).toHaveTextContent('Sick');
+  });
+
   it('puts the card you can act on before the ones about everybody else', async () => {
     /*
      * Document order, which is what decides the stacked layout on a phone and what a screen
