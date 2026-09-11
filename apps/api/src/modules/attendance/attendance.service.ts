@@ -12,17 +12,23 @@ import type {
 } from '@repo/types';
 import { Between, DataSource, In, IsNull, Repository, type EntityManager } from 'typeorm';
 
+import { policyVersionOn } from '../leave/working-calendar';
+import { fillAttendanceSeries } from './attendance-series';
+
 import {
   addDays,
   businessDate,
   businessTime,
   compareClockMinute,
+  datesBetween,
   isoWeekday,
 } from '../../common/time/business-date';
 import {
+  AttendancePolicyEntity,
   AttendancePolicyVersionEntity,
   AttendanceRecordEntity,
   AttendanceSessionEntity,
+  HolidayEntity,
   LeaveRequestDayEntity,
   UserEntity,
 } from '../../database/entities';
@@ -38,6 +44,15 @@ const RECENT_DAY_COUNT = 5;
 
 /** How far back to look when assembling those days, allowing for weekends and holidays. */
 const RECENT_LOOKBACK_DAYS = 21;
+
+/**
+ * The longest range a history may cover in one request.
+ *
+ * A year, because the series is filled day by day and a range with no ceiling is a way to
+ * ask the API for a decade of rows. A year is also more than the screen offers: its presets
+ * stop at thirty days and its custom range is for a quarter or a month somebody is checking.
+ */
+const HISTORY_MAX_DAYS = 366;
 
 /** Where one person stood on one date: the workforce row without the person attached. */
 export interface PresenceToday {
@@ -88,6 +103,10 @@ export class AttendanceService {
     private readonly leaveDays: Repository<LeaveRequestDayEntity>,
     @InjectRepository(AttendancePolicyVersionEntity)
     private readonly policyVersions: Repository<AttendancePolicyVersionEntity>,
+    @InjectRepository(AttendancePolicyEntity)
+    private readonly policies: Repository<AttendancePolicyEntity>,
+    @InjectRepository(HolidayEntity)
+    private readonly holidays: Repository<HolidayEntity>,
     private readonly users: UsersService,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
@@ -261,14 +280,91 @@ export class AttendanceService {
     };
   }
 
-  /** Attendance rows for a date range, newest first. */
+  /**
+   * One person's attendance over a date range, newest first, with every day accounted for.
+   *
+   * Not only the recorded days. A stored row exists for a day somebody clocked in on, so the
+   * raw table cannot say which days they did not -- and that is the question a history is
+   * opened to answer. The series is completed by {@link fillAttendanceSeries}: absences on
+   * working days, holidays and approved leave by name, weekends left out. It is done here so
+   * the history screen and the CSV export read from one answer.
+   *
+   * Which days count as working days comes from the policy version in force on *each* date,
+   * not on today's, for the same reason lateness does: moving the working week in July must
+   * not turn every June Saturday into an absence.
+   */
   async history(userId: string, from: string, to: string): Promise<AttendanceDay[]> {
-    const records = await this.records.find({
-      where: { userId, attendanceDate: Between(from, to) },
-      order: { attendanceDate: 'DESC' },
-    });
+    if (to < from) {
+      throw new BadRequestException({
+        code: 'INVALID_RANGE',
+        message: 'The end of the range cannot fall before its start.',
+      });
+    }
 
-    return records.map(toAttendanceDay);
+    if (datesBetween(from, to).length > HISTORY_MAX_DAYS) {
+      throw new BadRequestException({
+        code: 'RANGE_TOO_LONG',
+        message: `A history covers at most ${String(HISTORY_MAX_DAYS)} days at a time.`,
+      });
+    }
+
+    const timezone = await this.settings.timezone();
+    const user = await this.users.getById(userId);
+
+    const [records, holidays, leaveDays, versions] = await Promise.all([
+      this.records.find({ where: { userId, attendanceDate: Between(from, to) } }),
+      this.holidays.find({ where: { holidayDate: Between(from, to), isActive: true } }),
+      this.leaveDays.find({
+        where: {
+          leaveDate: Between(from, to),
+          leaveRequest: { userId, status: LeaveRequestStatus.APPROVED },
+        },
+        relations: { leaveRequest: { leaveType: true } },
+      }),
+      this.policyVersionsFor(user),
+    ]);
+
+    return fillAttendanceSeries({
+      from,
+      to,
+      today: businessDate(timezone),
+      records: records.map(toAttendanceDay),
+      holidays: new Map(holidays.map((holiday) => [holiday.holidayDate, holiday.name])),
+      leave: new Map(
+        leaveDays
+          // A weekend inside a leave span is stored with a zero fraction and is not leave.
+          .filter((day) => Number(day.dayFraction) > 0)
+          .map((day) => [day.leaveDate, day.leaveRequest.leaveType.name]),
+      ),
+      isWorkingDay: (date) =>
+        (policyVersionOn(versions, date)?.workingDays ?? [1, 2, 3, 4, 5]).includes(
+          isoWeekday(date),
+        ),
+    });
+  }
+
+  /**
+   * Every version of the policy that applies to a person, newest first.
+   *
+   * All of them rather than the one in force today, because a history spans dates and each
+   * date is judged by the version that covered it. Newest first is what `policyVersionOn`
+   * expects: the first match is the one in force.
+   */
+  private async policyVersionsFor(
+    user: Pick<UserEntity, 'attendancePolicyId'>,
+  ): Promise<AttendancePolicyVersionEntity[]> {
+    const policyId =
+      user.attendancePolicyId ??
+      (await this.policies.findOne({ where: { isDefault: true, isActive: true } }))?.id;
+
+    if (!policyId) {
+      return [];
+    }
+
+    return this.policyVersions.find({
+      where: { policyId },
+      order: { effectiveFrom: 'DESC', version: 'DESC' },
+    });
   }
 
   /**

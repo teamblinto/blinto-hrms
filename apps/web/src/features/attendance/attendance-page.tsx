@@ -1,0 +1,439 @@
+import type { AttendanceDay } from '@repo/types';
+import { useSearchParams } from 'react-router-dom';
+
+import downloadIcon from '@/assets/icons/download.svg';
+import { isManager } from '@/app/navigation';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { EnumBadge } from '@/components/ui/enum-badge';
+import { Field } from '@/components/ui/field';
+import { Icon } from '@/components/ui/icon';
+import { Input, Select } from '@/components/ui/input';
+import { PageHeader } from '@/components/ui/page-header';
+import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
+import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
+import { exportsApi } from '@/data/api';
+import { toClockTime } from '@/data/adapters';
+import { useEmployeeAttendance, useEmployees } from '@/data/queries';
+import { useCurrentUser } from '@/features/auth/session-context';
+import { cn } from '@/lib/cn';
+import { formatDurationFromSeconds } from '@/lib/format';
+import { humanizeEnum } from '@/lib/labels';
+import { useExport } from '@/lib/use-export';
+
+import {
+  countByStatus,
+  isoDay,
+  PRESENT_STATUSES,
+  rangeFor,
+  type RangePreset,
+} from './attendance-range';
+
+/** The windows offered, in the order they are offered. `custom` opens the two date fields. */
+const PRESETS: { label: string; value: RangePreset }[] = [
+  { label: 'Last 5 days', value: '5' },
+  { label: 'Last 7 days', value: '7' },
+  { label: 'Last 15 days', value: '15' },
+  { label: 'Last 30 days', value: '30' },
+  { label: 'Custom range', value: 'custom' },
+];
+
+/**
+ * What the status filter can be set to.
+ *
+ * `PRESENT` is the one that is not a stored value: it is the three ways of having come in --
+ * on time, inside the grace period, late -- and is what somebody means by "show me the days
+ * I was here". The rest are the classifications the server records or derives, worded as
+ * the badges word them so the filter and the column agree.
+ */
+const STATUS_FILTERS: { label: string; value: string }[] = [
+  { label: 'Present', value: 'PRESENT' },
+  { label: 'On time', value: 'ON_TIME' },
+  { label: 'Within grace', value: 'BUFFER' },
+  { label: 'Late', value: 'LATE' },
+  { label: 'Absent', value: 'ABSENT' },
+  { label: 'On leave', value: 'ON_LEAVE' },
+  { label: 'Holiday', value: 'HOLIDAY' },
+];
+
+const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
+const DAY_MONTH = new Intl.DateTimeFormat('en-US', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+
+function matchesFilter(day: AttendanceDay, filter: string): boolean {
+  if (filter === '') {
+    return true;
+  }
+
+  if (filter === 'PRESENT') {
+    return day.attendanceStatus !== null && PRESENT_STATUSES.has(day.attendanceStatus);
+  }
+
+  return day.attendanceStatus === filter;
+}
+
+/**
+ * A person's attendance, day by day.
+ *
+ * The four questions somebody arrives with are the four controls: whose, how far back, which
+ * kind of day, and a way to take it away as a file. Every one of them lives in the URL rather
+ * than in component state, so a manager can send "Mukta, last thirty days, late arrivals" as
+ * a link and the recipient opens the same view -- and so the browser's Back button steps
+ * through filters the way a person expects it to.
+ *
+ * Whose is decided by role and enforced by the server. An employee's `?employee=` is ignored
+ * here and would be refused by the API anyway; HR and administrators get the picker, and the
+ * endpoint checks `attendance:read:any` on the id they choose.
+ *
+ * The status filter is applied on the client. The series for a range is at most a year of
+ * rows and is already in memory, and filtering it here is what lets the counts above the
+ * table describe the whole range while the table shows a slice of it -- the count is what
+ * tells you there were three late days; the filter is what shows you which.
+ */
+export function AttendancePage(): React.JSX.Element {
+  const user = useCurrentUser();
+  const manager = isManager(user.role);
+  const [params, setParams] = useSearchParams();
+
+  // The URL is the state. Read with defaults; written back without the defaults, so a fresh
+  // visit has a clean address and only the choices somebody actually made are in it.
+  const employeeId = manager ? (params.get('employee') ?? user.id) : user.id;
+  const preset = (params.get('range') ?? '7') as RangePreset;
+  const status = params.get('status') ?? '';
+  const customFrom = params.get('from') ?? '';
+  const customTo = params.get('to') ?? '';
+
+  function update(patch: Record<string, string>): void {
+    const next = new URLSearchParams(params);
+
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === '') {
+        next.delete(key);
+      } else {
+        next.set(key, value);
+      }
+    }
+
+    setParams(next, { replace: true });
+  }
+
+  const today = isoDay(new Date());
+  const range = rangeFor(preset, customFrom, customTo, today);
+
+  const employees = useEmployees({ pageSize: 100 }, manager);
+  const history = useEmployeeAttendance(
+    employeeId,
+    range?.from ?? '',
+    range?.to ?? '',
+    range !== null,
+  );
+  const csv = useExport();
+
+  const days = history.data ?? [];
+  const visible = days.filter((day) => matchesFilter(day, status));
+  const counts = countByStatus(days);
+
+  const subject =
+    manager && employeeId !== user.id
+      ? (employees.data?.items.find((person) => person.id === employeeId)?.fullName ??
+        'this employee')
+      : 'you';
+
+  return (
+    <>
+      <PageHeader
+        title="Attendance"
+        description={
+          manager
+            ? "Day-by-day attendance for anyone in the organisation. Pick a person, a window, and the kind of day you're looking for."
+            : 'Your attendance, day by day: when you clocked in, how long you worked, and how each day was classified.'
+        }
+        actions={
+          <Button
+            variant="secondary"
+            className="rounded-lg"
+            disabled={csv.isPending || range === null}
+            leadingIcon={<Icon src={downloadIcon} size={16} />}
+            onClick={() => {
+              if (range) {
+                /*
+                 * Always scoped to the person on screen. For a manager the export endpoint
+                 * defaults to the *whole organisation* when no `userId` is given, and a
+                 * button labelled with one person's name must not hand over everybody's.
+                 */
+                csv.run(() => exportsApi.attendance(range.from, range.to, employeeId));
+              }
+            }}
+          >
+            {csv.isPending ? 'Preparing…' : 'Export CSV'}
+          </Button>
+        }
+      />
+
+      {csv.error ? (
+        <p role="alert" className="text-sm text-danger-500">
+          {csv.error}
+        </p>
+      ) : null}
+
+      <Card className="flex flex-col gap-5 p-5 sm:p-6">
+        <div
+          className={cn('grid gap-4 sm:grid-cols-2', manager ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}
+        >
+          {manager ? (
+            <Field label="Employee">
+              {(props) => (
+                <Select
+                  {...props}
+                  value={employeeId}
+                  options={[
+                    { label: `${user.name} (you)`, value: user.id },
+                    ...(employees.data?.items ?? [])
+                      .filter((person) => person.id !== user.id)
+                      .map((person) => ({ label: person.fullName, value: person.id })),
+                  ]}
+                  onChange={(event) => {
+                    update({ employee: event.target.value === user.id ? '' : event.target.value });
+                  }}
+                />
+              )}
+            </Field>
+          ) : null}
+
+          <Field label="Period">
+            {(props) => (
+              <Select
+                {...props}
+                value={preset}
+                options={PRESETS}
+                onChange={(event) => {
+                  update({ range: event.target.value === '7' ? '' : event.target.value });
+                }}
+              />
+            )}
+          </Field>
+
+          <Field label="Status">
+            {(props) => (
+              <Select
+                {...props}
+                value={status}
+                placeholder="All days"
+                options={STATUS_FILTERS}
+                onChange={(event) => {
+                  update({ status: event.target.value });
+                }}
+              />
+            )}
+          </Field>
+
+          {preset === 'custom' ? (
+            <div className="grid grid-cols-2 gap-3 sm:col-span-2 xl:col-span-1">
+              <Field label="From">
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="date"
+                    value={customFrom}
+                    max={customTo || today}
+                    onChange={(event) => {
+                      update({ from: event.target.value });
+                    }}
+                  />
+                )}
+              </Field>
+              <Field label="To">
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="date"
+                    value={customTo}
+                    min={customFrom || undefined}
+                    max={today}
+                    onChange={(event) => {
+                      update({ to: event.target.value });
+                    }}
+                  />
+                )}
+              </Field>
+            </div>
+          ) : null}
+        </div>
+
+        {/*
+          The whole range at a glance, and a second way to filter it.
+
+          Each chip is a button that sets the status filter, and the active one is drawn in
+          its own colour. Counts describe the unfiltered range on purpose: "3 late" beside a
+          table filtered to late arrivals is what confirms the filter is showing everything
+          it should.
+        */}
+        {range && days.length > 0 ? (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
+            <SummaryChip
+              label="Present"
+              count={counts.present}
+              active={status === 'PRESENT'}
+              onClick={() => update({ status: status === 'PRESENT' ? '' : 'PRESENT' })}
+            />
+            {(['ON_TIME', 'BUFFER', 'LATE', 'ABSENT', 'ON_LEAVE', 'HOLIDAY'] as const).map(
+              (value) => (
+                <SummaryChip
+                  key={value}
+                  label={humanizeEnum(value)}
+                  count={counts.byStatus[value]}
+                  active={status === value}
+                  onClick={() => update({ status: status === value ? '' : value })}
+                />
+              ),
+            )}
+          </div>
+        ) : null}
+      </Card>
+
+      {range === null ? (
+        <Card>
+          <EmptyState
+            title="Choose both dates"
+            description="A custom range needs a start and an end, with the start first."
+          />
+        </Card>
+      ) : history.isPending ? (
+        <LoadingState cards={1} className="xl:grid-cols-1" />
+      ) : history.error ? (
+        <ErrorState
+          title="Could not load this attendance"
+          description="The server did not answer, or you may not be allowed to see this person's record."
+        />
+      ) : (
+        <Card className="overflow-hidden">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-5 sm:px-6">
+            <h2 className="font-display text-lg font-bold tracking-tight text-ink-900">
+              {`${DAY_MONTH.format(new Date(`${range.from}T12:00:00Z`))} – ${DAY_MONTH.format(new Date(`${range.to}T12:00:00Z`))}`}
+            </h2>
+            <p className="text-sm text-ink-400">
+              {status === ''
+                ? `${String(days.length)} ${days.length === 1 ? 'day' : 'days'} for ${subject}`
+                : `${String(visible.length)} of ${String(days.length)} days`}
+            </p>
+          </div>
+
+          {visible.length === 0 ? (
+            <EmptyState
+              title={
+                status === '' ? 'Nothing recorded in this window' : 'No days match that filter'
+              }
+              description={
+                status === ''
+                  ? 'Working days that have already passed show here, including absences. Weekends are left out.'
+                  : 'Clear the status filter to see every day in the range.'
+              }
+            />
+          ) : (
+            <DataTable
+              label={`Attendance for ${subject}`}
+              minWidth={640}
+              className="mt-4"
+              head={
+                <TableHeadRow>
+                  <Th variant="strong" className="pl-6">
+                    Date
+                  </Th>
+                  <Th variant="strong">Clock in</Th>
+                  <Th variant="strong">Clock out</Th>
+                  <Th variant="strong">Hours</Th>
+                  <Th variant="strong">Status</Th>
+                  <Th variant="strong" className="pr-6">
+                    Note
+                  </Th>
+                </TableHeadRow>
+              }
+            >
+              {visible.map((day) => {
+                const date = new Date(`${day.attendanceDate}T12:00:00Z`);
+
+                return (
+                  <TableRow key={day.id}>
+                    <Td label="Date" className="pl-6">
+                      <span className="block font-semibold text-ink-900">
+                        {WEEKDAY.format(date)}
+                      </span>
+                      <span className="block text-xs text-ink-400">{DAY_MONTH.format(date)}</span>
+                    </Td>
+                    <Td label="Clock in" className="tabular-nums">
+                      {toClockTime(day.firstClockInAt) ?? '—'}
+                    </Td>
+                    <Td label="Clock out" className="tabular-nums">
+                      {toClockTime(day.lastClockOutAt) ?? '—'}
+                    </Td>
+                    <Td label="Hours" className="tabular-nums">
+                      {day.totalWorkSeconds > 0
+                        ? formatDurationFromSeconds(day.totalWorkSeconds)
+                        : '—'}
+                    </Td>
+                    <Td label="Status">
+                      {day.attendanceStatus ? (
+                        <EnumBadge value={day.attendanceStatus} dot />
+                      ) : (
+                        <span className="text-ink-400">—</span>
+                      )}
+                    </Td>
+                    <Td label="Note" className="max-w-xs pr-6 text-sm text-ink-500">
+                      {/*
+                        The explanation for a day with nothing recorded -- the holiday's name,
+                        the leave type -- and HR's comment on a corrected one. The review flag
+                        is stated here too: it means the recorded clock-out was the system's
+                        guess, not the person's.
+                      */}
+                      {day.requiresReview ? (
+                        <span className="text-warning-600">Closed automatically · awaiting HR</span>
+                      ) : (
+                        (day.note ?? '')
+                      )}
+                    </Td>
+                  </TableRow>
+                );
+              })}
+            </DataTable>
+          )}
+        </Card>
+      )}
+    </>
+  );
+}
+
+interface SummaryChipProps {
+  label: string;
+  count: number;
+  active: boolean;
+  onClick: () => void;
+}
+
+function SummaryChip({ active, count, label, onClick }: SummaryChipProps): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-all duration-200 ease-out',
+        active
+          ? 'border-brand-500 bg-brand-50 font-semibold text-brand-700'
+          : 'border-line-300 bg-white text-ink-600 hover:border-brand-200 hover:text-ink-900',
+      )}
+    >
+      {label}
+      <span
+        className={cn(
+          'rounded-full px-1.5 text-xs font-bold tabular-nums',
+          active ? 'bg-brand-500 text-white' : 'bg-surface-subtle text-ink-500',
+        )}
+      >
+        {count}
+      </span>
+    </button>
+  );
+}

@@ -1,10 +1,9 @@
 import { useNavigate } from 'react-router-dom';
 
-import navAnnouncements from '@/assets/icons/nav-announcements.svg';
+import navAttendance from '@/assets/icons/nav-attendance.svg';
 import navCalendar from '@/assets/icons/nav-calendar.svg';
 import navLeaves from '@/assets/icons/nav-leaves.svg';
 import navPolls from '@/assets/icons/nav-polls.svg';
-import navTeamOperations from '@/assets/icons/nav-team-operations.svg';
 import navWorkforce from '@/assets/icons/nav-workforce.svg';
 import { isManager, ROUTES } from '@/app/navigation';
 import { Icon } from '@/components/ui/icon';
@@ -24,59 +23,48 @@ interface QuickAction {
 /**
  * Four shortcuts, and every one of them goes somewhere that exists.
  *
+ * The first three are the design's: Apply Leave, Attendance, Calendar. Attendance opens the
+ * person's own history, with its filters and export -- and for HR and administrators the
+ * same page, which lets them pick whose.
+ *
  * The design's fourth tile is "View Payslip", which is the one thing here with nowhere to
  * lead: payroll runs entirely on fixtures and its route was deliberately removed, so the
- * tile would 404. Rather than ship a dead shortcut it is replaced per role — Workforce for
- * the people who manage it, Polls for everybody else — and "Attendance" points at Team
- * Operations, which is where the late report and the attendance export actually live.
- *
- * Role-aware for the same reason: an employee has no Team Operations to shortcut to, and a
- * tile that bounces them back to the dashboard is worse than a different tile.
+ * tile would 404. Rather than ship a dead shortcut it is replaced per role -- Workforce for
+ * the people who manage it, Polls for everybody else.
  */
 function actionsFor(role: Role): QuickAction[] {
-  const applyLeave: QuickAction = {
-    chipClassName: 'bg-brand-500',
-    icon: navLeaves,
-    label: 'Apply Leave',
-    primary: true,
-    to: ROUTES.leaves,
-  };
-  const calendar: QuickAction = {
-    chipClassName: 'bg-warning-600',
-    icon: navCalendar,
-    label: 'Calendar',
-    to: ROUTES.calendar,
-  };
-
-  if (isManager(role)) {
-    return [
-      applyLeave,
-      {
-        chipClassName: 'bg-success-600',
-        icon: navTeamOperations,
-        label: 'Attendance',
-        to: ROUTES.teamOperations,
-      },
-      calendar,
-      {
-        chipClassName: 'bg-accent-500',
-        icon: navWorkforce,
-        label: 'Workforce',
-        to: ROUTES.workforce,
-      },
-    ];
-  }
-
-  return [
-    applyLeave,
+  const shared: QuickAction[] = [
+    {
+      chipClassName: 'bg-brand-500',
+      icon: navLeaves,
+      label: 'Apply Leave',
+      primary: true,
+      to: ROUTES.leaves,
+    },
     {
       chipClassName: 'bg-success-600',
-      icon: navAnnouncements,
-      label: 'Announcements',
-      to: ROUTES.announcements,
+      icon: navAttendance,
+      label: 'Attendance',
+      to: ROUTES.attendance,
     },
-    calendar,
-    { chipClassName: 'bg-accent-500', icon: navPolls, label: 'Polls', to: ROUTES.polls },
+    {
+      chipClassName: 'bg-warning-600',
+      icon: navCalendar,
+      label: 'Calendar',
+      to: ROUTES.calendar,
+    },
+  ];
+
+  return [
+    ...shared,
+    isManager(role)
+      ? {
+          chipClassName: 'bg-accent-500',
+          icon: navWorkforce,
+          label: 'Workforce',
+          to: ROUTES.workforce,
+        }
+      : { chipClassName: 'bg-accent-500', icon: navPolls, label: 'Polls', to: ROUTES.polls },
   ];
 }
 
@@ -131,9 +119,9 @@ export function QuickActions({ className, role }: QuickActionsProps): React.JSX.
               <Icon src={action.icon} size={16} className="brightness-0 invert" />
             </span>
             {/*
-              A point smaller on a phone. Two tiles share 390px there, and "Announcements" is
-              a single long word that cannot wrap -- so at 14px it truncated to "Announce…",
-              which is the one thing a shortcut must not do to its own name.
+              A point smaller on a phone. Two tiles share 390px there, and a label is a single
+              word that cannot wrap -- so at 14px "Attendance" truncated to "Attend…", which is
+              the one thing a shortcut must not do to its own name.
             */}
             <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink-900 sm:text-sm">
               {action.label}
