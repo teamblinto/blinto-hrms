@@ -3,7 +3,6 @@ import { useState } from 'react';
 import pencilIcon from '@/assets/icons/pencil.svg';
 import plusWhite from '@/assets/icons/plus-white.svg';
 import trashIcon from '@/assets/icons/trash.svg';
-import { isManager } from '@/app/navigation';
 import { Button, IconButton } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EnumBadge } from '@/components/ui/enum-badge';
@@ -14,6 +13,7 @@ import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { useAnnouncements, useArchiveAnnouncement } from '@/data/queries';
 import type { Announcement } from '@/data/types';
+import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { useClearSection } from '@/features/notifications/use-clear-section';
 
@@ -40,7 +40,7 @@ export function AnnouncementsPage(): React.JSX.Element {
   useClearSection('ANNOUNCEMENT');
 
   const user = useCurrentUser();
-  const canBroadcast = isManager(user.role);
+  const canBroadcast = can(user, 'announcement:manage');
 
   const [page, setPage] = useState(1);
   const [broadcastOpen, setBroadcastOpen] = useState(false);

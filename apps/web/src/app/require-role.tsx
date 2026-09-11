@@ -1,18 +1,26 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 
-import type { Role } from '@/data/types';
+import type { Permission } from '@repo/types';
+
 import { ChangePasswordGate } from '@/features/auth/change-password-gate';
+import { canAny } from '@/features/auth/permissions';
 import { useSession } from '@/features/auth/session-context';
 
 import { ROUTES } from './navigation';
 
 export interface RequireRoleProps {
-  /** Omit to allow any signed-in role. */
-  allow?: Role[];
+  /**
+   * Capabilities that open the routes underneath; holding any one of them is enough. Omit
+   * to allow anyone signed in.
+   *
+   * Capabilities rather than roles, because the server decides access that way now and a
+   * route gated on a role would turn away somebody an administrator had just let in.
+   */
+  requires?: readonly Permission[];
 }
 
-/** Redirects anonymous visitors to the login screen and blocks role mismatches. */
-export function RequireRole({ allow }: RequireRoleProps): React.JSX.Element {
+/** Redirects anonymous visitors to the login screen and sends the unpermitted home. */
+export function RequireRole({ requires }: RequireRoleProps): React.JSX.Element {
   const { isLoading, user } = useSession();
   const location = useLocation();
 
@@ -39,7 +47,7 @@ export function RequireRole({ allow }: RequireRoleProps): React.JSX.Element {
     return <ChangePasswordGate />;
   }
 
-  if (allow && !allow.includes(user.role)) {
+  if (requires && !canAny(user, requires)) {
     return <Navigate to={ROUTES.dashboard} replace />;
   }
 

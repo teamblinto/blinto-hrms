@@ -1,8 +1,10 @@
 import { ForbiddenException, type ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type { PermissionOverride } from '@repo/types';
 
 import { Role, UserStatus } from '../../database/enums';
 import { Permission } from '../../modules/rbac/permission';
+import { effectivePermissionsFor } from '../../modules/rbac/role-permissions';
 import type { RequestUser } from '../types/request-user';
 import { ALLOW_PASSWORD_CHANGE_KEY } from '../decorators/allow-password-change.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
@@ -11,11 +13,14 @@ import { PermissionsGuard } from './permissions.guard';
 import { RolesGuard } from './roles.guard';
 
 /**
- * The principal carries the whole user row, but authorization only ever reads `role`.
- * The rest is filled in to satisfy the type without implying the guards depend on it.
+ * The principal carries the whole user row, but authorization only ever reads the resolved
+ * `permissions` -- which here are the role's defaults with any overrides applied, exactly as
+ * the JWT guard resolves them. The rest is filled in to satisfy the type without implying
+ * the guards depend on it.
  */
-function buildUser(role: Role): RequestUser {
+function buildUser(role: Role, overrides: PermissionOverride[] = []): RequestUser {
   return {
+    permissions: effectivePermissionsFor({ role, permissionOverrides: overrides }),
     id: '11111111-1111-4111-8111-111111111111',
     employeeId: 'EMP-0001',
     employeeCode: 'BLT-0001',
@@ -110,13 +115,34 @@ describe('PermissionsGuard', () => {
     expect(guard.canActivate(buildContext(buildUser(Role.EMPLOYEE)))).toBe(true);
   });
 
-  it('resolves permissions through the caller role', () => {
+  it('resolves permissions through the effective list, not the role', () => {
     vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue([Permission.USER_LIST]);
 
     expect(guard.canActivate(buildContext(buildUser(Role.HR)))).toBe(true);
     expect(() => guard.canActivate(buildContext(buildUser(Role.EMPLOYEE)))).toThrow(
       ForbiddenException,
     );
+  });
+
+  it('honours a grant and a revocation on top of the role', () => {
+    // The point of the change: the role is where a person starts, not what decides them.
+    vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue([Permission.LEAVE_APPROVE]);
+
+    const promotedEmployee = buildUser(Role.EMPLOYEE, [
+      { permission: Permission.LEAVE_APPROVE, granted: true },
+    ]);
+    const narrowedHr = buildUser(Role.HR, [{ permission: Permission.LEAVE_APPROVE, granted: false }]);
+
+    expect(guard.canActivate(buildContext(promotedEmployee))).toBe(true);
+    expect(() => guard.canActivate(buildContext(narrowedHr))).toThrow(ForbiddenException);
+  });
+
+  it('cannot narrow an administrator', () => {
+    vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue([Permission.LEAVE_APPROVE]);
+
+    const admin = buildUser(Role.ADMIN, [{ permission: Permission.LEAVE_APPROVE, granted: false }]);
+
+    expect(guard.canActivate(buildContext(admin))).toBe(true);
   });
 
   it('requires every listed permission', () => {

@@ -7,8 +7,7 @@ import { Permissions } from '../../common/decorators/permissions.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { AttendanceService } from '../attendance/attendance.service';
 import { LeaveService } from '../leave/leave.service';
-import { Permission } from '../rbac/permission';
-import { roleHasPermission } from '../rbac/role-permissions';
+import { hasPermission, Permission } from '../rbac/permission';
 import { UsersService } from '../users/users.service';
 
 /**
@@ -36,20 +35,19 @@ export class DashboardController {
   @ApiOkResponse({ description: "Today's status, balances, recent days, and the workforce board." })
   async employee(@CurrentUser() user: RequestUser): Promise<EmployeeDashboard> {
     /*
-     * Today's late arrivals are for whoever may read other people's attendance.
+     * Today's late arrivals are for whoever holds the late report.
      *
-     * That is `ATTENDANCE_READ_ANY`, held by HR and administrators -- the same capability
-     * that guards the monthly late report, because this is the same information about the
-     * same people for one day instead of thirty. `ATTENDANCE_BOARD`, which every employee
-     * holds, deliberately does not carry it: the board says who is in right now, which is
-     * how you find a colleague, while this names them and says how far past their threshold
-     * each one arrived.
+     * `ATTENDANCE_LATE_REPORT` is the same capability that guards the monthly report, because
+     * this is the same information about the same people for one day instead of thirty.
+     * `ATTENDANCE_BOARD`, which every employee holds, deliberately does not carry it: the
+     * board says who is in right now, which is how you find a colleague, while this names
+     * them and says how far past their threshold each one arrived.
      *
      * Decided here rather than in the client, so the names never leave the server for
      * somebody who may not see them. A panel hidden by the interface alone is still a panel
      * anybody can read out of the response.
      */
-    const seesLateArrivals = roleHasPermission(user.role, Permission.ATTENDANCE_READ_ANY);
+    const seesLateArrivals = hasPermission(user, Permission.ATTENDANCE_LATE_REPORT);
 
     // Independent reads, so they run together rather than in sequence.
     const [today, balances, lastWorkingDays, workforce, lateToday] = await Promise.all([
@@ -65,17 +63,21 @@ export class DashboardController {
 
   @Get('team')
   @Permissions(Permission.LEAVE_APPROVE)
-  @ApiOperation({ summary: 'The Team Operations overview (HR and Admin)' })
-  async team(@CurrentUser('id') reviewerUserId: string): Promise<TeamDashboard> {
+  @ApiOperation({ summary: 'The Team Operations overview, for whoever decides on leave' })
+  async team(@CurrentUser() user: RequestUser): Promise<TeamDashboard> {
     const [workforce, pendingLeaveRequests, headCount, pendingLeaves, lateToday] =
       await Promise.all([
         this.attendance.workforceStatus(),
         // Both scoped to the viewer, so the queue and the metric above it agree, and neither
         // offers a decision on the viewer's own request that the server would refuse.
-        this.leave.pending(reviewerUserId),
+        this.leave.pending(user.id),
         this.users.countWorkforce(),
-        this.leave.countPending(reviewerUserId),
-        this.attendance.lateArrivalsToday(),
+        this.leave.countPending(user.id),
+        // Deciding on leave and seeing who was late are two switches, and somebody can hold
+        // the first without the second. Same rule as the employee dashboard above.
+        hasPermission(user, Permission.ATTENDANCE_LATE_REPORT)
+          ? this.attendance.lateArrivalsToday()
+          : null,
       ]);
 
     return {

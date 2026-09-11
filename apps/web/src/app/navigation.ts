@@ -4,10 +4,14 @@ import navCalendar from '@/assets/icons/nav-calendar.svg';
 import navDashboard from '@/assets/icons/nav-dashboard.svg';
 import navLeaveHistory from '@/assets/icons/nav-leave-history.svg';
 import navLeaves from '@/assets/icons/nav-leaves.svg';
+import navPermissions from '@/assets/icons/nav-permissions.svg';
 import navPolls from '@/assets/icons/nav-polls.svg';
 import navTeamOperations from '@/assets/icons/nav-team-operations.svg';
 import navWorkforce from '@/assets/icons/nav-workforce.svg';
-import type { Role } from '@/data/types';
+import type { Permission } from '@repo/types';
+
+import type { CurrentUser } from '@/data/types';
+import { can } from '@/features/auth/permissions';
 
 export const ROUTES = {
   announcements: '/announcements',
@@ -35,6 +39,9 @@ export const ROUTES = {
    * `app.tsx`. Nothing under `features/payroll/` has been deleted.
    */
   payroll: '/payroll',
+  /** Who may do what: the list of people, and one person's switches. Administrators only. */
+  permissions: '/permissions',
+  permissionsFor: '/permissions/:userId',
   /** Questions put to the organisation, with their running results. */
   polls: '/polls',
   profile: '/profile',
@@ -69,8 +76,14 @@ export interface NavItem {
    * would be an unlabelled blank square rather than a missing decoration.
    */
   icon: string;
-  /** Roles allowed to see the entry; omitted means every role. */
-  roles?: Role[];
+  /**
+   * The capability that opens the entry; omitted means everyone signed in.
+   *
+   * A capability rather than a role list, because two people with the same role can hold
+   * different ones now. The route behind it asks the same question, and the server asks it
+   * again, so this only decides what is drawn.
+   */
+  requires?: Permission;
   /** Unread notifications in this category are counted beside the label. */
   category?: NavCategory;
 }
@@ -87,14 +100,14 @@ const NAV_ITEMS: NavItem[] = [
     category: 'WORKFORCE',
     icon: navWorkforce,
     label: 'Workforce',
-    roles: ['hr', 'admin'],
+    requires: 'user:list',
     to: ROUTES.workforce,
   },
   {
     category: 'LEAVE',
     icon: navTeamOperations,
     label: 'Team Operations',
-    roles: ['hr', 'admin'],
+    requires: 'leave:approve',
     to: ROUTES.teamOperations,
   },
   /*
@@ -108,7 +121,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     icon: navLeaveHistory,
     label: 'Leave History',
-    roles: ['hr', 'admin'],
+    requires: 'leave:read:any',
     to: ROUTES.leaveHistory,
   },
   { category: 'CALENDAR', icon: navCalendar, label: 'Calendar', to: ROUTES.calendar },
@@ -127,12 +140,13 @@ const NAV_ITEMS: NavItem[] = [
    * would be a promise the sidebar cannot keep.
    */
   { icon: navPolls, label: 'Polls', to: ROUTES.polls },
+  /*
+   * Administrators only, by the one capability that is never handed out. The entry lists
+   * people; the switches themselves are on each person's page.
+   */
+  { icon: navPermissions, label: 'Permissions', requires: 'permission:manage', to: ROUTES.permissions },
 ];
 
-export function navItemsFor(role: Role): NavItem[] {
-  return NAV_ITEMS.filter((item) => !item.roles || item.roles.includes(role));
-}
-
-export function isManager(role: Role): boolean {
-  return role === 'hr' || role === 'admin';
+export function navItemsFor(user: Pick<CurrentUser, 'permissions'>): NavItem[] {
+  return NAV_ITEMS.filter((item) => !item.requires || can(user, item.requires));
 }

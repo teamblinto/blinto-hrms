@@ -28,7 +28,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { AudienceScope } from '../../database/enums';
-import { Permission } from '../rbac/permission';
+import { hasPermission, Permission } from '../rbac/permission';
 import { CalendarService, type CalendarReader, type CompanyEventInput } from './calendar.service';
 import {
   CalendarRangeDto,
@@ -184,7 +184,12 @@ export class CalendarController {
 }
 
 function readerOf(user: RequestUser): CalendarReader {
-  return { userId: user.id, role: user.role, departmentId: user.departmentId };
+  return {
+    userId: user.id,
+    managesEvents: hasPermission(user, Permission.EVENT_MANAGE),
+    readsAnyLeave: hasPermission(user, Permission.LEAVE_READ_ANY),
+    departmentId: user.departmentId,
+  };
 }
 
 function daysBetween(from: string, to: string): number {

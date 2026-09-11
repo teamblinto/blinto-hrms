@@ -5,9 +5,10 @@ import navCalendar from '@/assets/icons/nav-calendar.svg';
 import navLeaves from '@/assets/icons/nav-leaves.svg';
 import navPolls from '@/assets/icons/nav-polls.svg';
 import navWorkforce from '@/assets/icons/nav-workforce.svg';
-import { isManager, ROUTES } from '@/app/navigation';
+import { ROUTES } from '@/app/navigation';
 import { Icon } from '@/components/ui/icon';
-import type { Role } from '@/data/types';
+import type { CurrentUser } from '@/data/types';
+import { can } from '@/features/auth/permissions';
 import { cn } from '@/lib/cn';
 
 interface QuickAction {
@@ -29,10 +30,10 @@ interface QuickAction {
  *
  * The design's fourth tile is "View Payslip", which is the one thing here with nowhere to
  * lead: payroll runs entirely on fixtures and its route was deliberately removed, so the
- * tile would 404. Rather than ship a dead shortcut it is replaced per role -- Workforce for
- * the people who manage it, Polls for everybody else.
+ * tile would 404. Rather than ship a dead shortcut it is replaced per person -- Workforce for
+ * whoever may open the directory, Polls for everybody else.
  */
-function actionsFor(role: Role): QuickAction[] {
+function actionsFor(user: Pick<CurrentUser, 'permissions'>): QuickAction[] {
   const shared: QuickAction[] = [
     {
       chipClassName: 'bg-brand-500',
@@ -57,7 +58,7 @@ function actionsFor(role: Role): QuickAction[] {
 
   return [
     ...shared,
-    isManager(role)
+    can(user, 'user:list')
       ? {
           chipClassName: 'bg-accent-500',
           icon: navWorkforce,
@@ -69,11 +70,11 @@ function actionsFor(role: Role): QuickAction[] {
 }
 
 export interface QuickActionsProps {
-  role: Role;
+  user: Pick<CurrentUser, 'permissions'>;
   className?: string;
 }
 
-export function QuickActions({ className, role }: QuickActionsProps): React.JSX.Element {
+export function QuickActions({ className, user }: QuickActionsProps): React.JSX.Element {
   const navigate = useNavigate();
 
   return (
@@ -94,7 +95,7 @@ export function QuickActions({ className, role }: QuickActionsProps): React.JSX.
         own label.
       */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {actionsFor(role).map((action) => (
+        {actionsFor(user).map((action) => (
           <button
             key={action.label}
             type="button"

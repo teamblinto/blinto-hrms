@@ -3,8 +3,10 @@ import type {
   AuthenticatedUser,
   AuthSessionResponse,
   LogoutResponse,
+  Permission,
   ProvisionedCredentials,
   Role,
+  SessionUser,
   UserStatus,
 } from '@repo/types';
 
@@ -136,9 +138,20 @@ export class AuthenticatedUserDto implements AuthenticatedUser {
   lastLoginAt!: string | null;
 }
 
+/** The signed-in person: the profile plus their effective permissions. */
+export class SessionUserDto extends AuthenticatedUserDto implements SessionUser {
+  @ApiProperty({
+    type: [String],
+    example: ['user:read:self', 'leave:self'],
+    description:
+      'Everything this person may do: their role\x27s defaults with any per-person overrides applied.',
+  })
+  permissions!: Permission[];
+}
+
 export class AuthSessionResponseDto implements AuthSessionResponse {
-  @ApiProperty({ type: AuthenticatedUserDto })
-  user!: AuthenticatedUserDto;
+  @ApiProperty({ type: SessionUserDto })
+  user!: SessionUserDto;
 
   @ApiProperty({
     example: 900,

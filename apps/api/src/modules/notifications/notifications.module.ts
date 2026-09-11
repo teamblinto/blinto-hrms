@@ -6,6 +6,7 @@ import {
   NotificationEntity,
   NotificationRecipientEntity,
   UserEntity,
+  UserPermissionOverrideEntity,
 } from '../../database/entities';
 import { NotificationAudienceService } from './notification-audience.service';
 import { NotificationDispatcher } from './notification-dispatcher.service';
@@ -29,6 +30,7 @@ import { NotificationsService } from './notifications.service';
       NotificationEntity,
       NotificationRecipientEntity,
       UserEntity,
+      UserPermissionOverrideEntity,
       AnnouncementEntity,
     ]),
     // For the organisation's timezone. A notification that names a time has to name it in

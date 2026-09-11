@@ -1,3 +1,4 @@
+import type { Permission } from '@repo/types';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -6,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EnumBadge } from '@/components/ui/enum-badge';
 import { PageHeader } from '@/components/ui/page-header';
+import { can } from '@/features/auth/permissions';
 import { useSession } from '@/features/auth/session-context';
 
 import { HolidaysSection } from './holidays-section';
@@ -34,8 +36,9 @@ export function SettingsPage(): React.JSX.Element {
   const [active, setActive] = useState('leave-types');
 
   const role = user?.role;
-  const canConfigureHr = role === 'hr' || role === 'admin';
-  const isAdmin = role === 'admin';
+  // One switch per tab, each the same capability the server checks behind it. A signed-out
+  // reader holds nothing, which the page never shows anyway.
+  const held = (permission: Permission): boolean => (user ? can(user, permission) : false);
 
   const tabs: SettingsTab[] = [
     { id: 'leave-types', label: 'Leave Types' },
@@ -58,17 +61,23 @@ export function SettingsPage(): React.JSX.Element {
       <TabStrip tabs={tabs} active={active} onChange={setActive} />
 
       <Card className="p-5 sm:p-6 lg:p-8">
-        {active === 'leave-types' ? <LeaveTypesSection canEdit={canConfigureHr} /> : null}
-        {active === 'shift' ? <ShiftPolicySection canEdit={canConfigureHr} /> : null}
+        {active === 'leave-types' ? <LeaveTypesSection canEdit={held('config:leave-types')} /> : null}
+        {active === 'shift' ? <ShiftPolicySection canEdit={held('config:attendance-policy')} /> : null}
         {active === 'reminders' ? (
-          // Two gates, because the tab holds two different kinds of decision. HR owns the
-          // timings, which are a judgement about the working day; the bot token is a
-          // credential that can message every employee who has connected a chat, so it stays
-          // with an administrator -- the same split the server enforces.
-          <RemindersSection canEdit={canConfigureHr} canEditToken={isAdmin} />
+          // Two gates, because the tab holds two different kinds of decision. The timings are
+          // a judgement about the working day and belong to the attendance policy; the bot
+          // token is a credential that can message every employee who has connected a chat,
+          // and is its own switch -- the same split the server enforces.
+          <RemindersSection
+            canEdit={held('config:attendance-policy')}
+            canEditToken={held('config:telegram')}
+          />
         ) : null}
-        {active === 'holidays' ? <HolidaysSection canEdit={canConfigureHr} /> : null}
-        {active === 'organization' ? <OrganizationSection canEdit={isAdmin} /> : null}
+        {active === 'holidays' ? <HolidaysSection canEdit={held('config:holidays')} /> : null}
+        {active === 'organization' ? <OrganizationSection
+            canEditDetails={held('config:settings')}
+            canEditStructure={held('config:organization')}
+          /> : null}
         {active === 'account' ? (
           <AccountSection
             email={user?.email ?? '—'}

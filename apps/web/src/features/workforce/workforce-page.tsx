@@ -11,6 +11,8 @@ import { SearchInput } from '@/components/ui/input';
 import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { useDepartments, useEmployees } from '@/data/queries';
+import { can } from '@/features/auth/permissions';
+import { useCurrentUser } from '@/features/auth/session-context';
 import { useClearSection } from '@/features/notifications/use-clear-section';
 
 import { AddEmployeeDialog } from './add-employee-dialog';
@@ -22,6 +24,13 @@ export function WorkforcePage(): React.JSX.Element {
   // A count beside "Workforce" claims somebody joined, left, or is awaiting approval. Opening
   // the page is what answers that claim, so it is what retires the number.
   useClearSection('WORKFORCE');
+
+  const user = useCurrentUser();
+  // Two ways in, two switches: entering somebody outright, and approving a signup. The
+  // queue asks the server only when it may be shown, so a reader without the capability is
+  // not sent a 403 on every visit.
+  const canOnboard = can(user, 'user:create');
+  const canApproveSignups = can(user, 'signup:approve');
 
   const [query, setQuery] = useState('');
   const [departmentId, setDepartmentId] = useState('');
@@ -68,7 +77,7 @@ export function WorkforcePage(): React.JSX.Element {
             bringing somebody back, and a new account is the one thing it must not offer as
             the answer to finding a former colleague there.
           */
-          showRemoved ? undefined : (
+          showRemoved || !canOnboard ? undefined : (
             <Button onClick={() => setOnboarding(true)}>Onboard employee</Button>
           )
         }
@@ -81,7 +90,7 @@ export function WorkforcePage(): React.JSX.Element {
         somebody waiting here is the only thing on this page that needs acting on. The
         panel hides itself when the queue is empty, and both HR and administrators see it.
       */}
-      {showRemoved ? null : <SignupApprovals />}
+      {showRemoved || !canApproveSignups ? null : <SignupApprovals />}
 
       {/*
         Two groups, not three peers. Searching and filtering both narrow the list below and

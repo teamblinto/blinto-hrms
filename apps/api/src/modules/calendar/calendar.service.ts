@@ -14,7 +14,7 @@ import {
   LeaveRequestEntity,
   UserEntity,
 } from '../../database/entities';
-import { AudienceScope, LeaveRequestStatus, Role, UserStatus } from '../../database/enums';
+import { AudienceScope, LeaveRequestStatus, UserStatus } from '../../database/enums';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { NotificationEvent } from '../notifications/notification-events';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
@@ -41,7 +41,10 @@ export interface CalendarRange {
 
 export interface CalendarReader {
   userId: string;
-  role: Role;
+  /** Holds `event:manage`: sees every event whatever its audience, and may edit them. */
+  managesEvents: boolean;
+  /** Holds `leave:read:any`: sees which kind of leave a colleague is on, not only that they are. */
+  readsAnyLeave: boolean;
   departmentId: string | null;
 }
 
@@ -144,7 +147,7 @@ export class CalendarService {
       .andWhere('request.start_date <= :to AND request.end_date >= :from', range)
       .getMany();
 
-    const seesTypes = canManage(reader.role);
+    const seesTypes = reader.readsAnyLeave;
 
     return rows.map((row) => {
       const person = row.user ? toPersonSummary(row.user) : null;
@@ -263,7 +266,7 @@ export class CalendarService {
       .where('event.cancelled_at IS NULL')
       .andWhere('event.start_date <= :to AND event.end_date >= :from', range);
 
-    if (!canManage(reader.role)) {
+    if (!reader.managesEvents) {
       builder.andWhere('(event.visibility_scope = :all OR event.department_id = :departmentId)', {
         all: AudienceScope.ALL,
         departmentId: reader.departmentId,
@@ -271,7 +274,7 @@ export class CalendarService {
     }
 
     const rows = await builder.getMany();
-    const editable = canManage(reader.role);
+    const editable = reader.managesEvents;
 
     return rows.map((row) => ({
       id: `event:${row.id}`,
@@ -480,10 +483,6 @@ export class CalendarService {
       throw new NotFoundException('Department not found.');
     }
   }
-}
-
-function canManage(role: Role): boolean {
-  return role === Role.ADMIN || role === Role.HR;
 }
 
 function byDateThenTitle(left: CalendarEntry, right: CalendarEntry): number {

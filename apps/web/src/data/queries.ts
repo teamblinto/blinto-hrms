@@ -15,6 +15,7 @@ import type {
   NotificationCategory,
   NotificationCounts,
   OrganizationSettings,
+  PermissionChange,
   Role,
   TeamDashboard,
   UserStatus,
@@ -489,6 +490,36 @@ export function useUpdateEmployeeRole() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.employees });
       await queryClient.invalidateQueries({ queryKey: ['session'] });
+    },
+  });
+}
+
+/** One person's access, for the permission editor. */
+export function useEmployeePermissions(userId: string) {
+  return useQuery({
+    queryKey: [...queryKeys.employees, 'permissions', userId],
+    queryFn: () => employeesApi.permissions(userId),
+    enabled: userId.length > 0,
+  });
+}
+
+/**
+ * Saves a batch of switch changes.
+ *
+ * The employee queries are invalidated because a role change elsewhere clears overrides, and
+ * the session because the editor never targets the signed-in person -- the server refuses
+ * that -- but the guard resolves everybody else on their next request, and a person editing
+ * from two tabs should see the same list in both.
+ */
+export function useSetEmployeePermissions() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, changes }: { id: string; changes: PermissionChange[] }) =>
+      employeesApi.setPermissions(id, changes),
+    onSuccess: async (result) => {
+      queryClient.setQueryData([...queryKeys.employees, 'permissions', result.userId], result);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.employees });
     },
   });
 }

@@ -9,13 +9,13 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 
 import { AuthErrorCode } from '../../modules/auth/auth.constants';
-import type { Permission } from '../../modules/rbac/permission';
-import { roleHasEveryPermission } from '../../modules/rbac/role-permissions';
+import { hasEveryPermission, type Permission } from '../../modules/rbac/permission';
 import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
 
 /**
- * Enforces `@Permissions(...)` by resolving the caller's role through the permission
- * registry. Requires all listed permissions.
+ * Enforces `@Permissions(...)` against the caller's effective permissions -- the list
+ * {@link JwtAuthGuard} resolved from their role and their overrides. Requires all listed
+ * permissions.
  */
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -40,7 +40,7 @@ export class PermissionsGuard implements CanActivate {
       });
     }
 
-    if (!roleHasEveryPermission(user.role, required)) {
+    if (!hasEveryPermission(user, required)) {
       throw new ForbiddenException({
         code: AuthErrorCode.INSUFFICIENT_PERMISSIONS,
         message: 'You do not have permission to perform this action.',

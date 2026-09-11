@@ -251,6 +251,39 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: /today’s status/i })).toBeInTheDocument();
   });
 
+  it('opens a manager-only section to an employee who has been granted it', async () => {
+    // The sidebar and the route both read the resolved list, not the role: an employee an
+    // administrator has handed `leave:approve` gets Team Operations, and nothing else.
+    const employee = buildUser('EMPLOYEE');
+    mockApi({ user: { ...employee, permissions: [...employee.permissions, 'leave:approve'] } });
+    renderApp('/team-operations');
+
+    const sidebar = await screen.findByRole('navigation', { name: /main/i });
+
+    expect(within(sidebar).getByRole('link', { name: /team operations/i })).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: /workforce/i })).not.toBeInTheDocument();
+    // And the route itself opened rather than bouncing to the dashboard.
+    expect(await screen.findByRole('heading', { name: /team operations/i })).toBeInTheDocument();
+  });
+
+  it('shows the Permissions entry to administrators alone', async () => {
+    mockApi({ user: buildUser('HR') });
+    renderApp('/dashboard');
+
+    const sidebar = await screen.findByRole('navigation', { name: /main/i });
+
+    expect(within(sidebar).queryByRole('link', { name: /permissions/i })).not.toBeInTheDocument();
+  });
+
+  it('gives an administrator the Permissions entry', async () => {
+    mockApi({ user: buildUser('ADMIN') });
+    renderApp('/dashboard');
+
+    const sidebar = await screen.findByRole('navigation', { name: /main/i });
+
+    expect(within(sidebar).getByRole('link', { name: /permissions/i })).toBeInTheDocument();
+  });
+
   it('shows today’s late arrivals with a monthly tally, to HR', async () => {
     mockApi({ user: buildUser('HR') });
     renderApp('/dashboard');

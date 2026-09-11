@@ -1,4 +1,3 @@
-import { isManager } from '@/app/navigation';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast-context';
 import {
@@ -9,6 +8,7 @@ import {
   toWorkingDay,
 } from '@/data/adapters';
 import { useClockMutation, useEmployeeDashboard, useTeamDashboard } from '@/data/queries';
+import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
@@ -39,7 +39,9 @@ import { WorkingDaysCard } from './working-days-card';
  */
 export function DashboardPage(): React.JSX.Element {
   const user = useCurrentUser();
-  const manager = isManager(user.role);
+  // The pending applications belong to whoever decides on them; the late card is decided
+  // by the server, which sends `lateToday` only to somebody who may see it.
+  const manager = can(user, 'leave:approve');
   const { data, error, isPending } = useEmployeeDashboard();
   const team = useTeamDashboard(manager);
   const clock = useClockMutation();
@@ -121,7 +123,7 @@ export function DashboardPage(): React.JSX.Element {
         />
       </div>
 
-      <QuickActions role={user.role} />
+      <QuickActions user={user} />
 
       {/*
         What is waiting on a decision, directly under the shortcuts.

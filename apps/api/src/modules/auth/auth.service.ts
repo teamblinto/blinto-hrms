@@ -1,13 +1,14 @@
 import { ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type { AuthenticatedUser, PendingApprovalResponse } from '@repo/types';
+import type { AuthenticatedUser, PendingApprovalResponse, SessionUser } from '@repo/types';
 
 import type { Environment } from '../../config/environment';
 import { UserStatus } from '../../database/enums';
 import type { User } from '../../database/entities';
 import { NotificationEvent } from '../notifications/notification-events';
-import { toAuthenticatedUser } from '../users/user.mapper';
+import { effectivePermissionsFor } from '../rbac/role-permissions';
+import { toAuthenticatedUser, toSessionUser } from '../users/user.mapper';
 import { UsersService } from '../users/users.service';
 import { AuthErrorCode } from './auth.constants';
 import type { ChangePasswordDto } from './dto/change-password.dto';
@@ -20,7 +21,7 @@ import type { IssuedTokens, SessionContext } from './token.service';
 import { TokenService } from './token.service';
 
 export interface AuthResult {
-  user: AuthenticatedUser;
+  user: SessionUser;
   tokens: IssuedTokens;
 }
 
@@ -87,7 +88,7 @@ export class AuthService {
     const updated = await this.users.recordSuccessfulLogin(user.id, rehashed);
 
     return {
-      user: toAuthenticatedUser(updated, { shiftStartTime: await this.shiftStartFor(updated) }),
+      user: await this.describe(updated),
       tokens: await this.tokens.issueForUser(updated, context),
     };
   }
@@ -142,7 +143,7 @@ export class AuthService {
     const updated = await this.users.recordSuccessfulLogin(user.id);
 
     return {
-      user: toAuthenticatedUser(updated, { shiftStartTime: await this.shiftStartFor(updated) }),
+      user: await this.describe(updated),
       tokens: await this.tokens.issueForUser(updated, context),
     };
   }
@@ -212,9 +213,25 @@ export class AuthService {
     await this.tokens.revokeAllForUser(userId);
 
     return {
-      user: toAuthenticatedUser(updated, { shiftStartTime: await this.shiftStartFor(updated) }),
+      user: await this.describe(updated),
       tokens: await this.tokens.issueForUser(updated, context),
     };
+  }
+
+  /**
+   * The person as a sign-in response describes them: profile, shift, and permissions.
+   *
+   * Sign-in paths load the user without their overrides -- the row is fetched to check a
+   * password, not to decide access -- so the overrides are read here, once, for the
+   * response. After this the guard resolves them on every request from the session's own
+   * load, and this list is only ever what the client starts from.
+   */
+  private async describe(user: User): Promise<SessionUser> {
+    const permissionOverrides = await this.users.permissionOverridesFor(user.id);
+
+    return toSessionUser(user, effectivePermissionsFor({ role: user.role, permissionOverrides }), {
+      shiftStartTime: await this.shiftStartFor(user),
+    });
   }
 
   /** Shift start from the attendance policy in force for a user today. */
@@ -236,7 +253,7 @@ export class AuthService {
     const { tokens, user } = await this.tokens.rotate(rawRefreshToken, context);
 
     return {
-      user: toAuthenticatedUser(user, { shiftStartTime: await this.shiftStartFor(user) }),
+      user: await this.describe(user),
       tokens,
     };
   }
