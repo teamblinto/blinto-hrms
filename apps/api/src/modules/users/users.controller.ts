@@ -696,7 +696,10 @@ export class UsersController {
     const overrides = await this.users.setPermissionOverrides(
       id,
       // The validator lets `granted` be absent; absent means "back to default", like null.
-      dto.changes.map((change) => ({ permission: change.permission, granted: change.granted ?? null })),
+      dto.changes.map((change) => ({
+        permission: change.permission,
+        granted: change.granted ?? null,
+      })),
       actor.id,
     );
 

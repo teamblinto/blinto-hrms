@@ -96,7 +96,9 @@ describe('the permission draft', () => {
   });
 
   it('sends one change per capability behind a switch', () => {
-    expect(changesFor(EMPLOYEE_ON_DEFAULTS, new Map([['leave-override', true]]), [OVERRIDE])).toEqual([
+    expect(
+      changesFor(EMPLOYEE_ON_DEFAULTS, new Map([['leave-override', true]]), [OVERRIDE]),
+    ).toEqual([
       { permission: 'leave:set:allocation', granted: true },
       { permission: 'leave:set:opening-balance', granted: true },
     ]);

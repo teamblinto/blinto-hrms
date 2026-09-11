@@ -64,7 +64,9 @@ export function PermissionEditorPage(): React.JSX.Element {
   if (!employee.data || !permissions.data) {
     return (
       <>
-        <Breadcrumbs items={[{ label: 'Permissions', to: ROUTES.permissions }, { label: 'Person' }]} />
+        <Breadcrumbs
+          items={[{ label: 'Permissions', to: ROUTES.permissions }, { label: 'Person' }]}
+        />
         <EmptyState
           title="Employee not found"
           description="This person may have been removed, or the link may be wrong."

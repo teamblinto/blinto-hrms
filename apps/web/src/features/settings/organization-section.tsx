@@ -89,7 +89,11 @@ export function OrganizationSection({
       <SettingsPanel
         title="Organisation"
         description="The name on this system, the timezone every clock-in is interpreted in, and when the leave year begins."
-        readOnlyNote={canEditDetails ? undefined : 'Only somebody who may edit the organisation’s details can change these.'}
+        readOnlyNote={
+          canEditDetails
+            ? undefined
+            : 'Only somebody who may edit the organisation’s details can change these.'
+        }
       >
         {settings.isPending || !draft ? (
           <p role="status" className="py-8 text-center text-sm text-ink-400">
