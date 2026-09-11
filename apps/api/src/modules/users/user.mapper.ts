@@ -1,4 +1,4 @@
-import type { AuthenticatedUser, PersonSummary } from '@repo/types';
+import type { AuthenticatedUser, Permission, PersonSummary, SessionUser } from '@repo/types';
 
 import type { UserEntity } from '../../database/entities';
 
@@ -87,4 +87,20 @@ export function toAuthenticatedUser(
     // list -- because every ordinary query filters those rows out before they get here.
     deletedAt: user.deletedAt?.toISOString() ?? null,
   };
+}
+
+/**
+ * The profile as the session endpoints describe it: the person plus what they may do.
+ *
+ * The permissions are passed in rather than resolved here, because the mapper cannot know
+ * whether the caller loaded the overrides -- the request principal already carries the
+ * resolved list, and a sign-in has to fetch it. Either way the list that leaves is the
+ * effective one, so the client never sees a role and works out the rest.
+ */
+export function toSessionUser(
+  user: MappableUser,
+  permissions: readonly Permission[],
+  relations: UserRelations = {},
+): SessionUser {
+  return { ...toAuthenticatedUser(user, relations), permissions: [...permissions] };
 }

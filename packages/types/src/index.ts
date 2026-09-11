@@ -1,5 +1,6 @@
 export * from './auth';
 export * from './hrms';
+export * from './permissions';
 
 export type ServiceStatus = 'ok' | 'error' | 'shutting_down';
 

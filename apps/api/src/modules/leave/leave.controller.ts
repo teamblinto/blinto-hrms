@@ -28,8 +28,7 @@ import { csvFilename, EXPORT_ROW_LIMIT, setCsvHeaders, toCsv, todayIso } from '.
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { Permission } from '../rbac/permission';
-import { roleHasPermission } from '../rbac/role-permissions';
+import { hasPermission, Permission } from '../rbac/permission';
 import {
   AdjustLeaveBalanceDto,
   CreateLeaveRequestDto,
@@ -99,7 +98,7 @@ export class LeaveController {
     @Query() query: ListLeaveRequestsDto,
     @CurrentUser() actor: RequestUser,
   ): Promise<PaginatedResponse<LeaveRequest>> {
-    const mayReadAny = roleHasPermission(actor.role, Permission.LEAVE_READ_ANY);
+    const mayReadAny = hasPermission(actor, Permission.LEAVE_READ_ANY);
     // Without the capability the filter is forced to the caller, so a crafted `userId`
     // cannot widen the result set.
     const userId = mayReadAny ? query.userId : actor.id;
@@ -136,7 +135,7 @@ export class LeaveController {
     @CurrentUser() actor: RequestUser,
     @Res({ passthrough: true }) response: Response,
   ): Promise<string> {
-    const mayReadAny = roleHasPermission(actor.role, Permission.LEAVE_READ_ANY);
+    const mayReadAny = hasPermission(actor, Permission.LEAVE_READ_ANY);
     const userId = mayReadAny ? query.userId : actor.id;
 
     const { items } = await this.leave.list({
@@ -423,7 +422,7 @@ export class LeaveController {
 
   /** Own records are always readable; anyone else's needs the capability. */
   private assertMayRead(actor: RequestUser, ownerId: string): void {
-    if (ownerId !== actor.id && !roleHasPermission(actor.role, Permission.LEAVE_READ_ANY)) {
+    if (ownerId !== actor.id && !hasPermission(actor, Permission.LEAVE_READ_ANY)) {
       throw new ForbiddenException('You may only view your own leave.');
     }
   }

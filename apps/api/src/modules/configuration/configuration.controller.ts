@@ -323,7 +323,7 @@ export class ConfigurationController {
   }
 
   @Post('telegram-group')
-  @Permissions(Permission.CONFIG_SETTINGS)
+  @Permissions(Permission.CONFIG_TELEGRAM)
   @ApiOperation({
     summary: 'Start connecting the group that clock-ins are posted to (Admin)',
     description:
@@ -335,7 +335,7 @@ export class ConfigurationController {
   }
 
   @Delete('telegram-group')
-  @Permissions(Permission.CONFIG_SETTINGS)
+  @Permissions(Permission.CONFIG_TELEGRAM)
   @ApiOperation({
     summary: 'Stop posting clock-ins to the group (Admin)',
     description: 'Removing the bot from the group has the same effect.',
@@ -357,7 +357,7 @@ export class ConfigurationController {
   }
 
   @Post('telegram-leave-group')
-  @Permissions(Permission.CONFIG_SETTINGS)
+  @Permissions(Permission.CONFIG_TELEGRAM)
   @ApiOperation({
     summary: 'Start connecting the group the daily leave summary is posted to (Admin)',
     description:
@@ -369,7 +369,7 @@ export class ConfigurationController {
   }
 
   @Delete('telegram-leave-group')
-  @Permissions(Permission.CONFIG_SETTINGS)
+  @Permissions(Permission.CONFIG_TELEGRAM)
   @ApiOperation({
     summary: 'Stop posting the daily leave summary (Admin)',
     description:
@@ -392,7 +392,7 @@ export class ConfigurationController {
   }
 
   @Patch('telegram-token')
-  @Permissions(Permission.CONFIG_SETTINGS)
+  @Permissions(Permission.CONFIG_TELEGRAM)
   @ApiOperation({
     summary: 'Save or remove the Telegram bot token (Admin)',
     description:

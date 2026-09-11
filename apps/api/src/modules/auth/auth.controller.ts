@@ -13,6 +13,7 @@ import type {
   AuthSessionResponse,
   GoogleSignInResponse,
   LogoutResponse,
+  SessionUser,
 } from '@repo/types';
 import type { Request, Response } from 'express';
 
@@ -20,7 +21,7 @@ import { AllowPasswordChange } from '../../common/decorators/allow-password-chan
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { toAuthenticatedUser } from '../users/user.mapper';
+import { toSessionUser } from '../users/user.mapper';
 import {
   GOOGLE_RATE_LIMIT,
   LOGIN_RATE_LIMIT,
@@ -32,6 +33,7 @@ import { CookieService } from './cookie.service';
 import {
   AuthenticatedUserDto,
   AuthSessionResponseDto,
+  SessionUserDto,
   LogoutResponseDto,
 } from './dto/auth-response.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -160,10 +162,12 @@ export class AuthController {
   @AllowPasswordChange()
   @Get('me')
   @ApiOperation({ summary: 'Return the authenticated user' })
-  @ApiOkResponse({ type: AuthenticatedUserDto })
+  @ApiOkResponse({ type: SessionUserDto })
   @ApiUnauthorizedResponse({ description: 'Not authenticated.' })
-  async me(@CurrentUser() user: RequestUser): Promise<AuthenticatedUser> {
-    return toAuthenticatedUser(user, {
+  async me(@CurrentUser() user: RequestUser): Promise<SessionUser> {
+    // The principal already carries its resolved permissions, so this is the one session
+    // response that needs no second read for them.
+    return toSessionUser(user, user.permissions, {
       shiftStartTime: await this.auth.shiftStartFor(user),
     });
   }

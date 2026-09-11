@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 
 import { NotificationCategory, NotificationType } from '../../database/enums';
+import { Permission } from '../rbac/permission';
 import { NotificationAudienceService } from './notification-audience.service';
 import {
   type AnnouncementEvent,
@@ -70,7 +71,7 @@ export class NotificationDispatcher {
       entityType: 'leave_request',
       entityId: event.requestId,
       actorUserId: event.userId,
-      recipientIds: await this.audience.managers(event.userId),
+      recipientIds: await this.audience.holders(Permission.LEAVE_APPROVE, event.userId),
     });
   }
 
@@ -100,7 +101,7 @@ export class NotificationDispatcher {
       entityType: 'leave_request',
       entityId: event.requestId,
       actorUserId: event.userId,
-      recipientIds: await this.audience.managers(event.userId),
+      recipientIds: await this.audience.holders(Permission.LEAVE_APPROVE, event.userId),
     });
   }
 
@@ -121,7 +122,7 @@ export class NotificationDispatcher {
       entityType: 'leave_request',
       entityId: event.requestId,
       actorUserId: event.userId,
-      recipientIds: await this.audience.managers(event.userId),
+      recipientIds: await this.audience.holders(Permission.LEAVE_APPROVE, event.userId),
     });
   }
 
@@ -182,7 +183,7 @@ export class NotificationDispatcher {
       entityType: 'announcement',
       entityId: event.announcementId,
       actorUserId: event.actorUserId,
-      recipientIds: await this.audience.managers(event.actorUserId),
+      recipientIds: await this.audience.holders(Permission.ANNOUNCEMENT_MANAGE, event.actorUserId),
     });
   }
 
@@ -276,7 +277,7 @@ export class NotificationDispatcher {
         entityType: 'attendance',
         entityId: event.userId,
         actorUserId: event.userId,
-        recipientIds: await this.audience.managers(event.userId),
+        recipientIds: await this.audience.holders(Permission.ATTENDANCE_LATE_REPORT, event.userId),
       });
     }
   }
@@ -293,7 +294,7 @@ export class NotificationDispatcher {
       // No actor: a pending row is not somebody whose profile can be opened, and it is
       // deleted outright on rejection, which would leave the reference dangling.
       actorUserId: null,
-      recipientIds: await this.audience.managers(),
+      recipientIds: await this.audience.holders(Permission.SIGNUP_APPROVE),
     });
   }
 
@@ -307,7 +308,7 @@ export class NotificationDispatcher {
       entityType: 'user',
       entityId: event.userId,
       actorUserId: event.userId,
-      recipientIds: await this.audience.managers(event.userId),
+      recipientIds: await this.audience.holders(Permission.SIGNUP_APPROVE, event.userId),
     });
   }
 }

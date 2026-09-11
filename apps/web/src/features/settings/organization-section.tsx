@@ -34,17 +34,23 @@ const MONTHS = [
 ];
 
 export interface OrganizationSectionProps {
-  canEdit: boolean;
+  /** `config:settings`: the name, the timezone, and the leave year. */
+  canEditDetails: boolean;
+  /** `config:organization`: the departments and job titles. */
+  canEditStructure: boolean;
 }
 
 /**
  * Organisation-wide settings, plus the department and designation lists.
  *
- * Administrator-only, and grouped together because they share that gate: HR runs leave and
- * attendance, while the shape of the organisation itself and the timezone every timestamp is
- * interpreted in stay with an administrator.
+ * Two gates on one tab, because they are two capabilities on the server: the organisation's
+ * own details and the shape of it are handed out separately, and somebody may hold either
+ * without the other. Both are an administrator's by default.
  */
-export function OrganizationSection({ canEdit }: OrganizationSectionProps): React.JSX.Element {
+export function OrganizationSection({
+  canEditDetails,
+  canEditStructure,
+}: OrganizationSectionProps): React.JSX.Element {
   const settings = useOrganizationSettings();
   const update = useUpdateOrganizationSettings();
   const toast = useToast();
@@ -83,7 +89,7 @@ export function OrganizationSection({ canEdit }: OrganizationSectionProps): Reac
       <SettingsPanel
         title="Organisation"
         description="The name on this system, the timezone every clock-in is interpreted in, and when the leave year begins."
-        readOnlyNote={canEdit ? undefined : 'Only an administrator can change these.'}
+        readOnlyNote={canEditDetails ? undefined : 'Only somebody who may edit the organisation’s details can change these.'}
       >
         {settings.isPending || !draft ? (
           <p role="status" className="py-8 text-center text-sm text-ink-400">
@@ -97,7 +103,7 @@ export function OrganizationSection({ canEdit }: OrganizationSectionProps): Reac
                   <Input
                     {...props}
                     value={draft.organizationName}
-                    disabled={!canEdit}
+                    disabled={!canEditDetails}
                     maxLength={200}
                     onChange={(event) => setForm({ ...form, organizationName: event.target.value })}
                   />
@@ -112,7 +118,7 @@ export function OrganizationSection({ canEdit }: OrganizationSectionProps): Reac
                   <Input
                     {...props}
                     value={draft.timezone}
-                    disabled={!canEdit}
+                    disabled={!canEditDetails}
                     maxLength={64}
                     placeholder="Asia/Dhaka"
                     onChange={(event) => setForm({ ...form, timezone: event.target.value })}
@@ -128,7 +134,7 @@ export function OrganizationSection({ canEdit }: OrganizationSectionProps): Reac
                   <Input
                     {...props}
                     value={draft.employeeCodePrefix}
-                    disabled={!canEdit}
+                    disabled={!canEditDetails}
                     maxLength={10}
                     onChange={(event) =>
                       setForm({ ...form, employeeCodePrefix: event.target.value })
@@ -145,7 +151,7 @@ export function OrganizationSection({ canEdit }: OrganizationSectionProps): Reac
                   <Select
                     {...props}
                     value={String(draft.leaveYearStartMonth)}
-                    disabled={!canEdit}
+                    disabled={!canEditDetails}
                     options={MONTHS.map((month, index) => ({
                       label: month,
                       value: String(index + 1),
@@ -160,7 +166,7 @@ export function OrganizationSection({ canEdit }: OrganizationSectionProps): Reac
 
             <SaveError message={error} />
 
-            {canEdit ? (
+            {canEditDetails ? (
               <div className="flex flex-wrap justify-end gap-3">
                 <Button
                   variant="secondary"
@@ -185,7 +191,7 @@ export function OrganizationSection({ canEdit }: OrganizationSectionProps): Reac
       <NamedOptionList
         title="Departments"
         description="Used by the directory filter, the employee forms, and department-scoped announcements."
-        canEdit={canEdit}
+        canEdit={canEditStructure}
         query={departments}
         onCreate={(name) => configurationApi.createDepartment(name)}
         onSetActive={(id, isActive) => configurationApi.updateDepartment(id, { isActive })}
@@ -194,7 +200,7 @@ export function OrganizationSection({ canEdit }: OrganizationSectionProps): Reac
       <NamedOptionList
         title="Job titles"
         description="Offered when approving a new employee and shown beside their name."
-        canEdit={canEdit}
+        canEdit={canEditStructure}
         query={designations}
         onCreate={(name) => configurationApi.createDesignation(name)}
         onSetActive={(id, isActive) => configurationApi.updateDesignation(id, { isActive })}

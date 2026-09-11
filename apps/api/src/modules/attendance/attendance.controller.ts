@@ -27,8 +27,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { AttendanceSource } from '../../database/enums';
-import { Permission } from '../rbac/permission';
-import { roleHasPermission } from '../rbac/role-permissions';
+import { hasPermission, Permission } from '../rbac/permission';
 import { UsersService } from '../users/users.service';
 import { AttendanceService } from './attendance.service';
 import {
@@ -113,7 +112,7 @@ export class AttendanceController {
     @CurrentUser() actor: RequestUser,
     @Res({ passthrough: true }) response: Response,
   ): Promise<string> {
-    const mayReadAny = roleHasPermission(actor.role, Permission.ATTENDANCE_READ_ANY);
+    const mayReadAny = hasPermission(actor, Permission.ATTENDANCE_READ_ANY);
     const headers = [
       'Employee ID',
       'Employee',
@@ -179,9 +178,9 @@ export class AttendanceController {
   }
 
   @Get('late-report')
-  @Permissions(Permission.ATTENDANCE_READ_ANY)
+  @Permissions(Permission.ATTENDANCE_LATE_REPORT)
   @ApiOperation({
-    summary: 'Late arrivals for one month (Admin and HR)',
+    summary: 'Late arrivals for one month',
     description:
       'Any month there are records for, including months long past: attendance history is never deleted, so a report answers the same years later as it did at the time. Only employees with at least one late day are returned.',
   })
@@ -212,7 +211,7 @@ export class AttendanceController {
   ): Promise<AttendanceDay[]> {
     // Expressed here rather than as a decorator because the rule depends on the
     // requested id, which a guard cannot see without duplicating routing knowledge.
-    if (userId !== actor.id && !roleHasPermission(actor.role, Permission.ATTENDANCE_READ_ANY)) {
+    if (userId !== actor.id && !hasPermission(actor, Permission.ATTENDANCE_READ_ANY)) {
       throw new ForbiddenException('You may only view your own attendance.');
     }
 

@@ -9,6 +9,8 @@ import { CalendarPage } from '@/features/calendar/calendar-page';
 import { DashboardPage } from '@/features/dashboard/dashboard-page';
 import { LeaveHistoryPage } from '@/features/leaves/leave-history-page';
 import { LeavesPage } from '@/features/leaves/leaves-page';
+import { PermissionEditorPage } from '@/features/permissions/permission-editor-page';
+import { PermissionsPage } from '@/features/permissions/permissions-page';
 import { PollsPage } from '@/features/polls/polls-page';
 import { ProfilePage } from '@/features/profile/profile-page';
 import { SettingsPage } from '@/features/settings/settings-page';
@@ -44,12 +46,24 @@ export function App(): React.JSX.Element {
             <Route path={ROUTES.profile} element={<ProfilePage />} />
             <Route path={ROUTES.settings} element={<SettingsPage />} />
 
-            {/* Workforce and Team Operations only exist in the HR and Admin frames. */}
-            <Route element={<RequireRole allow={['hr', 'admin']} />}>
+            {/*
+              Each gated on the capability its page needs, and the same one the sidebar uses
+              to show the entry -- so a link that is drawn always opens, and a path that is
+              typed is turned away by the same rule.
+            */}
+            <Route element={<RequireRole requires={['leave:read:any']} />}>
               <Route path={ROUTES.leaveHistory} element={<LeaveHistoryPage />} />
+            </Route>
+            <Route element={<RequireRole requires={['user:list']} />}>
               <Route path={ROUTES.workforce} element={<WorkforcePage />} />
-              <Route path={ROUTES.teamOperations} element={<TeamOperationsPage />} />
               <Route path={ROUTES.workforceMember} element={<EmployeeDetailsPage />} />
+            </Route>
+            <Route element={<RequireRole requires={['leave:approve']} />}>
+              <Route path={ROUTES.teamOperations} element={<TeamOperationsPage />} />
+            </Route>
+            <Route element={<RequireRole requires={['permission:manage']} />}>
+              <Route path={ROUTES.permissions} element={<PermissionsPage />} />
+              <Route path={ROUTES.permissionsFor} element={<PermissionEditorPage />} />
             </Route>
 
             <Route path="*" element={<NotFoundPage />} />

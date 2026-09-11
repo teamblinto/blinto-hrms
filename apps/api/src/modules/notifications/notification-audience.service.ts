@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Not, Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 
-import { UserEntity } from '../../database/entities';
+import { UserEntity, UserPermissionOverrideEntity } from '../../database/entities';
 import { AudienceScope, Role, UserStatus } from '../../database/enums';
+import type { Permission } from '../rbac/permission';
+import { roleHasPermission } from '../rbac/role-permissions';
 
 /**
  * Who gets told.
@@ -23,14 +25,50 @@ export class NotificationAudienceService {
   constructor(
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
+    @InjectRepository(UserPermissionOverrideEntity)
+    private readonly overrides: Repository<UserPermissionOverrideEntity>,
   ) {}
 
-  /** HR and administrators: the people who act on requests. */
-  async managers(exceptUserId?: string): Promise<string[]> {
-    return this.idsWhere({
-      role: In([Role.ADMIN, Role.HR]),
-      ...(exceptUserId ? { id: Not(exceptUserId) } : {}),
-    });
+  /**
+   * Everyone who may act on the thing being announced: the holders of one capability.
+   *
+   * Once "HR and administrators". That was right while a role decided everything, and wrong
+   * the moment an administrator could hand `leave:approve` to a team lead or take it from an
+   * HR colleague: the lead would decide on requests they were never told about, and the
+   * colleague would be told about requests they could no longer open. So the audience is
+   * resolved the same way the guard resolves access -- role defaults, then overrides -- and
+   * the two cannot disagree about who a notification is for.
+   *
+   * Two small reads rather than a join: active accounts with their role, and the override
+   * rows naming this one capability. The workforce is tens of people, not thousands, and the
+   * filter is a set membership per person.
+   */
+  async holders(permission: Permission, exceptUserId?: string): Promise<string[]> {
+    const [people, overrides] = await Promise.all([
+      this.users.find({
+        where: { status: UserStatus.ACTIVE, ...(exceptUserId ? { id: Not(exceptUserId) } : {}) },
+        select: { id: true, role: true },
+      }),
+      this.overrides.find({ where: { permission }, select: { userId: true, granted: true } }),
+    ]);
+
+    const overridesByUser = new Map<string, boolean>();
+
+    for (const override of overrides) {
+      overridesByUser.set(override.userId, override.granted);
+    }
+
+    return people
+      .filter((person) => {
+        if (person.role === Role.ADMIN) {
+          return true;
+        }
+
+        const override = overridesByUser.get(person.id);
+
+        return override ?? roleHasPermission(person.role, permission);
+      })
+      .map((person) => person.id);
   }
 
   /** Everyone with an active account. */

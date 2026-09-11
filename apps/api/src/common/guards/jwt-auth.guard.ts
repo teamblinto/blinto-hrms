@@ -10,6 +10,7 @@ import type { Request } from 'express';
 
 import { ACCESS_TOKEN_COOKIE, AuthErrorCode } from '../../modules/auth/auth.constants';
 import { TokenService } from '../../modules/auth/token.service';
+import { effectivePermissionsFor } from '../../modules/rbac/role-permissions';
 import { UserStatus } from '../../database/enums';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
@@ -82,7 +83,16 @@ export class JwtAuthGuard implements CanActivate {
 
     // Whether a password exists still has to travel: the profile screen offers "set" or
     // "change" on the strength of it. The boolean is safe where the hash is not.
-    request.user = { ...principal, hasPassword: passwordHash !== null, sessionId: claims.sid };
+    //
+    // Permissions are resolved here, from the row and the overrides loaded beside it, for
+    // the same reason the role is read from the row: an administrator's change has to take
+    // effect on the next request, not when a token happens to expire.
+    request.user = {
+      ...principal,
+      hasPassword: passwordHash !== null,
+      sessionId: claims.sid,
+      permissions: effectivePermissionsFor(session.user),
+    };
 
     return true;
   }

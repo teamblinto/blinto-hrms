@@ -17,6 +17,7 @@ import { DepartmentEntity } from './department.entity';
 import { EmployeeTypeEntity } from './employee-type.entity';
 import { DesignationEntity } from './designation.entity';
 import { SessionEntity } from './session.entity';
+import { UserPermissionOverrideEntity } from './user-permission-override.entity';
 
 /**
  * Every person who can sign in. There is no separate employee table: an employee, an HR
@@ -280,6 +281,13 @@ export class UserEntity {
 
   @OneToMany(() => SessionEntity, (session) => session.user)
   sessions!: SessionEntity[];
+
+  /**
+   * The exceptions to this role's defaults. Optional because most loads do not ask for it,
+   * and a missing relation means "on the defaults", which is what most people are.
+   */
+  @OneToMany(() => UserPermissionOverrideEntity, (override) => override.user)
+  permissionOverrides?: UserPermissionOverrideEntity[];
 }
 
 /** Alias kept so call sites read as domain code rather than persistence code. */

@@ -2,7 +2,6 @@ import type {
   Announcement as ApiAnnouncement,
   AttendanceDay,
   AttendanceStatus,
-  AuthenticatedUser,
   CalendarEntry as ApiCalendarEntry,
   LeaveBalance as ApiLeaveBalance,
   LeaveRequest as ApiLeaveRequest,
@@ -10,6 +9,7 @@ import type {
   PresenceState,
   WorkforceMemberStatus,
   Role as ApiRole,
+  SessionUser,
   TodayAttendance,
   WorkforceStatus,
 } from '@repo/types';
@@ -59,7 +59,7 @@ export function toDuration(seconds: number): string {
   return formatDurationFromSeconds(seconds);
 }
 
-export function toCurrentUser(user: AuthenticatedUser): CurrentUser {
+export function toCurrentUser(user: SessionUser): CurrentUser {
   return {
     id: user.id,
     name: user.fullName,
@@ -91,6 +91,7 @@ export function toCurrentUser(user: AuthenticatedUser): CurrentUser {
     hasGoogle: user.hasGoogle,
     telegramLinked: user.telegramLinked,
     telegramUsername: user.telegramUsername,
+    permissions: user.permissions,
   };
 }
 
