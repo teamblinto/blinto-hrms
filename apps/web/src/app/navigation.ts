@@ -1,4 +1,5 @@
 import navAnnouncements from '@/assets/icons/nav-announcements.svg';
+import navAttendance from '@/assets/icons/nav-attendance.svg';
 import navCalendar from '@/assets/icons/nav-calendar.svg';
 import navDashboard from '@/assets/icons/nav-dashboard.svg';
 import navLeaveHistory from '@/assets/icons/nav-leave-history.svg';
@@ -10,6 +11,14 @@ import type { Role } from '@/data/types';
 
 export const ROUTES = {
   announcements: '/announcements',
+  /**
+   * A person's attendance history, day by day, with the filters and the export.
+   *
+   * One route for every role. An employee sees their own; HR and administrators pick whose
+   * with `?employee=<id>`, which the server enforces rather than the client -- the endpoint
+   * refuses a colleague's id without `attendance:read:any`.
+   */
+  attendance: '/attendance',
   calendar: '/calendar',
   dashboard: '/dashboard',
   leaves: '/leaves',
@@ -68,6 +77,12 @@ export interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { icon: navDashboard, label: 'Dashboard', to: ROUTES.dashboard },
+  /*
+   * No notification category, deliberately. `ATTENDANCE` notifications are every clock-in
+   * and clock-out in the organisation, delivered to everybody; a count of those beside this
+   * item would be a number in the dozens by mid-morning and would mean nothing.
+   */
+  { icon: navAttendance, label: 'Attendance', to: ROUTES.attendance },
   {
     category: 'WORKFORCE',
     icon: navWorkforce,

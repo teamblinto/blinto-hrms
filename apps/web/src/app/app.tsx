@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { ToastProvider } from '@/components/ui/toast-provider';
 import { AnnouncementsPage } from '@/features/announcements/announcements-page';
+import { AttendancePage } from '@/features/attendance/attendance-page';
 import { LoginPage } from '@/features/auth/login-page';
 import { CalendarPage } from '@/features/calendar/calendar-page';
 import { DashboardPage } from '@/features/dashboard/dashboard-page';
@@ -35,6 +36,7 @@ export function App(): React.JSX.Element {
           <Route element={<AppShell />}>
             <Route index element={<Navigate to={ROUTES.dashboard} replace />} />
             <Route path={ROUTES.dashboard} element={<DashboardPage />} />
+            <Route path={ROUTES.attendance} element={<AttendancePage />} />
             <Route path={ROUTES.leaves} element={<LeavesPage />} />
             <Route path={ROUTES.calendar} element={<CalendarPage />} />
             <Route path={ROUTES.announcements} element={<AnnouncementsPage />} />
