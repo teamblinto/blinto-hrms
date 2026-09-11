@@ -115,7 +115,9 @@ export function PermissionsPage(): React.JSX.Element {
             Loading…
           </p>
         ) : total === 0 ? (
-          <p className="px-6 py-10 text-center text-base text-ink-400">No employees match that search.</p>
+          <p className="px-6 py-10 text-center text-base text-ink-400">
+            No employees match that search.
+          </p>
         ) : null}
 
         <TableFooter

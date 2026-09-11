@@ -144,7 +144,12 @@ const NAV_ITEMS: NavItem[] = [
    * Administrators only, by the one capability that is never handed out. The entry lists
    * people; the switches themselves are on each person's page.
    */
-  { icon: navPermissions, label: 'Permissions', requires: 'permission:manage', to: ROUTES.permissions },
+  {
+    icon: navPermissions,
+    label: 'Permissions',
+    requires: 'permission:manage',
+    to: ROUTES.permissions,
+  },
 ];
 
 export function navItemsFor(user: Pick<CurrentUser, 'permissions'>): NavItem[] {

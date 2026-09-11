@@ -61,8 +61,12 @@ export function SettingsPage(): React.JSX.Element {
       <TabStrip tabs={tabs} active={active} onChange={setActive} />
 
       <Card className="p-5 sm:p-6 lg:p-8">
-        {active === 'leave-types' ? <LeaveTypesSection canEdit={held('config:leave-types')} /> : null}
-        {active === 'shift' ? <ShiftPolicySection canEdit={held('config:attendance-policy')} /> : null}
+        {active === 'leave-types' ? (
+          <LeaveTypesSection canEdit={held('config:leave-types')} />
+        ) : null}
+        {active === 'shift' ? (
+          <ShiftPolicySection canEdit={held('config:attendance-policy')} />
+        ) : null}
         {active === 'reminders' ? (
           // Two gates, because the tab holds two different kinds of decision. The timings are
           // a judgement about the working day and belong to the attendance policy; the bot
@@ -74,10 +78,12 @@ export function SettingsPage(): React.JSX.Element {
           />
         ) : null}
         {active === 'holidays' ? <HolidaysSection canEdit={held('config:holidays')} /> : null}
-        {active === 'organization' ? <OrganizationSection
+        {active === 'organization' ? (
+          <OrganizationSection
             canEditDetails={held('config:settings')}
             canEditStructure={held('config:organization')}
-          /> : null}
+          />
+        ) : null}
         {active === 'account' ? (
           <AccountSection
             email={user?.email ?? '—'}

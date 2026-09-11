@@ -131,7 +131,9 @@ describe('PermissionsGuard', () => {
     const promotedEmployee = buildUser(Role.EMPLOYEE, [
       { permission: Permission.LEAVE_APPROVE, granted: true },
     ]);
-    const narrowedHr = buildUser(Role.HR, [{ permission: Permission.LEAVE_APPROVE, granted: false }]);
+    const narrowedHr = buildUser(Role.HR, [
+      { permission: Permission.LEAVE_APPROVE, granted: false },
+    ]);
 
     expect(guard.canActivate(buildContext(promotedEmployee))).toBe(true);
     expect(() => guard.canActivate(buildContext(narrowedHr))).toThrow(ForbiddenException);

@@ -259,6 +259,11 @@ EOF
   # --remove-orphans cleans up a service removed from the compose file.
   if ! compose up -d --remove-orphans; then
     log "compose up failed"
+    # Before the rollback recreates the containers and takes their logs with it. A crash
+    # on boot surfaces here rather than in wait_for_health, because `depends_on` reports
+    # the dead dependency as unhealthy and `up` gives up on the spot.
+    log "--- api logs (tail) ---"; compose logs --tail 60 api || true
+    log "--- migrate logs (tail) ---"; compose logs --tail 60 migrate || true
     rollback_to_previous
     die "deployment aborted"
   fi

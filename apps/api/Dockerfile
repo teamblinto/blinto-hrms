@@ -59,6 +59,21 @@ FROM build AS prune
 RUN pnpm --filter @repo/api deploy --prod --legacy /output/api \
     && rm -rf /output/api/node_modules/.cache
 
+# Workspace packages are the exception: `deploy --legacy` leaves each one as a symlink
+# back into /workspace, which the runner stage does not carry, so the link dangles. That
+# was invisible while `@repo/types` was type-only and nothing ever required it at runtime;
+# the moment it exported a value, the API died on its first `require`. Each link is
+# replaced with a real copy of the built package (everything but its own node_modules,
+# which holds only build tooling).
+RUN set -eu; \
+    for link in /output/api/node_modules/@repo/*; do \
+      [ -L "$link" ] || continue; \
+      target="$(readlink -f "$link")"; \
+      rm "$link"; mkdir -p "$link"; \
+      tar --exclude=./node_modules -C "$target" -cf - . | tar -C "$link" -xf -; \
+    done; \
+    node -e "require('/output/api/node_modules/@repo/types')"
+
 # -------------------------------------------------------------- runner --------
 FROM node:${NODE_VERSION} AS runner
 

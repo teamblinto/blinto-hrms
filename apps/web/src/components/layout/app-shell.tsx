@@ -127,12 +127,7 @@ export function AppShell(): React.JSX.Element {
       ) : null}
 
       <div className="flex items-start gap-6 px-4 sm:px-6">
-        <Sidebar
-          user={user}
-          collapsed={collapsed}
-          open={drawerOpen}
-          onNavigate={closeDrawer}
-        />
+        <Sidebar user={user} collapsed={collapsed} open={drawerOpen} onNavigate={closeDrawer} />
 
         <main
           // Remounting on navigation resets scroll and any transient page state.

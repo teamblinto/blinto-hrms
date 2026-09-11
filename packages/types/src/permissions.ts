@@ -303,8 +303,7 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
       {
         id: 'attendance-history',
         label: "View others' attendance history",
-        description:
-          'Pick any employee on the Attendance page, open their history, and export it.',
+        description: 'Pick any employee on the Attendance page, open their history, and export it.',
         permissions: [Permission.ATTENDANCE_READ_ANY],
       },
       {
@@ -348,8 +347,7 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
       {
         id: 'leave-override',
         label: 'Override entitlements',
-        description:
-          'Set an allowance by hand, and record leave taken before this system existed.',
+        description: 'Set an allowance by hand, and record leave taken before this system existed.',
         permissions: [Permission.LEAVE_SET_ALLOCATION, Permission.LEAVE_SET_OPENING_BALANCE],
       },
     ],
