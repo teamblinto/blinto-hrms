@@ -61,8 +61,9 @@ export class NotificationDispatcher {
 
   @OnEvent(NotificationEvent.LEAVE_REQUESTED)
   async onLeaveRequested(event: LeaveRequestedEvent): Promise<void> {
-    // Managers only. A colleague's leave request is not other employees' business, and
-    // the requester does not need telling what they just filed.
+    // Whoever decides it, and nobody else: their team lead, or HR for somebody outside a
+    // team. A colleague's leave request is not other employees' business, and the requester
+    // does not need telling what they just filed.
     await this.notifications.publish({
       category: NotificationCategory.LEAVE,
       type: NotificationType.LEAVE_REQUESTED,
@@ -71,7 +72,7 @@ export class NotificationDispatcher {
       entityType: 'leave_request',
       entityId: event.requestId,
       actorUserId: event.userId,
-      recipientIds: await this.audience.holders(Permission.LEAVE_APPROVE, event.userId),
+      recipientIds: await this.audience.leaveApprovers(event.userId),
     });
   }
 
@@ -92,7 +93,7 @@ export class NotificationDispatcher {
 
   @OnEvent(NotificationEvent.LEAVE_CANCELLED)
   async onLeaveCancelled(event: LeaveCancelledEvent): Promise<void> {
-    // Removes something from the approval queue, so the queue's owners should know.
+    // Removes something from the approval queue, so whoever it was waiting on should know.
     await this.notifications.publish({
       category: NotificationCategory.LEAVE,
       type: NotificationType.LEAVE_CANCELLED,
@@ -101,7 +102,7 @@ export class NotificationDispatcher {
       entityType: 'leave_request',
       entityId: event.requestId,
       actorUserId: event.userId,
-      recipientIds: await this.audience.holders(Permission.LEAVE_APPROVE, event.userId),
+      recipientIds: await this.audience.leaveApprovers(event.userId),
     });
   }
 
@@ -122,7 +123,7 @@ export class NotificationDispatcher {
       entityType: 'leave_request',
       entityId: event.requestId,
       actorUserId: event.userId,
-      recipientIds: await this.audience.holders(Permission.LEAVE_APPROVE, event.userId),
+      recipientIds: await this.audience.leaveApprovers(event.userId),
     });
   }
 

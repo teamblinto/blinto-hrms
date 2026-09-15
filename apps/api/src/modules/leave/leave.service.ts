@@ -12,7 +12,9 @@ import type {
   LeaveType,
   LeaveEntitlementBreakdown,
   LeaveRequest as LeaveRequestResponse,
+  Permission,
 } from '@repo/types';
+import { leaveApprovalScope } from '@repo/types';
 import {
   DataSource,
   In,
@@ -49,6 +51,8 @@ import {
 } from '../../database/enums';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { NotificationEvent } from '../notifications/notification-events';
+import { mayDecide } from '../teams/leave-approver';
+import { TeamsService } from '../teams/teams.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { toLeaveType } from '../configuration/configuration.service';
 import { toPersonSummary } from '../users/user.mapper';
@@ -112,6 +116,19 @@ const REQUEST_RELATIONS = {
  * be explained by the operations that produced it. Each status change and the ledger row
  * it implies are written in one transaction.
  */
+/**
+ * Whoever is acting on somebody else's request: who they are, and what they may do.
+ *
+ * The permissions travel with the id because "may this person decide this" is no longer a
+ * question the guard can finish answering. The guard lets through anybody who may approve
+ * *something*; which requests those are depends on the organisation chart, and only the
+ * service can see that.
+ */
+export interface LeaveApprover {
+  id: string;
+  permissions: readonly Permission[];
+}
+
 @Injectable()
 export class LeaveService {
   constructor(
@@ -130,6 +147,7 @@ export class LeaveService {
     @InjectRepository(LeaveEntitlementEntity)
     private readonly entitlements: Repository<LeaveEntitlementEntity>,
     private readonly users: UsersService,
+    private readonly teams: TeamsService,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
     private readonly events: EventEmitter2,
@@ -329,21 +347,27 @@ export class LeaveService {
     return { items: items.map(toLeaveRequestResponse), total };
   }
 
-  /** Requests awaiting a decision, for the Team Operations queue. */
   /**
-   * The approval queue for one reviewer.
+   * The approval queue for one reviewer, holding only what they may actually decide.
    *
-   * Their own request is left out, because `approve` and `reject` refuse it -- an HR user or
-   * administrator cannot decide their own leave. Showing a row with Approve and Decline on it
-   * that the server will refuse is worse than not showing it: it reads as a task waiting to be
-   * done, and the only way to find out otherwise is to click and be told no.
+   * Two things narrow it, and both exist for the same reason: a row offering Approve and
+   * Decline that the server will refuse reads as a task waiting to be done, and the only way
+   * to discover otherwise is to click and be told no.
    *
-   * Excluded rather than shown disabled, because it is not this person's queue item at all --
-   * it belongs to whoever reviews it, and they see it in theirs. The requester still sees it
-   * on their own Leaves page, where it is their pending request rather than a decision.
+   * The first is scope. HR and administrators see the whole organisation; a team lead sees
+   * their own members and nobody else. The second is the reviewer's own request, which every
+   * decision path refuses -- nobody signs off their own absence. Excluded rather than shown
+   * disabled, because it is not this person's queue item at all: it belongs to whoever
+   * reviews it, and they see it in theirs. The requester still sees it on their own Leaves
+   * page, where it is their pending request rather than a decision.
    */
-  async pending(reviewerUserId?: string, limit = 20): Promise<LeaveRequestResponse[]> {
-    const mine = reviewerUserId ? { userId: Not(reviewerUserId) } : {};
+  async pending(actor: LeaveApprover, limit = 20): Promise<LeaveRequestResponse[]> {
+    const mine = await this.queueScope(actor);
+
+    if (!mine) {
+      return [];
+    }
+
     const items = await this.requests.find({
       /*
        * Two things need a decision, and they belong in one queue.
@@ -377,8 +401,12 @@ export class LeaveService {
    * it cannot disagree. "Pending leaves: 2" over a single row looks like a bug even when both
    * numbers are defensible on their own.
    */
-  async countPending(reviewerUserId?: string): Promise<number> {
-    const mine = reviewerUserId ? { userId: Not(reviewerUserId) } : {};
+  async countPending(actor: LeaveApprover): Promise<number> {
+    const mine = await this.queueScope(actor);
+
+    if (!mine) {
+      return 0;
+    }
 
     // Both branches of the queue above, or the badge would undercount the cancellations
     // sitting in it -- and a count that disagrees with the rows reads as a bug in both.
@@ -724,13 +752,18 @@ export class LeaveService {
   /**
    * Approves a pending request: the reservation is released and the days are consumed.
    *
-   * Any HR user or administrator may approve, except on their own request -- the same
-   * principle that stops an administrator changing their own role.
+   * Whoever the request is routed to may approve it -- the requester's team lead, or HR and
+   * administrators, who keep the whole queue so that a lead who is away cannot leave somebody
+   * waiting. Never the requester themselves, which is the same principle that stops an
+   * administrator changing their own role, and the reason a lead's own leave goes to HR.
    */
-  async approve(id: string, actorUserId: string, comment?: string): Promise<LeaveRequestResponse> {
+  async approve(id: string, actor: LeaveApprover, comment?: string): Promise<LeaveRequestResponse> {
+    const actorUserId = actor.id;
+
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.PENDING]);
       this.assertNotSelfReview(request, actorUserId);
+      await this.assertMayDecide(request, actor);
       // Checked again here because this is the moment the days are actually spent, and
       // the balance may have moved since the request was filed.
       await this.assertSufficientBalance(
@@ -774,14 +807,17 @@ export class LeaveService {
   }
 
   /** Rejects a pending request and returns the reserved days. A reason is required. */
-  async reject(id: string, actorUserId: string, comment: string): Promise<LeaveRequestResponse> {
+  async reject(id: string, actor: LeaveApprover, comment: string): Promise<LeaveRequestResponse> {
     if (!comment.trim()) {
       throw new BadRequestException('A reason is required when rejecting a request.');
     }
 
+    const actorUserId = actor.id;
+
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.PENDING]);
       this.assertNotSelfReview(request, actorUserId);
+      await this.assertMayDecide(request, actor);
 
       await manager.getRepository(LeaveRequestEntity).update(
         { id },
@@ -1214,13 +1250,16 @@ export class LeaveService {
    */
   async approveCancellation(
     id: string,
-    actorUserId: string,
+    actor: LeaveApprover,
     comment?: string,
   ): Promise<LeaveRequestResponse> {
+    const actorUserId = actor.id;
+
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
       this.assertCancellationPending(request);
       this.assertNotSelfReview(request, actorUserId);
+      await this.assertMayDecide(request, actor);
 
       const decidedAt = new Date();
 
@@ -1269,17 +1308,20 @@ export class LeaveService {
    */
   async rejectCancellation(
     id: string,
-    actorUserId: string,
+    actor: LeaveApprover,
     comment: string,
   ): Promise<LeaveRequestResponse> {
     if (!comment.trim()) {
       throw new BadRequestException('A reason is required when refusing a cancellation.');
     }
 
+    const actorUserId = actor.id;
+
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
       this.assertCancellationPending(request);
       this.assertNotSelfReview(request, actorUserId);
+      await this.assertMayDecide(request, actor);
 
       // The status is untouched: it was approved before the ask and it is approved after the
       // refusal. Only the record of the decision changes.
@@ -1493,6 +1535,49 @@ export class LeaveService {
   private assertNotSelfReview(request: LeaveRequestEntity, actorUserId: string): void {
     if (request.userId === actorUserId) {
       throw new ForbiddenException('You cannot decide your own leave request.');
+    }
+  }
+
+  /**
+   * Which requests belong in this person's queue, or null when none do.
+   *
+   * Null rather than an empty filter, and the difference matters: `In([])` is a filter that
+   * some drivers read as "no constraint" rather than "nothing matches", which would turn a
+   * lead of an empty team into somebody seeing the whole organisation. The callers return an
+   * empty page instead of asking the question.
+   */
+  private async queueScope(
+    actor: LeaveApprover,
+  ): Promise<FindOptionsWhere<LeaveRequestEntity> | null> {
+    const scope = leaveApprovalScope(actor.permissions);
+
+    if (scope === 'NONE') {
+      return null;
+    }
+
+    // Everybody's, except their own -- which every decision path refuses anyway.
+    if (scope === 'ALL') {
+      return { userId: Not(actor.id) };
+    }
+
+    const members = await this.teams.memberIdsLedBy(actor.id);
+
+    return members.length > 0 ? { userId: In(members) } : null;
+  }
+
+  /**
+   * Whether this actor may decide this particular request.
+   *
+   * Asked again here rather than trusted from the queue, because the queue only decides what
+   * is drawn. A lead who knows another team's request id, or who kept a page open after being
+   * moved, still has to pass this -- which is the difference between a filtered list and an
+   * access rule.
+   */
+  private async assertMayDecide(request: LeaveRequestEntity, actor: LeaveApprover): Promise<void> {
+    const route = await this.teams.routeFor(request.userId);
+
+    if (!mayDecide(leaveApprovalScope(actor.permissions), actor.id, route)) {
+      throw new ForbiddenException('That request is decided by somebody else.');
     }
   }
 

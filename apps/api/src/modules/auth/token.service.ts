@@ -183,8 +183,17 @@ export class TokenService {
       // The department and designation names appear beside the user on nearly every
       // screen, so they are loaded with the principal rather than fetched per request. The
       // permission overrides are what the guard resolves access from, and there are only
-      // ever a handful per person, so they ride along too.
-      relations: { user: { department: true, designation: true, permissionOverrides: true } },
+      // ever a handful per person, so they ride along too -- as does the team they lead, if
+      // any, because leading one confers the capability to decide that team's leave.
+      relations: {
+        user: {
+          department: true,
+          designation: true,
+          permissionOverrides: true,
+          ledTeams: true,
+          team: true,
+        },
+      },
     });
   }
 

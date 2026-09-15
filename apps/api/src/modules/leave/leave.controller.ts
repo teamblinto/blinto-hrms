@@ -187,14 +187,14 @@ export class LeaveController {
   }
 
   @Get('requests/pending')
-  @Permissions(Permission.LEAVE_APPROVE)
+  @Permissions(Permission.LEAVE_APPROVE_TEAM)
   @ApiOperation({
     summary: 'The approval queue, emergencies first',
     description:
-      'Excludes your own request: deciding it is refused, so offering it as a decision would be a task that cannot be completed.',
+      'Scoped to what the caller may decide: their own team for a team lead, the whole organisation for HR and administrators. Excludes their own request, since deciding it is refused and offering it would be a task that cannot be completed.',
   })
-  pending(@CurrentUser('id') reviewerUserId: string): Promise<LeaveRequest[]> {
-    return this.leave.pending(reviewerUserId);
+  pending(@CurrentUser() actor: RequestUser): Promise<LeaveRequest[]> {
+    return this.leave.pending(actor);
   }
 
   @Get('requests/:id')
@@ -263,9 +263,9 @@ export class LeaveController {
   approve(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReviewLeaveRequestDto,
-    @CurrentUser('id') actorUserId: string,
+    @CurrentUser() actor: RequestUser,
   ): Promise<LeaveRequest> {
-    return this.leave.approve(id, actorUserId, dto.comment);
+    return this.leave.approve(id, actor, dto.comment);
   }
 
   @Post('requests/:id/reject')
@@ -275,7 +275,7 @@ export class LeaveController {
   reject(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReviewLeaveRequestDto,
-    @CurrentUser('id') actorUserId: string,
+    @CurrentUser() actor: RequestUser,
   ): Promise<LeaveRequest> {
     if (!dto.comment?.trim()) {
       throw new BadRequestException({
@@ -285,7 +285,7 @@ export class LeaveController {
       });
     }
 
-    return this.leave.reject(id, actorUserId, dto.comment);
+    return this.leave.reject(id, actor, dto.comment);
   }
 
   @Post('requests/:id/cancel')
@@ -329,9 +329,9 @@ export class LeaveController {
   approveCancellation(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReviewLeaveRequestDto,
-    @CurrentUser('id') actorUserId: string,
+    @CurrentUser() actor: RequestUser,
   ): Promise<LeaveRequest> {
-    return this.leave.approveCancellation(id, actorUserId, dto.comment);
+    return this.leave.approveCancellation(id, actor, dto.comment);
   }
 
   @Post('requests/:id/cancellation/reject')
@@ -343,7 +343,7 @@ export class LeaveController {
   rejectCancellation(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReviewLeaveRequestDto,
-    @CurrentUser('id') actorUserId: string,
+    @CurrentUser() actor: RequestUser,
   ): Promise<LeaveRequest> {
     if (!dto.comment?.trim()) {
       throw new BadRequestException({
@@ -353,7 +353,7 @@ export class LeaveController {
       });
     }
 
-    return this.leave.rejectCancellation(id, actorUserId, dto.comment);
+    return this.leave.rejectCancellation(id, actor, dto.comment);
   }
 
   @Post('entitlements/recalculate')

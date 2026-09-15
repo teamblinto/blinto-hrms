@@ -27,6 +27,7 @@ import { PollEntity } from './poll.entity';
 import { QuoteEntity } from './quote.entity';
 import { ReminderDeliveryEntity } from './reminder-delivery.entity';
 import { SessionEntity } from './session.entity';
+import { TeamEntity } from './team.entity';
 import { TelegramDigestDeliveryEntity } from './telegram-digest-delivery.entity';
 import { TelegramLinkTokenEntity } from './telegram-link-token.entity';
 import { UserPermissionOverrideEntity } from './user-permission-override.entity';
@@ -63,6 +64,7 @@ export { ReminderDeliveryEntity } from './reminder-delivery.entity';
 export { TelegramDigestDeliveryEntity } from './telegram-digest-delivery.entity';
 export { TelegramLinkTokenEntity } from './telegram-link-token.entity';
 export { SessionEntity, type Session } from './session.entity';
+export { TeamEntity } from './team.entity';
 export { UserPermissionOverrideEntity } from './user-permission-override.entity';
 export { UserEntity, type User } from './user.entity';
 
@@ -119,6 +121,7 @@ export const ENTITIES = [
   QuoteEntity,
   ReminderDeliveryEntity,
   SessionEntity,
+  TeamEntity,
   TelegramDigestDeliveryEntity,
   TelegramLinkTokenEntity,
   UserEntity,
