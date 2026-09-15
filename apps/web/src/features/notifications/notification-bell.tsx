@@ -17,7 +17,8 @@ import { isEnumToken } from '@/lib/labels';
 
 import { EnumBadge } from '@/components/ui/enum-badge';
 
-import { CategoryIcon } from './category-icon';
+import { NotificationAvatar } from './notification-avatar';
+import { toneFor } from './notification-visuals';
 
 /** Tabs across the top of the panel. Attendance is the noisy one, so it can be stepped past. */
 const FILTERS: { label: string; value: NotificationCategory | 'all' }[] = [
@@ -201,13 +202,18 @@ export function NotificationBell(): React.JSX.Element {
           */
           className="animate-slide-up absolute -right-10 z-50 mt-3 flex max-h-[min(70vh,32rem)] w-[calc(100vw-3.5rem)] flex-col overflow-hidden rounded-2xl border border-line-200 bg-white shadow-float sm:right-0 sm:w-[min(400px,calc(100vw-2rem))]"
         >
-          <header className="flex items-center justify-between gap-3 border-b border-line-200 px-4 py-3">
+          {/*
+            A tinted header, so the panel has a top rather than starting mid-list. The wash
+            runs out to white on the right, which keeps "Mark all read" on plain ground where
+            a link belongs.
+          */}
+          <header className="flex items-center justify-between gap-3 border-b border-line-200 bg-linear-to-r from-brand-50 via-brand-50/40 to-white px-4 py-3">
             <div className="flex items-center gap-2">
               <h2 className="font-display text-base font-bold tracking-tight text-ink-900">
                 Notifications
               </h2>
               {unread > 0 ? (
-                <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-bold text-brand-600 tabular-nums ring-1 ring-brand-100">
+                <span className="rounded-full bg-brand-500 px-2 py-0.5 text-xs font-bold text-white tabular-nums shadow-brand">
                   {unread}
                 </span>
               ) : null}
@@ -233,8 +239,13 @@ export function NotificationBell(): React.JSX.Element {
             A segmented control rather than loose pills: seating the tabs in a tinted track
             makes them read as one choice with five options, which is what they are.
           */}
+          {/*
+            The track scrolls but shows no bar. Five tabs do not fit 400px, and a full-width
+            grey scrollbar under them drew more attention than the tabs themselves; the
+            partially visible last tab is the affordance instead.
+          */}
           <div className="border-b border-line-200 px-3 py-2.5">
-            <div className="scrollbar-thin flex gap-0.5 overflow-x-auto rounded-xl bg-surface-subtle p-1">
+            <div className="flex gap-0.5 overflow-x-auto rounded-xl bg-surface-subtle p-1 scrollbar-none">
               {FILTERS.map((entry) => {
                 const tabUnread =
                   entry.value === 'all' ? unread : (counts.data?.byCategory[entry.value] ?? 0);
@@ -249,9 +260,12 @@ export function NotificationBell(): React.JSX.Element {
                     className={cn(
                       'flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold',
                       'transition-all duration-200 ease-out',
+                      // The active tab is brand-tinted rather than plain white. Against a
+                      // grey track a white chip is a difference of a few percent, which on a
+                      // dim screen leaves the panel looking like it has no tab selected.
                       active
-                        ? 'bg-white text-ink-900 shadow-card'
-                        : 'text-ink-500 hover:text-ink-800',
+                        ? 'bg-white text-brand-600 shadow-card ring-1 ring-brand-100'
+                        : 'text-ink-500 hover:bg-white/60 hover:text-ink-800',
                     )}
                   >
                     {entry.label}
@@ -283,8 +297,11 @@ export function NotificationBell(): React.JSX.Element {
                     Sticky day headings, so scrolling three days back never leaves you
                     wondering which day you are looking at.
                   */}
-                  <h3 className="sticky top-0 z-10 border-b border-line-200 bg-surface-muted/95 px-4 py-1.5 text-[10px] font-bold tracking-wider text-ink-400 uppercase backdrop-blur-sm">
+                  <h3 className="sticky top-0 z-10 flex items-center gap-2 border-b border-line-200 bg-surface-muted/95 px-4 py-1.5 text-[10px] font-bold tracking-wider text-ink-500 uppercase backdrop-blur-sm">
                     {group.label}
+                    {/* A hairline out to the edge, so the heading reads as a divider with a
+                        label on it rather than as the first row of the group. */}
+                    <span aria-hidden="true" className="h-px flex-1 bg-line-200" />
                   </h3>
                   <ul>
                     {group.items.map((notification) => (
@@ -308,6 +325,34 @@ export function NotificationBell(): React.JSX.Element {
   );
 }
 
+/**
+ * The person's name lifted out of the sentence the server wrote.
+ *
+ * Titles arrive as one string -- "Rafsan Zahid arrived late" -- which is correct prose and
+ * poor scanning: at a glance every row is a grey paragraph. Splitting the leading name lets
+ * it be set in a darker, heavier face while the verb stays quiet, so a column of rows reads
+ * as a list of people rather than a list of sentences.
+ *
+ * Presentational only, and it fails safe: a title that does not begin with the actor's name
+ * -- anything the server phrases differently, in any wording it gains later -- is rendered
+ * whole, exactly as before.
+ *
+ * The remainder is taken verbatim, punctuation and leading space included, and nothing is
+ * inserted between the two halves. Trimming it and re-joining with a space is the obvious
+ * implementation and it is wrong: "Fatema Akter's Sick Leave was approved" comes back as a
+ * name and an apostrophe, and the space would render "Fatema Akter 's".
+ */
+function splitActorName(
+  title: string,
+  actorName: string | undefined,
+): { name: string | null; rest: string } {
+  if (!actorName || !title.startsWith(actorName)) {
+    return { name: null, rest: title };
+  }
+
+  return { name: actorName, rest: title.slice(actorName.length) };
+}
+
 function NotificationRow({
   notification,
   onOpen,
@@ -316,6 +361,8 @@ function NotificationRow({
   onOpen: () => void;
 }): React.JSX.Element {
   const isUnread = !notification.readAt;
+  const tone = toneFor(notification.type);
+  const { name, rest } = splitActorName(notification.title, notification.actor?.fullName);
 
   return (
     <button
@@ -324,27 +371,39 @@ function NotificationRow({
       className={cn(
         'group relative flex w-full items-start gap-3 border-b border-line-200 px-4 py-3 text-left',
         'transition-colors duration-150 last:border-b-0',
-        // Unread is tinted *and* carries a brand rule down its left edge. The tint alone is
-        // a 6% wash that disappears on a dim laptop screen, while the rule survives any
-        // display and any colour-vision deficiency.
-        isUnread
-          ? 'bg-brand-50/50 before:absolute before:inset-y-0 before:left-0 before:w-0.75 before:bg-brand-500 hover:bg-brand-50'
-          : 'bg-white hover:bg-surface-subtle',
+        // Unread is tinted *and* carries a rule down its left edge. The tint alone is a 6%
+        // wash that disappears on a dim laptop screen, while the rule survives any display
+        // and any colour-vision deficiency.
+        //
+        // The rule takes the notification's own tone rather than a fixed brand blue, so the
+        // colour of the edge, the badge on the avatar and any status pill all agree -- and a
+        // scroll down the panel shows where the red and amber rows are before a word is read.
+        isUnread ? 'bg-brand-50/40 hover:bg-brand-50' : 'bg-white hover:bg-surface-subtle',
       )}
     >
-      <CategoryIcon category={notification.category} />
+      {isUnread ? (
+        <span aria-hidden="true" className={cn('absolute inset-y-0 left-0 w-0.75', tone.rule)} />
+      ) : null}
+
+      <NotificationAvatar notification={notification} />
 
       <span className="min-w-0 flex-1">
         <span className="flex items-start justify-between gap-2">
-          <span
-            className={cn(
-              'text-sm leading-snug',
-              isUnread ? 'font-semibold text-ink-900' : 'font-medium text-ink-700',
-            )}
-          >
-            {notification.title}
+          <span className="text-sm leading-snug text-ink-600">
+            {name ? (
+              <span className="font-bold tracking-[-0.01em] text-ink-900">{name}</span>
+            ) : null}
+            <span className={cn(isUnread ? 'font-medium text-ink-700' : 'text-ink-500')}>
+              {rest}
+            </span>
           </span>
-          <span className="mt-0.5 shrink-0 text-[11px] font-medium text-ink-400 tabular-nums">
+
+          {/*
+            The time in its own quiet chip rather than as loose grey text. It is the one
+            thing on the row that is not prose, and boxing it stops the eye reading
+            "late 7m" as a phrase.
+          */}
+          <span className="mt-px shrink-0 rounded-md bg-surface-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-400 tabular-nums">
             {relativeTime(notification.createdAt)}
           </span>
         </span>
@@ -369,7 +428,7 @@ function NotificationRow({
 
       {/* An unread marker on the right as well: the eye lands here after reading the time. */}
       {isUnread ? (
-        <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-brand-500" />
+        <span aria-hidden="true" className={cn('mt-2 size-2 shrink-0 rounded-full', tone.rule)} />
       ) : null}
     </button>
   );
@@ -387,7 +446,7 @@ function PanelSkeleton(): React.JSX.Element {
     <ul aria-hidden="true" className="animate-pulse">
       {[0, 1, 2, 3].map((row) => (
         <li key={row} className="flex items-start gap-3 border-b border-line-200 px-4 py-3.5">
-          <span className="size-9 shrink-0 rounded-xl bg-surface-subtle" />
+          <span className="size-10 shrink-0 rounded-xl bg-surface-subtle" />
           <span className="flex-1 space-y-2 pt-1">
             <span className="block h-3 w-[70%] rounded bg-surface-subtle" />
             <span className="block h-2.5 w-[45%] rounded bg-surface-subtle" />
