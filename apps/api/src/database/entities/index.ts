@@ -11,6 +11,7 @@ import { DesignationEntity } from './designation.entity';
 import { EmployeeTypeEntity } from './employee-type.entity';
 import { HolidayEntity } from './holiday.entity';
 import { LeaveAccrualProgressEntity } from './leave-accrual-progress.entity';
+import { LeaveAnnouncementEntity } from './leave-announcement.entity';
 import { LeaveEntitlementEntity } from './leave-entitlement.entity';
 import { LeaveBalanceTransactionEntity } from './leave-balance-transaction.entity';
 import { LeaveBalanceEntity } from './leave-balance.entity';
@@ -44,6 +45,7 @@ export { DesignationEntity } from './designation.entity';
 export { EmployeeTypeEntity } from './employee-type.entity';
 export { HolidayEntity } from './holiday.entity';
 export { LeaveAccrualProgressEntity } from './leave-accrual-progress.entity';
+export { LeaveAnnouncementEntity } from './leave-announcement.entity';
 export { LeaveEntitlementEntity } from './leave-entitlement.entity';
 export { LeaveBalanceTransactionEntity } from './leave-balance-transaction.entity';
 export { LeaveBalanceEntity } from './leave-balance.entity';
@@ -101,6 +103,7 @@ export const ENTITIES = [
   EmployeeTypeEntity,
   HolidayEntity,
   LeaveAccrualProgressEntity,
+  LeaveAnnouncementEntity,
   LeaveBalanceEntity,
   LeaveEntitlementEntity,
   LeaveBalanceTransactionEntity,
