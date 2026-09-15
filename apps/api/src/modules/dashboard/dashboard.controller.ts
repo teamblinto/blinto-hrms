@@ -65,17 +65,18 @@ export class DashboardController {
   }
 
   @Get('team')
-  @Permissions(Permission.LEAVE_APPROVE)
+  @Permissions(Permission.LEAVE_APPROVE_TEAM)
   @ApiOperation({ summary: 'The Team Operations overview, for whoever decides on leave' })
   async team(@CurrentUser() user: RequestUser): Promise<TeamDashboard> {
     const [workforce, pendingLeaveRequests, headCount, pendingLeaves, lateToday] =
       await Promise.all([
         this.attendance.workforceStatus(),
-        // Both scoped to the viewer, so the queue and the metric above it agree, and neither
-        // offers a decision on the viewer's own request that the server would refuse.
-        this.leave.pending(user.id),
+        // Both scoped to the viewer, so the queue and the metric above it agree: a team lead
+        // is counted and shown their own team, HR the whole organisation, and neither is
+        // offered a decision on their own request that the server would refuse.
+        this.leave.pending(user),
         this.users.countWorkforce(),
-        this.leave.countPending(user.id),
+        this.leave.countPending(user),
         // Deciding on leave and seeing who was late are two switches, and somebody can hold
         // the first without the second. Same rule as the employee dashboard above.
         hasPermission(user, Permission.ATTENDANCE_LATE_REPORT)

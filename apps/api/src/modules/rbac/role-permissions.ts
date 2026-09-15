@@ -27,18 +27,35 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = ROLE_DEFAUL
 export interface ResolvableUser {
   role: Role;
   permissionOverrides?: readonly Pick<UserPermissionOverrideEntity, 'permission' | 'granted'>[];
+  /**
+   * The teams this person leads -- at most one, by the unique index on the team.
+   *
+   * Optional for the same reason the overrides are: not every path that loads a user asks for
+   * the relation, and an absent one has to mean "leads nothing" rather than crash. The two
+   * paths that decide access load it explicitly.
+   */
+  ledTeams?: readonly { id: string; isActive: boolean }[];
 }
 
 /**
- * The permissions a person actually holds: role defaults, then their overrides.
+ * The permissions a person actually holds: role defaults, their overrides, then the
+ * capabilities the organisation chart implies.
  *
  * The overrides are optional on the type because not every path that loads a user asks for
  * the relation, and a missing relation must mean "on the defaults" rather than a crash. The
  * two paths that decide access -- the request guard and the Telegram bot's group binding --
  * both load it explicitly.
+ *
+ * Leading a live team adds `leave:approve:team`, which is why it is resolved here rather than
+ * stored: appointing somebody is the single act that gives them an approval queue, and
+ * switching their team off or replacing them takes it away on their next request. An override
+ * row would have to be written and cleaned up alongside, and the day the two disagreed the
+ * queue would outlive the appointment.
  */
 export function effectivePermissionsFor(user: ResolvableUser): Permission[] {
-  return effectivePermissions(user.role, user.permissionOverrides ?? []);
+  return effectivePermissions(user.role, user.permissionOverrides ?? [], {
+    leadsTeam: (user.ledTeams ?? []).some((team) => team.isActive),
+  });
 }
 
 /**

@@ -816,3 +816,51 @@ export interface PresenceUpdate {
   at: string;
   status: string | null;
 }
+
+/**
+ * A team, and the only thing in the system that decides who approves whose leave.
+ *
+ * Distinct from a department, which is a label on a person: two people in Engineering can
+ * report to different leads, and a team can draw its members from more than one department.
+ * Membership is exclusive -- one team per person -- so "who decides this request" always has
+ * exactly one answer without a rule for picking between several.
+ */
+export interface Team extends NamedOption {
+  description: string | null;
+  /**
+   * The headcount the team is planned at, or null when nobody has said.
+   *
+   * Displayed against the real one (`6 / 8`) and never enforced: a team that is one over
+   * strength for a fortnight is an ordinary fact about a company, and refusing the eighth
+   * member would only teach whoever set the figure to set it higher.
+   */
+  plannedSize: number | null;
+  /**
+   * Who decides this team's leave. Null for a team whose lead has not been appointed yet,
+   * or was removed -- in which case its members' requests fall back to HR.
+   */
+  lead: PersonSummary | null;
+  members: PersonSummary[];
+  memberCount: number;
+}
+
+export interface CreateTeamInput {
+  name: string;
+  description?: string | null;
+  plannedSize?: number | null;
+  /** Appointed at creation, or later. A lead is always one of the team's own members. */
+  leadUserId?: string | null;
+  memberIds?: string[];
+}
+
+export type UpdateTeamInput = Partial<CreateTeamInput> & { isActive?: boolean };
+
+/** One person's team, as every screen that shows a person needs it. */
+export interface TeamSummary {
+  id: string;
+  name: string;
+  /** True when this person is the team's lead rather than one of its members. */
+  isLead: boolean;
+  /** Who approves this person's leave, resolved the way the server resolves it. */
+  approver: PersonSummary | null;
+}

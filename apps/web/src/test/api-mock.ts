@@ -7,7 +7,7 @@ import type {
   SessionUser,
   TeamDashboard,
 } from '@repo/types';
-import { ROLE_DEFAULT_PERMISSIONS } from '@repo/types';
+import { effectivePermissions } from '@repo/types';
 import { vi } from 'vitest';
 
 /**
@@ -20,9 +20,12 @@ import { vi } from 'vitest';
 
 export function buildUser(role: Role, overrides: Partial<SessionUser> = {}): SessionUser {
   return {
-    // The role's defaults, as the server resolves them for an account nobody has adjusted.
+    // Resolved the way the server resolves it for an account nobody has adjusted -- the
+    // role's defaults plus whatever they imply, rather than the raw bundle. The difference is
+    // real: `leave:approve` implies the team-scoped capability the approval screens are
+    // guarded by, and a fixture carrying only the bundle would hide them from HR.
     // A test about a granted or revoked capability overrides the list directly.
-    permissions: [...ROLE_DEFAULT_PERMISSIONS[role]],
+    permissions: effectivePermissions(role, []),
     id: '11111111-1111-4111-8111-111111111111',
     employeeId: 'EMP-0002',
     employeeCode: 'BLT-0002',
@@ -299,6 +302,11 @@ export function mockApi(options: MockOptions = {}): void {
       telegramLeaveGroupTitle: null,
     },
     '/configuration/departments': [],
+    // No teams: every leave request goes to HR, which is what an organisation looks like
+    // before anybody builds a chart. The tests about routing set these themselves.
+    '/teams': [],
+    '/teams/mine': null,
+    '/teams/unassigned': [],
     '/configuration/designations': [],
     '/users': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
     ...options.routes,

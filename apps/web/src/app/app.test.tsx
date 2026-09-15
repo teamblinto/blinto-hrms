@@ -1,3 +1,4 @@
+import { effectivePermissions } from '@repo/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -363,8 +364,20 @@ describe('App', () => {
   it('opens a manager-only section to an employee who has been granted it', async () => {
     // The sidebar and the route both read the resolved list, not the role: an employee an
     // administrator has handed `leave:approve` gets Team Operations, and nothing else.
+    //
+    // Resolved through `effectivePermissions` rather than pushed onto the array, because the
+    // grant implies the team-scoped capability the section is actually guarded by. Appending
+    // the one string would build a list the server cannot produce, and the test would then be
+    // about the fixture rather than about the rule.
     const employee = buildUser('EMPLOYEE');
-    mockApi({ user: { ...employee, permissions: [...employee.permissions, 'leave:approve'] } });
+    mockApi({
+      user: {
+        ...employee,
+        permissions: effectivePermissions('EMPLOYEE', [
+          { granted: true, permission: 'leave:approve' },
+        ]),
+      },
+    });
     renderApp('/team-operations');
 
     const sidebar = await screen.findByRole('navigation', { name: /main/i });
