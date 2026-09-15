@@ -1,3 +1,6 @@
+import { Link } from 'react-router-dom';
+
+import { ROUTES } from '@/app/navigation';
 import calendarIcon from '@/assets/icons/calendar.svg';
 import clockIcon from '@/assets/icons/clock.svg';
 import heroBackdrop from '@/assets/images/hero-backdrop.jpg';
@@ -46,6 +49,28 @@ const ARRIVAL_BADGE: Record<ArrivalVerdict, { label: string; className: string }
   unknown: null,
 };
 
+/**
+ * Days used and days granted, added up across every leave type.
+ *
+ * Null when the person holds no leave types at all, which is a real state -- a contractor,
+ * or an account nobody has configured yet -- and is shown as a dash rather than as "0/0",
+ * which would read as an entitlement of nothing.
+ *
+ * `used` and not `remaining`: the tile is answering "how much have I taken this year", and
+ * the two numbers are the ones a person checks against each other. What is left is the
+ * subtraction, and it is on My Leaves per type, where the question is usually asked.
+ */
+function totalTaken(balances: readonly LeaveBalance[]): { used: number; total: number } | null {
+  if (balances.length === 0) {
+    return null;
+  }
+
+  return {
+    used: balances.reduce((sum, balance) => sum + balance.used, 0),
+    total: balances.reduce((sum, balance) => sum + balance.total, 0),
+  };
+}
+
 export interface GreetingHeroProps {
   user: CurrentUser;
   status: TodayStatus;
@@ -70,6 +95,7 @@ export function GreetingHero({
 }: GreetingHeroProps): React.JSX.Element {
   const now = new Date();
   const arrival = ARRIVAL_BADGE[status.arrival];
+  const taken = totalTaken(balances);
 
   return (
     <section
@@ -122,6 +148,8 @@ export function GreetingHero({
           label="Today's Attendance"
           icon={clockIcon}
           iconClassName="bg-brand-50"
+          to={ROUTES.attendance}
+          linkLabel="Open your attendance history"
           value={status.checkInAt ?? 'Not in yet'}
           badge={
             arrival ? (
@@ -137,37 +165,37 @@ export function GreetingHero({
           }
         />
 
-        {/*
-          One column per leave type, not the first type alone. A person with annual, casual
-          and sick leave has three balances, and a tile that showed one of them was answering
-          a question nobody asked. The columns wrap on a narrow tile rather than shrinking,
-          so a figure never loses its label.
-        */}
         <HeroTile
           label="Leave Balance"
           icon={calendarIcon}
           iconClassName="bg-success-50"
-          body={
-            balances.length === 0 ? (
-              <p className="text-2xl leading-8 font-medium text-ink-900">—</p>
+          to={ROUTES.leaves}
+          linkLabel="Open your leave requests"
+          /*
+            One figure for the whole year, not one per leave type. A person with annual,
+            casual and sick leave was given three columns to add up in their head, and the
+            question the tile is asked at a glance is "how much have I used" -- so it answers
+            that, and the per-type breakdown stays on My Leaves, one click away through the
+            icon above.
+          */
+          value={
+            taken === null ? (
+              '—'
             ) : (
-              <ul
-                aria-label="Leave balances"
-                className="grid gap-x-3 gap-y-3 grid-cols-[repeat(auto-fit,minmax(72px,1fr))]"
-              >
-                {balances.map((balance) => (
-                  <li key={balance.kind} className="flex flex-col items-start gap-1.5">
-                    <p className="text-2xl leading-8 font-medium text-ink-900">
-                      {balance.remaining}
-                      <span className="font-normal text-ink-900/60">{`/${String(balance.total)}`}</span>
-                    </p>
-                    <span className="rounded-full bg-white/70 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-ink-700">
-                      {/* "Annual", not "Annual Leave": the tile is already headed Leave Balance. */}
-                      {balance.label.replace(/\s+leave$/i, '')}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <>
+                {taken.used}
+                <span className="font-normal text-ink-900/60">{`/${String(taken.total)}`}</span>
+              </>
+            )
+          }
+          badge={
+            taken === null ? null : (
+              // Named, because the number reverses the old card's meaning: this tile used to
+              // read "18/20 Annual" for days *left*, and an unlabelled "11/29" would be read
+              // the same way by anyone who saw the old one.
+              <span className="rounded-full bg-white/70 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-ink-700">
+                Days taken
+              </span>
             )
           }
         />
@@ -180,19 +208,21 @@ interface HeroTileProps {
   label: string;
   icon: string;
   iconClassName: string;
-  /** A single figure with its badge beside it. */
-  value?: React.ReactNode;
+  value: React.ReactNode;
   badge?: React.ReactNode;
-  /** Or the whole lower half, for a tile that shows more than one figure. */
-  body?: React.ReactNode;
+  /** Where the icon leads: the page this tile is a one-line summary of. */
+  to: string;
+  /** What that link is called, since the icon itself carries no text. */
+  linkLabel: string;
 }
 
 function HeroTile({
   badge,
-  body,
   icon,
   iconClassName,
   label,
+  linkLabel,
+  to,
   value,
 }: HeroTileProps): React.JSX.Element {
   return (
@@ -201,21 +231,29 @@ function HeroTile({
     <div className="flex flex-col gap-4 rounded-xl bg-white/60 p-4 backdrop-blur-md">
       <div className="flex items-center justify-between gap-2">
         <p className="truncate text-sm text-ink-900">{label}</p>
-        <span
+        {/*
+          The icon is the way through to the full screen behind the figure. A link rather
+          than the whole tile being clickable: the tile carries a status badge and a number
+          somebody may want to select, and wrapping all of it would make every stray click a
+          navigation.
+        */}
+        <Link
+          to={to}
+          aria-label={linkLabel}
           className={cn(
             'flex size-8 shrink-0 items-center justify-center rounded-lg',
+            'transition-transform duration-200 ease-out hover:-translate-y-px hover:brightness-95',
+            'focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:outline-none',
             iconClassName,
           )}
         >
           <Icon src={icon} size={20} />
-        </span>
+        </Link>
       </div>
-      {body ?? (
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-2xl leading-8 font-medium text-ink-900">{value}</p>
-          {badge}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-2xl leading-8 font-medium text-ink-900">{value}</p>
+        {badge}
+      </div>
     </div>
   );
 }
