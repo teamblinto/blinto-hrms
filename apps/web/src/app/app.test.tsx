@@ -179,17 +179,17 @@ describe('App', () => {
     mockApi({ user: buildUser('EMPLOYEE') });
     renderApp('/dashboard');
 
-    // 13 remaining of 15, which is what the balance endpoint returned.
-    expect(await screen.findByText('13')).toBeInTheDocument();
+    // 2 days taken of the 15 granted, which is what the balance endpoint returned.
+    expect(await screen.findByText('/15')).toBeInTheDocument();
     // 26,580 seconds formatted as the design's "Working Hours" value.
     expect(screen.getByText('7h 23m')).toBeInTheDocument();
     // A colleague from the workforce endpoint, not from the fixture roster.
     expect(screen.getByText('Abu Sayem')).toBeInTheDocument();
   });
 
-  it('shows every leave type in the hero, one column each', async () => {
-    // Three types, three figures. The tile used to show the first balance alone, which for
-    // somebody with annual, casual and sick leave was two of three answers missing.
+  it('adds the leave types up into one figure, days taken over days granted', async () => {
+    // Three types, one number. The tile used to give three columns for a reader to add up,
+    // and before that showed the first type alone -- two of three answers missing.
     const dashboard = buildDashboard('EMPLOYEE');
     const annual = dashboard.balances[0]!;
     mockApi({
@@ -223,17 +223,46 @@ describe('App', () => {
     });
     renderApp('/dashboard');
 
-    const tile = await screen.findByRole('list', { name: /leave balances/i });
-    const columns = within(tile).getAllByRole('listitem');
+    // 2 + 4 + 0 taken, of 15 + 10 + 3 granted.
+    const tile = (await screen.findByText('Leave Balance')).closest('div')!.parentElement!;
 
-    expect(columns).toHaveLength(3);
-    expect(columns[0]).toHaveTextContent('13/15');
-    // The pill drops the word the tile heading already says.
-    expect(columns[0]).toHaveTextContent('Annual');
-    expect(columns[0]).not.toHaveTextContent('Annual Leave');
-    expect(columns[1]).toHaveTextContent('6/10');
-    expect(columns[2]).toHaveTextContent('3/3');
-    expect(columns[2]).toHaveTextContent('Sick');
+    expect(tile).toHaveTextContent('6/28');
+    // Said in words, because the figure reverses what this tile used to mean.
+    expect(within(tile).getByText('Days taken')).toBeInTheDocument();
+  });
+
+  it('shortens the wordmark to HRMS when the sidebar is collapsed', async () => {
+    const user = userEvent.setup();
+    // The toggle asks the viewport whether it is collapsing a rail or opening a drawer, and
+    // jsdom answers every media query with `false`. Stated here so the click takes the
+    // desktop branch, which is the one this test is about.
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    );
+    mockApi({ user: buildUser('EMPLOYEE') });
+    renderApp('/dashboard');
+
+    const home = await screen.findByRole('link', { name: /blinto hrms home/i });
+    expect(home).toHaveTextContent('Blinto HRMS');
+    expect(within(home).getByText('Blinto').className).not.toContain('lg:hidden');
+
+    await user.click(screen.getByRole('button', { name: /collapse navigation/i }));
+
+    // Asserted through the class rather than by measuring: jsdom evaluates no media queries,
+    // and the rule being tested is that the first word opts out from `lg` up -- below that
+    // the sidebar is a drawer, not a rail, and the name stays whole.
+    expect(within(home).getByText('Blinto').className).toContain('lg:hidden');
+    expect(home).toHaveTextContent('HRMS');
+  });
+
+  it('opens the page behind each hero tile from its icon', async () => {
+    const user = userEvent.setup();
+    mockApi({ user: buildUser('EMPLOYEE') });
+    renderApp('/dashboard');
+
+    await user.click(await screen.findByRole('link', { name: /open your leave requests/i }));
+    expect(await screen.findByRole('heading', { name: /request history/i })).toBeInTheDocument();
   });
 
   it('puts the card you can act on before the ones about everybody else', async () => {

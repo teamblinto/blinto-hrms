@@ -57,7 +57,18 @@ export function Topbar({
 
   return (
     <div className="flex items-center justify-between gap-3 sm:gap-6">
-      <div className="flex min-w-0 items-center gap-3 lg:w-60 lg:shrink-0 lg:gap-0">
+      {/*
+        As wide as the sidebar beneath it, so the toggle sits at that column's right edge and
+        reads as belonging to it. On the rail that is not possible -- 84px does not hold a
+        wordmark and a button -- so the block hugs its content instead, which at least keeps
+        the toggle beside the name rather than stranded in 130px of empty bar.
+      */}
+      <div
+        className={cn(
+          'flex min-w-0 items-center gap-3 lg:shrink-0 lg:gap-0',
+          collapsed ? 'lg:w-auto' : 'lg:w-60',
+        )}
+      >
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex items-center justify-between gap-2">
             <NavLink
@@ -76,8 +87,14 @@ export function Topbar({
                 style={{ height: 21, width: 23 }}
                 className="shrink-0"
               />
+              {/*
+                "Blinto HRMS" expanded, "HRMS" on the rail. Only the first word is dropped,
+                and only from `lg` up: below that the sidebar is a drawer rather than a rail,
+                the bar is not short of room, and shortening the name there would be
+                abbreviating for no reason.
+              */}
               <span className="truncate text-lg leading-tight font-medium text-brand-500 sm:text-[22px]">
-                Blinto HRMS
+                <span className={cn(collapsed && 'lg:hidden')}>Blinto </span>HRMS
               </span>
             </NavLink>
 
