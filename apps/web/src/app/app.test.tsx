@@ -231,6 +231,37 @@ describe('App', () => {
     expect(within(tile).getByText('Days taken')).toBeInTheDocument();
   });
 
+  it('quotes whoever the server picked for today, marks and dash included', async () => {
+    mockApi({
+      user: buildUser('EMPLOYEE'),
+      routes: {
+        '/dashboard/me': {
+          ...buildDashboard('EMPLOYEE'),
+          quote: { author: 'Paul Graham', text: 'Make something people want.' },
+        },
+      },
+    });
+    renderApp('/dashboard');
+
+    // Stored bare and decorated here, so a row typed without quotation marks cannot render
+    // unquoted beside the ones that were.
+    expect(await screen.findByText('“Make something people want.”')).toBeInTheDocument();
+    expect(screen.getByText('— Paul Graham')).toBeInTheDocument();
+  });
+
+  it('leaves the strip out when no quotations are configured', async () => {
+    // An unseeded database. A hard-coded fallback would hide that the seed never ran.
+    mockApi({
+      user: buildUser('EMPLOYEE'),
+      routes: { '/dashboard/me': { ...buildDashboard('EMPLOYEE'), quote: null } },
+    });
+    renderApp('/dashboard');
+
+    await screen.findByRole('heading', { name: /today’s status/i });
+
+    expect(screen.queryByRole('figure')).not.toBeInTheDocument();
+  });
+
   it('shortens the wordmark to HRMS when the sidebar is collapsed', async () => {
     const user = userEvent.setup();
     // The toggle asks the viewport whether it is collapsing a rail or opening a drawer, and

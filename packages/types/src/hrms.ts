@@ -514,6 +514,20 @@ export interface LeaveCancellation {
 }
 
 /** The employee dashboard, assembled server-side so one request paints the screen. */
+/**
+ * The line on the dashboard's quotation strip.
+ *
+ * Chosen by the business date from the active rows in `quotes`, so the whole organisation
+ * reads the same one on the same day and a different one tomorrow.
+ *
+ * Both fields are bare: no quotation marks around the text, no dash before the author. Those
+ * are typography and the banner draws them -- a row typed with them would render them twice.
+ */
+export interface DailyQuote {
+  text: string;
+  author: string;
+}
+
 export interface EmployeeDashboard {
   today: TodayAttendance;
   balances: LeaveBalance[];
@@ -533,6 +547,14 @@ export interface EmployeeDashboard {
    * anybody needs in order to find a colleague -- and your own lateness is on your own card.
    */
   lateToday: LateArrivalsToday | null;
+  /**
+   * Today's quotation for the strip below the cards, or null when none are configured.
+   *
+   * Null rather than a fallback line, so an empty `quotes` table -- a database the seed has
+   * not run against -- shows as a missing strip rather than as a hard-coded quotation
+   * pretending to be the configured one.
+   */
+  quote: DailyQuote | null;
 }
 
 /** The Team Operations header tiles. */
