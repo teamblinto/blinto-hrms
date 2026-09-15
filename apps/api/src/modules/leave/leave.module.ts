@@ -13,6 +13,7 @@ import {
   LeaveTypeEntity,
   UserEntity,
 } from '../../database/entities';
+import { TeamsModule } from '../teams/teams.module';
 import { UsersModule } from '../users/users.module';
 import { LeaveEntitlementService } from './leave-entitlement.service';
 import { LeaveController } from './leave.controller';
@@ -36,6 +37,8 @@ import { LeaveService } from './leave.service';
       AttendancePolicyVersionEntity,
     ]),
     UsersModule,
+    // The approval queue is scoped by the organisation chart: a lead sees their own team.
+    TeamsModule,
   ],
   controllers: [LeaveController],
   providers: [LeaveService, LeaveEntitlementService],

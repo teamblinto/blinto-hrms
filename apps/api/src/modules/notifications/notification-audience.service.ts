@@ -4,8 +4,9 @@ import { Not, Repository } from 'typeorm';
 
 import { UserEntity, UserPermissionOverrideEntity } from '../../database/entities';
 import { AudienceScope, Role, UserStatus } from '../../database/enums';
-import type { Permission } from '../rbac/permission';
+import { Permission } from '../rbac/permission';
 import { roleHasPermission } from '../rbac/role-permissions';
+import { TeamsService } from '../teams/teams.service';
 
 /**
  * Who gets told.
@@ -27,7 +28,31 @@ export class NotificationAudienceService {
     private readonly users: Repository<UserEntity>,
     @InjectRepository(UserPermissionOverrideEntity)
     private readonly overrides: Repository<UserPermissionOverrideEntity>,
+    private readonly teams: TeamsService,
   ) {}
+
+  /**
+   * Whoever has to act on one person's leave: their team lead, or HR when there is none.
+   *
+   * The same routing the queue and the decision guard read, so the person told about a
+   * request is the person who can decide it. Telling every `leave:approve` holder instead
+   * would be the older, wider audience -- correct in the sense that they can all still see it,
+   * and wrong in the sense that matters: five people pinged for a decision that belongs to
+   * one is how a bell gets ignored.
+   *
+   * HR is not copied on a request routed to a lead. They keep the full queue and will find it
+   * there; what they do not need is a notification for every member's leave in a company that
+   * has just acquired a layer of leads precisely so that they would not.
+   */
+  async leaveApprovers(requesterId: string): Promise<string[]> {
+    const route = await this.teams.routeFor(requesterId);
+
+    if (route.to === 'LEAD') {
+      return [route.leadUserId];
+    }
+
+    return this.holders(Permission.LEAVE_APPROVE, requesterId);
+  }
 
   /**
    * Everyone who may act on the thing being announced: the holders of one capability.

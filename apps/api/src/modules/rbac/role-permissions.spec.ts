@@ -225,12 +225,56 @@ describe('role permissions registry', () => {
 describe('effective permissions', () => {
   it('is the role alone when nothing has been overridden', () => {
     // Compared as sets: the resolved list is in catalogue order, the role's is in its own.
+    // HR also carries the team-scoped approval, which `leave:approve` implies -- whoever may
+    // decide everybody's leave may certainly decide one team's.
     expect(new Set(effectivePermissionsFor({ role: Role.HR }))).toEqual(
-      new Set(ROLE_PERMISSIONS[Role.HR]),
+      new Set([...ROLE_PERMISSIONS[Role.HR], Permission.LEAVE_APPROVE_TEAM]),
     );
     expect(
       new Set(effectivePermissionsFor({ role: Role.EMPLOYEE, permissionOverrides: [] })),
     ).toEqual(new Set(ROLE_PERMISSIONS[Role.EMPLOYEE]));
+  });
+
+  it('gives a team lead the approval of their own team, and nothing wider', () => {
+    /*
+     * The capability that makes the whole hierarchy work, and it is derived rather than
+     * granted: appointing somebody is the single act that produces it. An override row would
+     * have to be written and cleaned up alongside the appointment, and the day the two
+     * disagreed somebody would keep an approval queue for a team they no longer lead.
+     */
+    const lead = effectivePermissionsFor({
+      role: Role.EMPLOYEE,
+      ledTeams: [{ id: 'team-1', isActive: true }],
+    });
+
+    expect(lead).toContain(Permission.LEAVE_APPROVE_TEAM);
+    expect(lead).not.toContain(Permission.LEAVE_APPROVE);
+    expect(lead).not.toContain(Permission.LEAVE_READ_ANY);
+  });
+
+  it('takes the queue away with the team when it is switched off', () => {
+    expect(
+      effectivePermissionsFor({
+        role: Role.EMPLOYEE,
+        ledTeams: [{ id: 'team-1', isActive: false }],
+      }),
+    ).not.toContain(Permission.LEAVE_APPROVE_TEAM);
+    expect(effectivePermissionsFor({ role: Role.EMPLOYEE })).not.toContain(
+      Permission.LEAVE_APPROVE_TEAM,
+    );
+  });
+
+  it('narrows an HR user who leads a team to that team when their wider approval is revoked', () => {
+    // The implications are applied after the overrides on purpose. The other order would let
+    // leading a team quietly restore the capability an administrator had just taken away.
+    const narrowed = effectivePermissionsFor({
+      role: Role.HR,
+      permissionOverrides: [{ permission: Permission.LEAVE_APPROVE, granted: false }],
+      ledTeams: [{ id: 'team-1', isActive: true }],
+    });
+
+    expect(narrowed).not.toContain(Permission.LEAVE_APPROVE);
+    expect(narrowed).toContain(Permission.LEAVE_APPROVE_TEAM);
   });
 
   it('adds a grant to a role that lacks it and removes a revocation from one that has it', () => {

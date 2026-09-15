@@ -93,6 +93,19 @@ export const Permission = {
   LEAVE_READ_ANY: 'leave:read:any',
   /** Approve or reject a pending request, and a request to cancel approved leave. */
   LEAVE_APPROVE: 'leave:approve',
+  /**
+   * The same decisions, but only for the members of a team this person leads.
+   *
+   * Never granted by an administrator and absent from the editor, because it is not a
+   * decision anybody makes about a person: it follows from leading a team, and appointing a
+   * lead is where that decision is actually taken. Handing it out on its own would give
+   * somebody an approval queue with nothing in it.
+   *
+   * Implied by {@link Permission.LEAVE_APPROVE}, so the endpoints can require the narrow
+   * capability and let HR through on the strength of the broad one. Which requests the holder
+   * then sees is decided by the scope, not by the guard -- see `leaveApprovalScope`.
+   */
+  LEAVE_APPROVE_TEAM: 'leave:approve:team',
   /** Grant or adjust a leave balance by a few days. */
   LEAVE_MANAGE_BALANCE: 'leave:manage:balance',
   /**
@@ -119,6 +132,15 @@ export const Permission = {
   CONFIG_ATTENDANCE_POLICY: 'config:attendance-policy',
   /** Add, edit, or retire departments and designations. */
   CONFIG_ORGANIZATION: 'config:organization',
+  /**
+   * Create teams, appoint their leads, and move people between them.
+   *
+   * Separate from {@link Permission.CONFIG_ORGANIZATION} even though both shape the company,
+   * because a department is a label and a team decides who approves whose leave. Appointing a
+   * lead hands out an approval queue, so it is closer to changing somebody's access than to
+   * renaming a department.
+   */
+  CONFIG_TEAMS: 'config:teams',
   /** Change the organisation's own details: its name, timezone, and the like. */
   CONFIG_SETTINGS: 'config:settings',
   /**
@@ -237,16 +259,36 @@ export interface PermissionOverride {
   granted: boolean;
 }
 
+/** Facts about a person that grant a capability without anybody deciding to. */
+export interface PermissionContext {
+  /**
+   * Whether they lead a team.
+   *
+   * A fact about the organisation chart rather than a stored grant, so appointing a lead is
+   * the single act that gives them their queue, and removing them from the team takes it
+   * away again. Nothing to keep in step, and no override row left behind pointing at a team
+   * they no longer lead.
+   */
+  leadsTeam?: boolean;
+}
+
 /**
  * What a person may actually do: their role's defaults with their overrides applied.
  *
  * An administrator's overrides are ignored rather than forbidden, so a row left behind by an
  * earlier role can never narrow an administrator, and a demotion followed by a promotion
  * lands on the full set again.
+ *
+ * Two capabilities are then implied rather than granted. Anybody who may approve leave at
+ * all may approve their own team's, which is what lets one guard cover both HR and a lead;
+ * and leading a team confers exactly that narrow capability. Implications are applied after
+ * the overrides on purpose -- revoking `leave:approve` from an HR user who leads a team
+ * should narrow them to their team, not silently leave them with everything.
  */
 export function effectivePermissions(
   role: Role,
   overrides: readonly PermissionOverride[],
+  context: PermissionContext = {},
 ): Permission[] {
   if (role === 'ADMIN') {
     return [...ALL_PERMISSIONS];
@@ -262,8 +304,34 @@ export function effectivePermissions(
     }
   }
 
+  if (held.has(Permission.LEAVE_APPROVE) || context.leadsTeam) {
+    held.add(Permission.LEAVE_APPROVE_TEAM);
+  }
+
   // In catalogue order, so two people with the same access list it the same way.
   return ALL_PERMISSIONS.filter((permission) => held.has(permission));
+}
+
+/**
+ * How much of the organisation's leave one person may decide on.
+ *
+ * `ALL` is HR and administrators, who keep the full queue -- a lead goes on leave, leaves the
+ * company, or is simply slow, and a request that nobody senior can reach would be stuck.
+ * `TEAM` is a team lead, who sees their own members and nobody else. `NONE` is everybody
+ * else, for whom the queue does not exist.
+ *
+ * Derived from the capabilities rather than stored, so it cannot disagree with them, and read
+ * by both sides: the server to filter the queue and refuse a decision out of scope, the
+ * client to decide whether to draw the page at all.
+ */
+export type LeaveApprovalScope = 'ALL' | 'TEAM' | 'NONE';
+
+export function leaveApprovalScope(permissions: readonly Permission[]): LeaveApprovalScope {
+  if (permissions.includes(Permission.LEAVE_APPROVE)) {
+    return 'ALL';
+  }
+
+  return permissions.includes(Permission.LEAVE_APPROVE_TEAM) ? 'TEAM' : 'NONE';
 }
 
 /**
@@ -293,6 +361,10 @@ export interface PermissionModule {
  * The `:self` capabilities, voting, and the workforce board are absent on purpose. They are
  * held by everyone and are not a decision anybody makes about a person; a switch that could
  * not be turned off would only invite the question of why it is there.
+ *
+ * {@link Permission.LEAVE_APPROVE_TEAM} is absent for the opposite reason: it is decided, but
+ * not here. It follows from leading a team, and a switch that a visit to the Teams page could
+ * silently contradict is worse than no switch.
  */
 export const PERMISSION_MODULES: readonly PermissionModule[] = [
   {
@@ -408,6 +480,13 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
         label: 'Edit departments and designations',
         description: 'Add, rename, and retire the departments and job titles.',
         permissions: [Permission.CONFIG_ORGANIZATION],
+      },
+      {
+        id: 'organisation-teams',
+        label: 'Manage teams and their leads',
+        description:
+          'Create teams, appoint a lead, and move people between them. Appointing a lead gives that person the approval queue for their team’s leave.',
+        permissions: [Permission.CONFIG_TEAMS],
       },
       {
         id: 'organisation-details',

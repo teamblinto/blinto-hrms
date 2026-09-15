@@ -16,6 +16,7 @@ import { ProfilePage } from '@/features/profile/profile-page';
 import { SettingsPage } from '@/features/settings/settings-page';
 import { EmployeeDetailsPage } from '@/features/workforce/employee-details-page';
 import { TeamOperationsPage } from '@/features/team-operations/team-operations-page';
+import { TeamsPage } from '@/features/teams/teams-page';
 import { WorkforcePage } from '@/features/workforce/workforce-page';
 import { NotFoundPage } from '@/pages/not-found-page';
 
@@ -45,6 +46,9 @@ export function App(): React.JSX.Element {
             <Route path={ROUTES.polls} element={<PollsPage />} />
             <Route path={ROUTES.profile} element={<ProfilePage />} />
             <Route path={ROUTES.settings} element={<SettingsPage />} />
+            {/* Open to everybody: the chart answers "who decides my leave", and only the
+                buttons on it are gated. */}
+            <Route path={ROUTES.teams} element={<TeamsPage />} />
 
             {/*
               Each gated on the capability its page needs, and the same one the sidebar uses
@@ -58,7 +62,7 @@ export function App(): React.JSX.Element {
               <Route path={ROUTES.workforce} element={<WorkforcePage />} />
               <Route path={ROUTES.workforceMember} element={<EmployeeDetailsPage />} />
             </Route>
-            <Route element={<RequireRole requires={['leave:approve']} />}>
+            <Route element={<RequireRole requires={['leave:approve:team']} />}>
               <Route path={ROUTES.teamOperations} element={<TeamOperationsPage />} />
             </Route>
             <Route element={<RequireRole requires={['permission:manage']} />}>

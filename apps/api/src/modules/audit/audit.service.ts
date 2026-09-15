@@ -49,6 +49,17 @@ export const AuditAction = {
   HOLIDAY_UPDATED: 'HOLIDAY_UPDATED',
   ATTENDANCE_POLICY_UPDATED: 'ATTENDANCE_POLICY_UPDATED',
   ORGANIZATION_UPDATED: 'ORGANIZATION_UPDATED',
+  TEAM_CREATED: 'TEAM_CREATED',
+  TEAM_UPDATED: 'TEAM_UPDATED',
+  /**
+   * Somebody was appointed or removed as a team's lead.
+   *
+   * Recorded apart from an ordinary team edit because it hands out or takes away an approval
+   * queue: it is closer to a change of access than to a rename, and whoever reads this log
+   * after a disputed decision is looking for exactly this line.
+   */
+  TEAM_LEAD_CHANGED: 'TEAM_LEAD_CHANGED',
+  TEAM_MEMBERS_CHANGED: 'TEAM_MEMBERS_CHANGED',
 } as const;
 
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];

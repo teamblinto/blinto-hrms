@@ -18,6 +18,7 @@ import {
   useEmployeeAttendance,
   useEmployeeBalances,
   useMyLeaveRequests,
+  useTeams,
 } from '@/data/queries';
 import { formatInstantDateTime, formatMediumDate } from '@/lib/format';
 import { humanizeEnum } from '@/lib/labels';
@@ -76,6 +77,7 @@ export function EmployeeDetailsPage(): React.JSX.Element {
   const balances = useEmployeeBalances(userId);
   const attendance = useEmployeeAttendance(userId, range.from, range.to);
   const leave = useMyLeaveRequests(userId, 1, 10);
+  const teams = useTeams(true);
 
   if (employee.isPending) {
     return (
@@ -98,6 +100,9 @@ export function EmployeeDetailsPage(): React.JSX.Element {
   }
 
   const person = employee.data;
+  const team = (teams.data ?? []).find((candidate) =>
+    candidate.members.some((member) => member.id === person.id),
+  );
   const days = (attendance.data ?? []).map(toWorkingDay);
   const requests = (leave.data?.items ?? []).map(toLeaveRequest);
   const allocations = (balances.data ?? []).map(toLeaveBalance);
@@ -167,6 +172,23 @@ export function EmployeeDetailsPage(): React.JSX.Element {
           <dl className="grid flex-1 gap-x-8 gap-y-4 border-t border-line-200 pt-5 sm:grid-cols-2 sm:border-t-0 sm:border-l sm:border-line-300 sm:pt-0 sm:pl-6">
             <Fact label="Employee ID" value={person.employeeId ?? '—'} />
             <Fact label="Department" value={person.department ?? '—'} />
+            {/*
+              Their team, and with it who decides their leave.
+
+              Derived from the team list rather than fetched per person: the chart is small,
+              already cached for the Teams page, and one query answers this for anybody HR
+              opens rather than a request each time. "HR" is stated rather than left blank --
+              it is a real answer, and the one that applies to most of an organisation.
+            */}
+            <Fact label="Team" value={team ? team.name : '—'} />
+            <Fact
+              label="Leave approved by"
+              value={
+                team?.lead && team.lead.id !== person.id && team.isActive
+                  ? team.lead.fullName
+                  : 'HR'
+              }
+            />
             <Fact label="Phone" value={person.phone ?? '—'} />
             <Fact
               label="Joined"

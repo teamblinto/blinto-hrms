@@ -17,6 +17,7 @@ import { DepartmentEntity } from './department.entity';
 import { EmployeeTypeEntity } from './employee-type.entity';
 import { DesignationEntity } from './designation.entity';
 import { SessionEntity } from './session.entity';
+import { TeamEntity } from './team.entity';
 import { UserPermissionOverrideEntity } from './user-permission-override.entity';
 
 /**
@@ -35,6 +36,7 @@ import { UserPermissionOverrideEntity } from './user-permission-override.entity'
 @Entity({ name: 'users' })
 @Index(['role'])
 @Index(['departmentId'])
+@Index(['teamId'])
 // A unique index rather than a unique constraint, because PostgreSQL allows any number of
 // NULLs in one: the accounts still waiting for an identifier must not collide with each other.
 @Index('uq_users_employee_id', ['employeeId'], { unique: true })
@@ -216,6 +218,20 @@ export class UserEntity {
   @Column({ type: 'uuid', nullable: true })
   designationId!: string | null;
 
+  /**
+   * The team this person belongs to, and with it who decides their leave.
+   *
+   * One column rather than a join table, because membership is exclusive: a request has
+   * exactly one approver, and two teams would need a rule for choosing between their leads
+   * that nobody has a reason to prefer either way.
+   *
+   * Null is the ordinary state for most of an organisation and is not a gap to be filled --
+   * it means HR decides this person's leave, which is what happened before teams existed and
+   * what still happens for anybody outside one.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  teamId!: string | null;
+
   /** Null means the organisation's default policy applies. */
   @Column({ type: 'uuid', nullable: true })
   attendancePolicyId!: string | null;
@@ -274,6 +290,21 @@ export class UserEntity {
   @ManyToOne(() => EmployeeTypeEntity, (type) => type.users, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'employee_type_id' })
   employeeType!: EmployeeTypeEntity | null;
+
+  @ManyToOne(() => TeamEntity, (team) => team.members, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'team_id' })
+  team!: TeamEntity | null;
+
+  /**
+   * The team this person leads, if any. At most one, by the unique index on the team side.
+   *
+   * A relation rather than a column, so appointing a lead is one write to one row. It is
+   * loaded with the session principal because leading a team confers `leave:approve:team`,
+   * and a capability resolved from a stale copy of the chart would be a queue that outlives
+   * the appointment.
+   */
+  @OneToMany(() => TeamEntity, (team) => team.lead)
+  ledTeams?: TeamEntity[];
 
   @ManyToOne(() => UserEntity, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'approved_by_id' })
