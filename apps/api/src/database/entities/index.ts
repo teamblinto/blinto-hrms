@@ -23,6 +23,7 @@ import { OrganizationSettingsEntity } from './organization-settings.entity';
 import { PollOptionEntity } from './poll-option.entity';
 import { PollVoteEntity } from './poll-vote.entity';
 import { PollEntity } from './poll.entity';
+import { QuoteEntity } from './quote.entity';
 import { ReminderDeliveryEntity } from './reminder-delivery.entity';
 import { SessionEntity } from './session.entity';
 import { TelegramDigestDeliveryEntity } from './telegram-digest-delivery.entity';
@@ -55,6 +56,7 @@ export { OrganizationSettingsEntity } from './organization-settings.entity';
 export { PollOptionEntity } from './poll-option.entity';
 export { PollVoteEntity } from './poll-vote.entity';
 export { PollEntity } from './poll.entity';
+export { QuoteEntity } from './quote.entity';
 export { ReminderDeliveryEntity } from './reminder-delivery.entity';
 export { TelegramDigestDeliveryEntity } from './telegram-digest-delivery.entity';
 export { TelegramLinkTokenEntity } from './telegram-link-token.entity';
@@ -111,6 +113,7 @@ export const ENTITIES = [
   PollEntity,
   PollOptionEntity,
   PollVoteEntity,
+  QuoteEntity,
   ReminderDeliveryEntity,
   SessionEntity,
   TelegramDigestDeliveryEntity,

@@ -14,9 +14,11 @@ import {
   EmployeeTypeEntity,
   LeaveTypeEntity,
   OrganizationSettingsEntity,
+  QuoteEntity,
   UserEntity,
 } from './entities';
 import { Role, UserStatus } from './enums';
+import { QUOTES } from './quotes';
 
 /**
  * Seeds the configuration the application cannot start without, then provisions the
@@ -235,6 +237,36 @@ async function seedNamedRows<TEntity extends { name: string }>(
 }
 
 /**
+ * The dashboard's rotation of quotations.
+ *
+ * Matched on the text, so re-running the seed after adding to `QUOTES` appends only what is
+ * new and leaves every existing row -- including its `is_active` and its position -- exactly
+ * as it was. A quotation somebody retired therefore stays retired across deploys.
+ *
+ * `displayOrder` counts from the number already stored rather than from the array index, so
+ * additions land at the end of the rotation instead of renumbering it.
+ */
+async function seedQuotes(manager: EntityManager): Promise<void> {
+  const repository = manager.getRepository(QuoteEntity);
+  let order = await repository.count();
+  let created = 0;
+
+  for (const quote of QUOTES) {
+    if (await repository.findOne({ where: { text: quote.text } })) {
+      continue;
+    }
+
+    await repository.save(repository.create({ ...quote, displayOrder: order }));
+    order += 1;
+    created += 1;
+  }
+
+  if (created > 0) {
+    console.log(`Seeded ${String(created)} quotation(s) for the dashboard.`);
+  }
+}
+
+/**
  * Creates the default policy and its first version.
  *
  * Thresholds come from the designs: a shift starting at 08:30, on time up to 08:30, a
@@ -414,6 +446,7 @@ async function main(): Promise<void> {
         'designations',
       );
       await seedEmployeeTypes(manager);
+      await seedQuotes(manager);
       const policy = await seedAttendancePolicy(manager);
       await seedAdministrator(manager, policy);
 

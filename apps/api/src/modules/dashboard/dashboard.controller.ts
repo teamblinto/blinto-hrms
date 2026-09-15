@@ -9,6 +9,7 @@ import { AttendanceService } from '../attendance/attendance.service';
 import { LeaveService } from '../leave/leave.service';
 import { hasPermission, Permission } from '../rbac/permission';
 import { UsersService } from '../users/users.service';
+import { QuotesService } from './quotes.service';
 
 /**
  * Read models assembled server-side.
@@ -27,6 +28,7 @@ export class DashboardController {
     private readonly attendance: AttendanceService,
     private readonly leave: LeaveService,
     private readonly users: UsersService,
+    private readonly quotes: QuotesService,
   ) {}
 
   @Get('me')
@@ -50,15 +52,16 @@ export class DashboardController {
     const seesLateArrivals = hasPermission(user, Permission.ATTENDANCE_LATE_REPORT);
 
     // Independent reads, so they run together rather than in sequence.
-    const [today, balances, lastWorkingDays, workforce, lateToday] = await Promise.all([
+    const [today, balances, lastWorkingDays, workforce, lateToday, quote] = await Promise.all([
       this.attendance.today(user.id),
       this.leave.balancesFor(user.id),
       this.attendance.recentWorkingDays(user.id),
       this.attendance.workforceStatus(),
       seesLateArrivals ? this.attendance.lateArrivalsToday() : null,
+      this.quotes.today(),
     ]);
 
-    return { today, balances, lastWorkingDays, workforce, lateToday };
+    return { today, balances, lastWorkingDays, workforce, lateToday, quote };
   }
 
   @Get('team')

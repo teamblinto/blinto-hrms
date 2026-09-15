@@ -168,7 +168,8 @@ export function DashboardPage(): React.JSX.Element {
         />
       </div>
 
-      <QuoteBanner />
+      {/* Absent rather than a stand-in line, when the organisation has configured none. */}
+      {data.quote ? <QuoteBanner quote={data.quote} /> : null}
 
       <div className="grid gap-4 sm:gap-6 xl:grid-cols-2">
         <CelebrationsCard />

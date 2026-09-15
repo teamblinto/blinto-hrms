@@ -221,6 +221,9 @@ export function buildDashboard(role: Role = 'EMPLOYEE'): EmployeeDashboard {
       ],
     },
     lateToday: role === 'EMPLOYEE' ? null : buildLateToday(),
+    // A configured organisation has quotations seeded, so the fixture carries one. The test
+    // about an unseeded database overrides it to null.
+    quote: { author: 'Steve Jobs', text: 'The only way to do great work is to love what you do.' },
   };
 }
 
