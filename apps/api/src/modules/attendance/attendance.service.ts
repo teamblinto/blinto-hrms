@@ -117,6 +117,12 @@ export class AttendanceService {
   /**
    * Opens a work session for today.
    *
+   * A day holds as many sessions as the employee starts -- lunch, an errand, a second shift --
+   * and the record keeps the first arrival and the last departure, with the worked time summed
+   * across all of them. So this sets `firstClockInAt` and the arrival classification only when
+   * the day has none: coming back at two in the afternoon must not overwrite the morning's
+   * arrival and turn a punctual day into a late one.
+   *
    * Runs in one transaction so that the day's record, its classification, and the
    * session are either all written or none of them are. The database enforces at most
    * one open session per user through a partial unique index, so two simultaneous
@@ -131,6 +137,25 @@ export class AttendanceService {
       // A session left open on an earlier date would otherwise trip the unique index and
       // leave the employee unable to start work at all.
       await this.closeStaleSessions(manager, userId, today, context.actorUserId);
+
+      /*
+       * Already working, said plainly.
+       *
+       * The partial unique index refuses the second open session either way, but it refuses
+       * it as a constraint violation -- a 500 and a stack trace for what is really "you are
+       * already clocked in". Two tabs, or a double press on a slow connection, is enough to
+       * get here. The index stays as the actual guarantee; this is only the wording.
+       */
+      const openSession = await manager
+        .getRepository(AttendanceSessionEntity)
+        .findOne({ where: { userId, endedAt: IsNull() }, select: { id: true } });
+
+      if (openSession) {
+        throw new BadRequestException({
+          code: 'ALREADY_CLOCKED_IN',
+          message: 'You are already clocked in.',
+        });
+      }
 
       const record = await this.ensureRecord(manager, userId, today);
 
