@@ -45,8 +45,21 @@ export function TodayStatusCard({
   onCheckOut,
   status,
 }: TodayStatusCardProps): React.JSX.Element {
-  const checkedIn = status.checkInAt !== null;
-  const checkedOut = status.checkOutAt !== null;
+  /*
+   * Two different questions, and conflating them is what broke coming back from lunch.
+   *
+   * `arrived` is a fact about the day -- the first clock-in -- and it never becomes false
+   * again. `working` is whether a session is open right now. The badge follows the first, the
+   * buttons follow the second: a day may hold any number of sessions, of which the record
+   * keeps the first arrival and the last departure.
+   *
+   * Reading the buttons off `arrived` meant that clocking out left neither button on the
+   * card. The server would have accepted the next clock-in perfectly happily -- there was
+   * simply nothing left to press.
+   */
+  const arrived = status.checkInAt !== null;
+  const working = status.active;
+  const departed = status.checkOutAt !== null;
   const arrival = ARRIVAL_BADGE[status.arrival];
 
   return (
@@ -94,12 +107,12 @@ export function TodayStatusCard({
             icon={clockInIcon}
             title="Check In"
             detail={status.checkInAt ?? 'Not Yet'}
-            // The row that still needs doing is the one drawn in brand colours. Before any
-            // clock-in that is this one; afterwards it moves to Check Out.
-            highlighted={!checkedIn}
+            // The row that still needs doing is the one drawn in brand colours: this one
+            // whenever there is no session open, Check Out while there is.
+            highlighted={!working}
             trailing={
-              checkedIn ? (
-                <div className="flex shrink-0 flex-col items-end gap-1">
+              <div className="flex shrink-0 flex-col items-end gap-2">
+                {arrived ? (
                   <span
                     className={cn(
                       'rounded-full px-4 py-2 text-xs font-medium whitespace-nowrap',
@@ -108,42 +121,55 @@ export function TodayStatusCard({
                   >
                     {arrival.label}
                   </span>
-                  {/*
+                ) : null}
+                {/*
                     How late, directly under the word Late. Measured from "Late after", so the
                     grace period the policy grants is not charged back -- the same figure, from
                     the same calculation, that HR reads on their own panel. Rendered only when
                     there is one, which is only ever on a late day.
                   */}
-                  {status.minutesLate === null ? null : (
-                    <span className="text-xs font-semibold text-danger-700 tabular-nums">
-                      {`${formatDuration(status.minutesLate)} late`}
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <Button size="sm" className="shrink-0 rounded-2xl" onClick={onCheckIn}>
-                  Check In
-                </Button>
-              )
+                {arrived && status.minutesLate !== null ? (
+                  <span className="text-xs font-semibold text-danger-700 tabular-nums">
+                    {`${formatDuration(status.minutesLate)} late`}
+                  </span>
+                ) : null}
+
+                {/*
+                  Offered whenever no session is open, which after a clock-out is the whole
+                  point: lunch, an errand, a second shift. The wording changes because the
+                  first press of the day starts it and the rest resume it, and a button still
+                  saying "Check In" beside a recorded arrival time reads like the morning's
+                  press never took.
+                */}
+                {working ? null : (
+                  <Button size="sm" className="shrink-0 rounded-2xl" onClick={onCheckIn}>
+                    {arrived ? 'Check In Again' : 'Check In'}
+                  </Button>
+                )}
+              </div>
             }
           />
           <ClockRow
             icon={clockOutIcon}
             title="Check Out"
             detail={status.checkOutAt ?? 'Not Yet'}
-            highlighted={checkedIn && !checkedOut}
+            highlighted={working}
             trailing={
-              checkedOut ? (
+              working ? (
+                <Button size="sm" className="shrink-0 rounded-2xl" onClick={onCheckOut}>
+                  Check Out
+                </Button>
+              ) : departed ? (
+                /*
+                  The last session, closed. Not a claim that the day is over -- the row above
+                  offers the way back in -- which is why the time beside it is the one that
+                  matters and this only says the clock is stopped.
+                */
                 <span className="shrink-0 rounded-full bg-success-600 px-4 py-2 text-xs font-medium whitespace-nowrap text-white">
-                  Completed
+                  Clocked Out
                 </span>
               ) : (
-                <Button
-                  size="sm"
-                  className="shrink-0 rounded-2xl"
-                  onClick={onCheckOut}
-                  disabled={!checkedIn}
-                >
+                <Button size="sm" className="shrink-0 rounded-2xl" onClick={onCheckOut} disabled>
                   Check Out
                 </Button>
               )
