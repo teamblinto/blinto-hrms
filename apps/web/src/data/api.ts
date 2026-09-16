@@ -39,6 +39,7 @@ import type {
   TelegramGroupLink,
   TelegramLinkStatus,
   TodayAttendance,
+  TodayOverview,
   UpdateTeamInput,
   UserPermissions,
   UserStatus,
@@ -437,6 +438,16 @@ export const employeesApi = {
  * Grouped rather than hung off each feature's object because they behave differently from
  * every other call here: nothing is returned to render, the browser saves a file instead.
  */
+/**
+ * Today across the workforce: the four figures, the roster behind them, and the exceptions.
+ *
+ * One call rather than three, because the figures and the roster have to agree -- "12
+ * present" over a list of eleven is the failure this shape rules out.
+ */
+export const todayApi = {
+  overview: (): Promise<TodayOverview> => apiRequest('/attendance/today'),
+};
+
 export const exportsApi = {
   /**
    * Leave history as CSV.

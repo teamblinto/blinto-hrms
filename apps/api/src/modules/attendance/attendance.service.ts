@@ -8,12 +8,15 @@ import type {
   LateReportRow,
   PresenceState,
   TodayAttendance,
+  TodayMember,
+  TodayOverview,
   WorkforceStatus,
 } from '@repo/types';
 import { Between, DataSource, In, IsNull, Repository, type EntityManager } from 'typeorm';
 
 import { policyVersionOn } from '../leave/working-calendar';
 import { fillAttendanceSeries } from './attendance-series';
+import { countToday, shiftHasStarted, todayStateOf } from './today-overview';
 
 import {
   addDays,
@@ -38,6 +41,15 @@ import { UsersService } from '../users/users.service';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { NotificationEvent } from '../notifications/notification-events';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
+
+/**
+ * The working week assumed when no policy covers somebody.
+ *
+ * Monday to Friday, matching every other fallback in this file. It is a guess either way;
+ * what matters is that the roster, the history table and the overview guess the same thing,
+ * or one screen would call a Saturday a working day while the next did not.
+ */
+const DEFAULT_WORKING_DAYS = [1, 2, 3, 4, 5];
 
 /** How many working days the dashboard's history table shows. */
 const RECENT_DAY_COUNT = 5;
@@ -498,6 +510,160 @@ export class AttendanceService {
       onLeaveCount: members.filter((member) => member.presence === 'ON_LEAVE').length,
       totalCount: members.length,
       members,
+    };
+  }
+
+  /**
+   * Today across the whole workforce: the four figures, the people behind them, and what
+   * needs doing.
+   *
+   * One request rather than three, because the figures and the roster have to agree. The
+   * cards are counted from the same list the panel below them renders, so "12 present" and a
+   * list of eleven cannot happen -- and clicking a card filters that same list rather than
+   * asking the server a second, separately-computed question.
+   *
+   * The population is {@link UsersService.findWorkforce}, which excludes administrators, so
+   * these figures sit beside the existing board and the head count without any of the three
+   * counting a different set of people.
+   */
+  async todayOverview(): Promise<TodayOverview> {
+    const timezone = await this.settings.timezone();
+    const now = new Date();
+    const today = businessDate(timezone, now);
+    const nowTime = businessTime(timezone, now);
+
+    const [employees, records, onLeave, holiday, reviewCount, signupCount] = await Promise.all([
+      this.users.findWorkforce(),
+      this.records.find({ where: { attendanceDate: today }, relations: { sessions: true } }),
+      this.leaveTypeNamesOn(today),
+      this.holidays.findOne({ where: { holidayDate: today, isActive: true } }),
+      this.records.countBy({ requiresReview: true }),
+      this.users.countPendingSignups(),
+    ]);
+
+    const byUser = new Map(records.map((record) => [record.userId, record]));
+    const versions = await this.rosteringVersions(employees, records, today);
+
+    const members: TodayMember[] = employees.map((employee) => {
+      const record = byUser.get(employee.id);
+      const rostering = versions.byPolicy.get(policyIdOf(employee, versions.defaultPolicyId));
+      /*
+       * A public holiday rosters nobody, whatever the policies say.
+       *
+       * Checked here rather than folded into the policy, because a holiday is a fact about
+       * the date and the working days are a fact about the person -- and somebody who comes
+       * in on a holiday is still recorded as present by the state rules.
+       */
+      const rostered =
+        !holiday && (rostering?.workingDays ?? DEFAULT_WORKING_DAYS).includes(isoWeekday(today));
+      const leaveTypeName = onLeave.get(employee.id) ?? null;
+
+      const state = todayStateOf({
+        rostered,
+        onLeave: leaveTypeName !== null,
+        arrived: record?.firstClockInAt != null,
+        working: record?.sessions.some((session) => session.endedAt === null) ?? false,
+      });
+
+      // Judged against the version the day was actually recorded against, not today's: a
+      // policy edited this afternoon must not restate this morning's arrival.
+      const judged = record?.policyVersionId
+        ? (versions.byId.get(record.policyVersionId) ?? null)
+        : null;
+
+      return {
+        employee: toPersonSummary(employee),
+        state,
+        firstClockInAt: record?.firstClockInAt?.toISOString() ?? null,
+        lastClockOutAt: record?.lastClockOutAt?.toISOString() ?? null,
+        leaveTypeName,
+        late: record?.attendanceStatus === AttendanceStatus.LATE,
+        minutesLate: minutesPastThreshold(record ?? null, judged, timezone),
+        shiftStartTime: rostering?.workStartTime ?? null,
+      };
+    });
+
+    return {
+      date: today,
+      holidayName: holiday?.name ?? null,
+      counts: countToday(members),
+      members,
+      attention: {
+        missing: members.filter(
+          (member) =>
+            member.state === 'NOT_CHECKED_IN' && shiftHasStarted(nowTime, member.shiftStartTime),
+        ),
+        reviewCount,
+        signupCount,
+      },
+    };
+  }
+
+  /**
+   * Every policy version the overview needs, in two queries rather than one per employee.
+   *
+   * Two sets, because two different questions are asked of them. Which version covers *today*
+   * decides who is rostered and when their shift starts; the version a *record* was judged
+   * against decides how late that arrival was. They are usually the same row and are not
+   * always -- editing a policy at lunchtime changes the first and must not change the second.
+   */
+  private async rosteringVersions(
+    employees: readonly UserEntity[],
+    records: readonly AttendanceRecordEntity[],
+    today: string,
+  ): Promise<{
+    defaultPolicyId: string | null;
+    byPolicy: Map<string, AttendancePolicyVersionEntity>;
+    byId: Map<string, AttendancePolicyVersionEntity>;
+  }> {
+    const defaultPolicy = await this.policies.findOne({
+      where: { isDefault: true, isActive: true },
+      select: { id: true },
+    });
+    const defaultPolicyId = defaultPolicy?.id ?? null;
+    const policyIds = [
+      ...new Set(
+        employees
+          .map((employee) => policyIdOf(employee, defaultPolicyId))
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    const versionIds = [
+      ...new Set(
+        records
+          .map((record) => record.policyVersionId)
+          .filter((id): id is string => id !== null && id !== undefined),
+      ),
+    ];
+
+    const [covering, judged] = await Promise.all([
+      policyIds.length > 0
+        ? this.policyVersions.find({ where: { policyId: In(policyIds) } })
+        : Promise.resolve([]),
+      versionIds.length > 0
+        ? this.policyVersions.find({ where: { id: In(versionIds) } })
+        : Promise.resolve([]),
+    ]);
+
+    const byPolicy = new Map<string, AttendancePolicyVersionEntity>();
+
+    for (const policyId of policyIds) {
+      // The same resolution the rest of the application uses, applied to a list already in
+      // memory rather than re-queried per person.
+      const version = policyVersionOn(
+        covering.filter((candidate) => candidate.policyId === policyId),
+        today,
+      );
+
+      if (version) {
+        byPolicy.set(policyId, version);
+      }
+    }
+
+    return {
+      defaultPolicyId,
+      byPolicy,
+      byId: new Map([...covering, ...judged].map((version) => [version.id, version])),
     };
   }
 
@@ -981,4 +1147,38 @@ function toAttendanceDay(record: AttendanceRecordEntity): AttendanceDay {
     requiresReview: record.requiresReview,
     note: record.note,
   };
+}
+
+/** Which attendance policy applies to somebody: their own, or the organisation's default. */
+function policyIdOf(
+  employee: Pick<UserEntity, 'attendancePolicyId'>,
+  defaultPolicyId: string | null,
+): string {
+  // Empty string for "no policy at all", which matches nothing in the map and leaves the
+  // caller on its own fallback. A nullable key would only move the check to every lookup.
+  return employee.attendancePolicyId ?? defaultPolicyId ?? '';
+}
+
+/**
+ * How many minutes past their own "late after" somebody arrived, or null.
+ *
+ * Measured from the threshold lateness begins at rather than from the shift start, so the
+ * grace period the policy grants is not charged back -- the same figure the employee sees on
+ * their own card and HR sees on the late panel. Three readers of one calculation.
+ */
+function minutesPastThreshold(
+  record: AttendanceRecordEntity | null,
+  version: AttendancePolicyVersionEntity | null,
+  timezone: string,
+): number | null {
+  if (!record?.firstClockInAt || !version) {
+    return null;
+  }
+
+  const minutes = compareClockMinute(
+    businessTime(timezone, record.firstClockInAt),
+    version.bufferUntil,
+  );
+
+  return minutes > 0 ? minutes : null;
 }

@@ -19,7 +19,13 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
-import type { AttendanceDay, LateReport, TodayAttendance, WorkforceStatus } from '@repo/types';
+import type {
+  AttendanceDay,
+  LateReport,
+  TodayAttendance,
+  TodayOverview,
+  WorkforceStatus,
+} from '@repo/types';
 import type { Response } from 'express';
 
 import { csvFilename, EXPORT_ROW_LIMIT, setCsvHeaders, toCsv } from '../../common/csv';
@@ -193,6 +199,22 @@ export class AttendanceController {
   @ApiOperation({ summary: 'Who is clocked in, on leave, or yet to start' })
   workforce(): Promise<WorkforceStatus> {
     return this.attendance.workforceStatus();
+  }
+
+  /**
+   * The dashboard's four figures and the roster behind them.
+   *
+   * `attendance:read:any` rather than the narrower board capability: this names every
+   * colleague's arrival time, who is missing, and who is on what leave -- a manager's view of
+   * the workforce, not the "who is in right now" board every employee may read. Whoever holds
+   * the history capability can already see all of it one person at a time.
+   */
+  @Get('today')
+  @Permissions(Permission.ATTENDANCE_READ_ANY)
+  @ApiOperation({ summary: 'Today across the workforce, with the people behind each figure' })
+  @ApiOkResponse({ description: 'Counts, the roster, and what needs attention.' })
+  todayOverview(): Promise<TodayOverview> {
+    return this.attendance.todayOverview();
   }
 
   @Get('review-queue')

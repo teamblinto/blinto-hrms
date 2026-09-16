@@ -23,6 +23,7 @@ import type {
   Team,
   TeamDashboard,
   TeamSummary,
+  TodayOverview,
   UserStatus,
 } from '@repo/types';
 
@@ -42,6 +43,7 @@ import {
   notificationsApi,
   pollsApi,
   teamsApi,
+  todayApi,
   type AnnouncementBody,
   type PollBody,
   type AttendancePolicyBody,
@@ -87,6 +89,22 @@ export function useTeamDashboard(enabled = true): UseQueryResult<TeamDashboard> 
   return useQuery({
     queryKey: [...queryKeys.dashboard, 'team'],
     queryFn: () => dashboardApi.team(),
+    enabled,
+  });
+}
+
+/**
+ * Today across the workforce, for whoever may read everybody's attendance.
+ *
+ * Kept fresh on a short stale time rather than refetched on a timer: the page is read in
+ * glances through the morning, and a figure that is thirty seconds old is fine while a poll
+ * running behind an unattended tab all day is not.
+ */
+export function useTodayOverview(enabled = true): UseQueryResult<TodayOverview> {
+  return useQuery({
+    queryKey: [...queryKeys.attendance, 'today-overview'],
+    queryFn: () => todayApi.overview(),
+    staleTime: 30_000,
     enabled,
   });
 }
