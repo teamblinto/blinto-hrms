@@ -6,7 +6,6 @@ import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast-context';
 import { useReviewLeaveRequest } from '@/data/queries';
 import type { TeamLeaveRequest } from '@/data/types';
@@ -42,6 +41,11 @@ export interface PendingLeaveCardProps {
  * approval and an approved leave awaiting its cancellation. The buttons are named for what
  * they do rather than for the endpoint they hit, because "Approve" over a cancellation reads
  * as the opposite of its effect.
+ *
+ * Rendered only over a non-empty queue, which is the caller's job and why there is no empty
+ * state here. A dashboard panel announcing that it has nothing to announce costs a screenful
+ * above the fold every day to say what its own absence says for free; Team Operations keeps
+ * its empty state, because somebody who navigates there has asked the question.
  */
 export function PendingLeaveCard({
   className,
@@ -105,110 +109,99 @@ export function PendingLeaveCard({
         <div className="min-w-0">
           <h2 className="flex flex-wrap items-center gap-2.5 font-display text-xl leading-tight font-semibold tracking-tight text-ink-900 sm:text-2xl">
             Leave Applications
-            {totalPending > 0 ? (
-              <span className="rounded-full bg-warning-50 px-2.5 py-1 text-xs font-bold text-warning-600 tabular-nums ring-1 ring-warning-500/25">
-                {`${String(totalPending)} waiting`}
-              </span>
-            ) : null}
+            <span className="rounded-full bg-warning-50 px-2.5 py-1 text-xs font-bold text-warning-600 tabular-nums ring-1 ring-warning-500/25">
+              {`${String(totalPending)} waiting`}
+            </span>
           </h2>
           <p className="mt-1 text-sm text-ink-500">Waiting on your decision, emergencies first.</p>
         </div>
 
         {/* Offered whenever there is a queue at all, not only when it overflows: the full
             screen carries filters and history this panel deliberately does not. */}
-        {totalPending > 0 ? (
-          <button
-            type="button"
-            onClick={() => void navigate(ROUTES.teamOperations)}
-            className="shrink-0 rounded-lg border border-line-200 bg-white px-2.5 py-1.5 text-sm font-medium text-ink-500 shadow-card transition-all duration-200 ease-out hover:border-brand-200 hover:text-brand-600"
-          >
-            {remaining > 0 ? `See All (${String(remaining)} more)` : 'See All'}
-          </button>
-        ) : null}
+        <button
+          type="button"
+          onClick={() => void navigate(ROUTES.teamOperations)}
+          className="shrink-0 rounded-lg border border-line-200 bg-white px-2.5 py-1.5 text-sm font-medium text-ink-500 shadow-card transition-all duration-200 ease-out hover:border-brand-200 hover:text-brand-600"
+        >
+          {remaining > 0 ? `See All (${String(remaining)} more)` : 'See All'}
+        </button>
       </div>
 
-      {visible.length === 0 ? (
-        <EmptyState
-          title="Nothing waiting on you"
-          description="Leave applications appear here the moment somebody submits one."
-        />
-      ) : (
-        <ul className="flex flex-col gap-3 px-5 pb-5">
-          {visible.map((request) => (
-            <li
-              key={request.id}
-              className="flex flex-col gap-4 rounded-xl border border-line-200 p-4 transition-colors duration-200 hover:border-brand-200 lg:flex-row lg:items-center lg:justify-between"
-            >
-              <div className="flex min-w-0 items-start gap-3">
-                <button
-                  type="button"
-                  // The person, not the request: this opens their record. The decision itself
-                  // is taken with the buttons beside it.
-                  onClick={() => void navigate(`/workforce/${request.employee.id}`)}
-                  className="shrink-0 rounded-full"
-                  aria-label={`Open ${request.employee.name}'s record`}
-                >
-                  <Avatar name={request.employee.name} src={request.employee.avatarUrl} size={40} />
-                </button>
+      <ul className="flex flex-col gap-3 px-5 pb-5">
+        {visible.map((request) => (
+          <li
+            key={request.id}
+            className="flex flex-col gap-4 rounded-xl border border-line-200 p-4 transition-colors duration-200 hover:border-brand-200 lg:flex-row lg:items-center lg:justify-between"
+          >
+            <div className="flex min-w-0 items-start gap-3">
+              <button
+                type="button"
+                // The person, not the request: this opens their record. The decision itself
+                // is taken with the buttons beside it.
+                onClick={() => void navigate(`/workforce/${request.employee.id}`)}
+                className="shrink-0 rounded-full"
+                aria-label={`Open ${request.employee.name}'s record`}
+              >
+                <Avatar name={request.employee.name} src={request.employee.avatarUrl} size={40} />
+              </button>
 
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="truncate text-sm font-bold text-ink-800">
-                      {request.employee.name}
-                    </span>
-                    <Badge tone={request.isCancellation ? 'warning' : 'brand'}>
-                      {request.isCancellation ? 'Wants to cancel' : request.label}
-                    </Badge>
-                  </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="truncate text-sm font-bold text-ink-800">
+                    {request.employee.name}
+                  </span>
+                  <Badge tone={request.isCancellation ? 'warning' : 'brand'}>
+                    {request.isCancellation ? 'Wants to cancel' : request.label}
+                  </Badge>
+                </div>
 
-                  <p className="mt-0.5 text-xs text-ink-400">
-                    {request.employee.title || 'Employee'}
-                  </p>
+                <p className="mt-0.5 text-xs text-ink-400">
+                  {request.employee.title || 'Employee'}
+                </p>
 
-                  <p className="mt-1.5 text-sm text-ink-700">
-                    <span className="font-semibold">
-                      {`${String(request.durationDays)} ${request.durationDays === 1 ? 'day' : 'days'}`}
-                    </span>
-                    <span className="text-ink-400">
-                      {` · ${formatShortDate(request.startDate)} – ${formatShortDate(request.endDate)}`}
-                    </span>
-                  </p>
+                <p className="mt-1.5 text-sm text-ink-700">
+                  <span className="font-semibold">
+                    {`${String(request.durationDays)} ${request.durationDays === 1 ? 'day' : 'days'}`}
+                  </span>
+                  <span className="text-ink-400">
+                    {` · ${formatShortDate(request.startDate)} – ${formatShortDate(request.endDate)}`}
+                  </span>
+                </p>
 
-                  {/*
+                {/*
                     For a cancellation the reason that matters is why they want it undone; the
                     original reason for the leave is no longer the question being asked.
                   */}
-                  <p className="mt-1 line-clamp-2 text-sm text-ink-500">
-                    {request.isCancellation
-                      ? (request.cancellationReason ?? 'No reason given.')
-                      : request.reason}
-                  </p>
-                </div>
+                <p className="mt-1 line-clamp-2 text-sm text-ink-500">
+                  {request.isCancellation
+                    ? (request.cancellationReason ?? 'No reason given.')
+                    : request.reason}
+                </p>
               </div>
+            </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="min-w-[104px] flex-1 rounded-lg lg:flex-none"
-                  disabled={review.isPending}
-                  onClick={() => setRejecting(request.id)}
-                >
-                  {request.isCancellation ? 'Keep leave' : 'Decline'}
-                </Button>
-                <Button
-                  size="sm"
-                  className="min-w-[104px] flex-1 rounded-lg lg:flex-none"
-                  disabled={review.isPending}
-                  onClick={() => decide(request.id, 'approve')}
-                >
-                  {request.isCancellation ? 'Cancel leave' : 'Approve'}
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+            <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap">
+              <Button
+                variant="secondary"
+                size="sm"
+                className="min-w-[104px] flex-1 rounded-lg lg:flex-none"
+                disabled={review.isPending}
+                onClick={() => setRejecting(request.id)}
+              >
+                {request.isCancellation ? 'Keep leave' : 'Decline'}
+              </Button>
+              <Button
+                size="sm"
+                className="min-w-[104px] flex-1 rounded-lg lg:flex-none"
+                disabled={review.isPending}
+                onClick={() => decide(request.id, 'approve')}
+              >
+                {request.isCancellation ? 'Cancel leave' : 'Approve'}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
 
       {/* The API requires a reason on rejection, so the dialog collects one first. */}
       <RejectLeaveDialog

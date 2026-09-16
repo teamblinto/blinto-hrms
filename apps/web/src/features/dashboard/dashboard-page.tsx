@@ -34,14 +34,24 @@ import { WorkingDaysCard } from './working-days-card';
  *
  * Two dashboards' worth of data, and only one of them for everybody. `/dashboard/me` serves
  * every role; `/dashboard/team` is fetched only when the caller can act on leave, because the
- * endpoint requires `leave:approve` and asking for it as an employee would be a guaranteed
- * 403 on every page load.
+ * endpoint requires `leave:approve:team` and asking for it as an employee would be a
+ * guaranteed 403 on every page load.
  */
 export function DashboardPage(): React.JSX.Element {
   const user = useCurrentUser();
-  // The pending applications belong to whoever decides on them; the late card is decided
-  // by the server, which sends `lateToday` only to somebody who may see it.
-  const manager = can(user, 'leave:approve');
+  /*
+   * The pending applications belong to whoever decides on them.
+   *
+   * The team-scoped capability rather than the broad one, which is what brings a team lead
+   * here: `leave:approve` implies it, so HR and administrators are unaffected, and the
+   * endpoint scopes the queue to whatever the caller may actually decide. Asking for the
+   * broad one would have given a lead Team Operations in the sidebar and an empty dashboard,
+   * which is the same queue in two places disagreeing about whether it exists.
+   *
+   * The late card is decided by the server instead, which sends `lateToday` only to somebody
+   * who may see it.
+   */
+  const manager = can(user, 'leave:approve:team');
   const { data, error, isPending } = useEmployeeDashboard();
   const team = useTeamDashboard(manager);
   const clock = useClockMutation();
@@ -131,8 +141,14 @@ export function DashboardPage(): React.JSX.Element {
         Only for the people who can decide, and placed here rather than further down for the
         reason the panel exists at all: an application nobody sees until they think to open
         Team Operations is an employee waiting a day longer than they needed to.
+
+        Absent entirely when the queue is empty, rather than rendering a card that says so. An
+        empty panel on a dashboard is a standing announcement that there is nothing to
+        announce -- it costs a screenful above the fold every day to say what its own absence
+        already says. Team Operations keeps its empty state, because somebody who navigates
+        there deliberately has asked the question and deserves an answer.
       */}
-      {manager ? (
+      {manager && pendingRequests.length > 0 ? (
         <PendingLeaveCard
           requests={pendingRequests}
           totalPending={team.data?.metrics.pendingLeaves ?? pendingRequests.length}
