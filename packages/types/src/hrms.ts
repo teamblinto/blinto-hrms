@@ -864,3 +864,90 @@ export interface TeamSummary {
   /** Who approves this person's leave, resolved the way the server resolves it. */
   approver: PersonSummary | null;
 }
+
+/**
+ * Where one person stands today.
+ *
+ * `STILL_IN` and `LEFT` are both *present* -- the difference is only whether a session is
+ * open. That distinction is the whole reason this is not a boolean: counting presence by
+ * open sessions made the office look empty by evening, because everybody who had gone home
+ * stopped being present the moment they clocked out.
+ *
+ * Arriving beats leave, deliberately. Somebody who clocks in on a day they had booked off
+ * worked that day, and recording them as away would lose the fact.
+ *
+ * `NOT_EXPECTED` is somebody whose own policy does not roster them today, or a public
+ * holiday. They are neither present nor missing, and belong in no count.
+ */
+export type TodayState = 'STILL_IN' | 'LEFT' | 'ON_LEAVE' | 'NOT_CHECKED_IN' | 'NOT_EXPECTED';
+
+export interface TodayMember {
+  employee: PersonSummary;
+  state: TodayState;
+  firstClockInAt: string | null;
+  lastClockOutAt: string | null;
+  /** The leave type when they are away, whatever their state. */
+  leaveTypeName: string | null;
+  /** True for an arrival past their own "late after". Only ever on a present member. */
+  late: boolean;
+  /** Minutes past that threshold, when it is known. */
+  minutesLate: number | null;
+  /** Their shift start today, e.g. "08:30". Null when no policy covers them. */
+  shiftStartTime: string | null;
+}
+
+/**
+ * The four figures at the top of the dashboard.
+ *
+ * `expected` is derived rather than counted separately, and always equals
+ * `present + notCheckedIn`. That is what makes the cards reconcile: everybody expected to
+ * work either turned up or did not. People on approved leave are outside it -- they were
+ * excused, so counting them as a shortfall would report a fully staffed day as understaffed.
+ *
+ * `late` is a subset of `present`, never a fifth group. Somebody who arrives at ten is
+ * present *and* late, and adding the four numbers together is not meant to give the head
+ * count -- which is why the card says "of the N present" rather than standing alone.
+ */
+export interface TodayCounts {
+  /** Rostered and not excused, plus anybody who turned up regardless. */
+  expected: number;
+  /** Clocked in at least once: still here, or here and gone home. */
+  present: number;
+  stillIn: number;
+  left: number;
+  onLeave: number;
+  /** How many of the present arrived late. */
+  late: number;
+  /** Expected, not on leave, and no clock-in. The real absence list. */
+  notCheckedIn: number;
+}
+
+/** Current exceptions worth acting on, as the dashboard panel reads them. */
+export interface TodayAttention {
+  /**
+   * Expected today, past their own shift start, and still not clocked in.
+   *
+   * Measured against each person's own shift rather than a single office-wide time, so
+   * somebody who starts at eleven is not flagged at nine.
+   */
+  missing: TodayMember[];
+  /** Days the system had to close because nobody clocked out, awaiting a correction. */
+  reviewCount: number;
+  /** Google signups waiting for somebody to admit or reject them. */
+  signupCount: number;
+}
+
+/**
+ * Today across the whole workforce: the figures, the people behind them, and what needs
+ * doing. For the people who may read everybody's attendance.
+ */
+export interface TodayOverview {
+  /** `YYYY-MM-DD` in the organisation's timezone, so "today" is unambiguous. */
+  date: string;
+  /** Named when today is a public holiday, which is why nobody is rostered. */
+  holidayName: string | null;
+  counts: TodayCounts;
+  /** Everybody, including those not rostered today, so the roster is never a partial list. */
+  members: TodayMember[];
+  attention: TodayAttention;
+}

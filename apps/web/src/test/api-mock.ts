@@ -1,5 +1,7 @@
 import type {
   EmployeeDashboard,
+  TodayMember,
+  TodayOverview,
   EmployeeType,
   LateArrivalsToday,
   LeaveType,
@@ -230,6 +232,72 @@ export function buildDashboard(role: Role = 'EMPLOYEE'): EmployeeDashboard {
   };
 }
 
+/**
+ * Today across the workforce, as the server sends it to somebody who may read everybody's
+ * attendance.
+ *
+ * Deliberately not a tidy day: one person still working, one who has clocked out and is
+ * still present, one away, one missing. The interesting assertions are all about the
+ * difference between those, and a fixture where everybody is simply "in" would let the panel
+ * collapse them and no test would notice.
+ */
+export function buildTodayMember(
+  name: string,
+  state: TodayMember['state'],
+  overrides: Partial<TodayMember> = {},
+): TodayMember {
+  const [firstName = '', lastName = ''] = name.split(' ');
+
+  return {
+    employee: {
+      id: `today-${name.replace(/\s/g, '-').toLowerCase()}`,
+      employeeId: null,
+      employeeCode: null,
+      firstName,
+      lastName,
+      fullName: name,
+      designation: 'Engineer',
+      department: 'Engineering',
+      avatarUrl: null,
+    },
+    state,
+    firstClockInAt: state === 'STILL_IN' || state === 'LEFT' ? '2026-08-18T02:30:00.000Z' : null,
+    lastClockOutAt: state === 'LEFT' ? '2026-08-18T11:30:00.000Z' : null,
+    leaveTypeName: state === 'ON_LEAVE' ? 'Annual Leave' : null,
+    late: false,
+    minutesLate: null,
+    shiftStartTime: '08:30',
+    ...overrides,
+  };
+}
+
+export function buildTodayOverview(overrides: Partial<TodayOverview> = {}): TodayOverview {
+  const members = overrides.members ?? [
+    buildTodayMember('Rafsan Zahid', 'STILL_IN'),
+    buildTodayMember('Nadia Islam', 'LEFT'),
+    buildTodayMember('Tanvir Alam', 'STILL_IN', { late: true, minutesLate: 22 }),
+    buildTodayMember('Sadia Karim', 'ON_LEAVE'),
+    buildTodayMember('Rezaul Haque', 'NOT_CHECKED_IN'),
+  ];
+
+  return {
+    date: '2026-08-18',
+    holidayName: null,
+    counts: {
+      expected: 4,
+      present: 3,
+      stillIn: 2,
+      left: 1,
+      onLeave: 1,
+      late: 1,
+      notCheckedIn: 1,
+    },
+    members,
+    attention: { missing: [], reviewCount: 0, signupCount: 0 },
+    ...overrides,
+  };
+}
+
 export function buildTeamDashboard(): TeamDashboard {
   const dashboard = buildDashboard('HR');
 
@@ -279,6 +347,9 @@ export function mockApi(options: MockOptions = {}): void {
     '/dashboard/me': buildDashboard(user?.role ?? 'EMPLOYEE'),
     '/dashboard/team': buildTeamDashboard(),
     '/attendance/workforce': buildDashboard().workforce,
+    // Only ever fetched by somebody who may read everybody's attendance; the tests about
+    // who that is override it or assert the request was never made.
+    '/attendance/today': buildTodayOverview(),
     '/leave/balances/me': buildDashboard().balances,
     '/leave/requests': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
     '/leave/requests/pending': [],
