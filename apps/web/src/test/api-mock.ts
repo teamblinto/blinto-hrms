@@ -241,6 +241,16 @@ export function buildDashboard(role: Role = 'EMPLOYEE'): EmployeeDashboard {
  * difference between those, and a fixture where everybody is simply "in" would let the panel
  * collapse them and no test would notice.
  */
+/**
+ * The instants the fixture clocks people in and out at.
+ *
+ * Exported so a test asserting what a row says can format them with the same helper the row
+ * uses. A literal "8:30 am" in a test would be an assertion about the machine's timezone --
+ * true here, false on CI, where the same instant reads 2:30 am.
+ */
+export const CLOCKED_IN_AT = '2026-08-18T02:30:00.000Z';
+export const CLOCKED_OUT_AT = '2026-08-18T11:30:00.000Z';
+
 export function buildTodayMember(
   name: string,
   state: TodayMember['state'],
@@ -261,8 +271,8 @@ export function buildTodayMember(
       avatarUrl: null,
     },
     state,
-    firstClockInAt: state === 'STILL_IN' || state === 'LEFT' ? '2026-08-18T02:30:00.000Z' : null,
-    lastClockOutAt: state === 'LEFT' ? '2026-08-18T11:30:00.000Z' : null,
+    firstClockInAt: state === 'STILL_IN' || state === 'LEFT' ? CLOCKED_IN_AT : null,
+    lastClockOutAt: state === 'LEFT' ? CLOCKED_OUT_AT : null,
     leaveTypeName: state === 'ON_LEAVE' ? 'Annual Leave' : null,
     late: false,
     minutesLate: null,

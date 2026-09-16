@@ -7,10 +7,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
+import { formatInstantTime } from '@/lib/format';
 import {
   buildTodayMember,
   buildTodayOverview,
   buildUser,
+  CLOCKED_IN_AT,
+  CLOCKED_OUT_AT,
   mockApi,
   requestedUrl,
 } from '@/test/api-mock';
@@ -147,10 +150,22 @@ describe('opening a figure into the people behind it', () => {
 
     const panel = await roster();
 
+    /*
+     * The times are composed with the same formatter the row uses rather than written out.
+     *
+     * `formatInstantTime` renders in the *viewer's* timezone, so a literal "8:30 am" asserts
+     * that the machine running the test sits in Asia/Dhaka -- true on a developer's laptop
+     * here and false on CI, where the same instant is 2:30 am. What the row is actually
+     * responsible for is the composition: the arrival, then the departure or the lateness,
+     * in that order and with those words. That is what this checks.
+     */
+    const arrived = formatInstantTime(CLOCKED_IN_AT);
+    const departed = formatInstantTime(CLOCKED_OUT_AT);
+
     // Present: when they arrived, and when they left if they have. Away: what leave.
     // Missing: when they were due, which is the only thing there is to say about them.
-    expect(within(panel).getByText('In 8:30 am · out 5:30 pm')).toBeInTheDocument();
-    expect(within(panel).getByText('In 8:30 am · 22m late')).toBeInTheDocument();
+    expect(within(panel).getByText(`In ${arrived} · out ${departed}`)).toBeInTheDocument();
+    expect(within(panel).getByText(`In ${arrived} · 22m late`)).toBeInTheDocument();
     expect(within(panel).getByText('Annual Leave')).toBeInTheDocument();
     expect(within(panel).getByText('Due at 08:30')).toBeInTheDocument();
   });
