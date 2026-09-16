@@ -832,6 +832,17 @@ export class UsersService {
   }
 
   /**
+   * Signups waiting for somebody to admit or reject them.
+   *
+   * A count rather than the rows: the dashboard says how many are waiting and links to the
+   * screen that handles them, and loading the people to render a number would be work thrown
+   * away on every dashboard the organisation opens.
+   */
+  countPendingSignups(): Promise<number> {
+    return this.users.countBy({ status: UserStatus.PENDING });
+  }
+
+  /**
    * The attendance rules that applied to a user on a given date.
    *
    * Resolved through the user's own policy when they have one and the organisation's

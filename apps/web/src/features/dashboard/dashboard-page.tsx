@@ -7,7 +7,12 @@ import {
   toWorkforceMembers,
   toWorkingDay,
 } from '@/data/adapters';
-import { useClockMutation, useEmployeeDashboard, useTeamDashboard } from '@/data/queries';
+import {
+  useClockMutation,
+  useEmployeeDashboard,
+  useTeamDashboard,
+  useTodayOverview,
+} from '@/data/queries';
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
@@ -18,6 +23,7 @@ import { CelebrationsCard } from './celebrations-card';
 import { GreetingHero } from './greeting-hero';
 import { LateArrivalsCard } from './late-arrivals-card';
 import { PendingLeaveCard } from './pending-leave-card';
+import { TodayOverviewSection } from './today-overview-section';
 import { QuickActions } from './quick-actions';
 import { QuoteBanner } from './quote-banner';
 import { TodayStatusCard } from './today-status-card';
@@ -52,6 +58,16 @@ export function DashboardPage(): React.JSX.Element {
    * who may see it.
    */
   const manager = can(user, 'leave:approve:team');
+  /*
+   * The four summary cards, for whoever may read everybody's attendance.
+   *
+   * A different question from `manager`, and a narrower group: deciding leave is not the same
+   * capability as seeing every colleague's arrival time, and a team lead holds the first
+   * without the second. Asked here so the request is not sent at all by somebody the server
+   * would refuse.
+   */
+  const seesWorkforceAttendance = can(user, 'attendance:read:any');
+  const overview = useTodayOverview(seesWorkforceAttendance);
   const { data, error, isPending } = useEmployeeDashboard();
   const team = useTeamDashboard(manager);
   const clock = useClockMutation();
@@ -133,6 +149,15 @@ export function DashboardPage(): React.JSX.Element {
         />
       </div>
 
+      {/*
+        Today across the workforce, directly under the personal card and above everything else.
+
+        First among the management panels because it is the question an administrator opens
+        the dashboard to answer -- who is in, who is away, who is missing -- and anything it
+        sits below is something they have to scroll past to find out.
+      */}
+      {overview.data ? <TodayOverviewSection overview={overview.data} /> : null}
+
       <QuickActions user={user} />
 
       {/*
@@ -166,11 +191,21 @@ export function DashboardPage(): React.JSX.Element {
           lateToday === null ? 'xl:grid-cols-2' : 'xl:grid-cols-3',
         )}
       >
-        <WorkforceStatusCard
-          members={members}
-          presentCount={data.workforce.presentCount}
-          onLeaveCount={data.workforce.onLeaveCount}
-        />
+        {/*
+          The board, for everybody who does not get Team Today.
+
+          Hidden for an administrator precisely because Team Today is the same roster with
+          more on it: two lists of the same colleagues on one screen make the reader work out
+          which is authoritative, and the answer would be "the one that also says who is
+          missing".
+        */}
+        {overview.data ? null : (
+          <WorkforceStatusCard
+            members={members}
+            presentCount={data.workforce.presentCount}
+            onLeaveCount={data.workforce.onLeaveCount}
+          />
+        )}
         {lateToday === null ? null : <LateArrivalsCard lateToday={lateToday} />}
         {/*
           Last on a manager's row and second on an employee's, which is where the design puts
