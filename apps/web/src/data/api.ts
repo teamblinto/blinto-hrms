@@ -466,8 +466,11 @@ export const employeesApi = {
  * attendance.
  */
 export const scoresApi = {
-  mine: (month?: string): Promise<AttendanceScore> =>
-    apiRequest('/attendance/score', { query: month ? { month } : {} }),
+  /** Omit the employee for your own, which needs no extra capability. */
+  one: (employee?: string, month?: string): Promise<AttendanceScore> =>
+    apiRequest('/attendance/score', {
+      query: { ...(employee ? { employee } : {}), ...(month ? { month } : {}) },
+    }),
 
   everyone: (month?: string): Promise<AttendanceScore[]> =>
     apiRequest('/attendance/scores', { query: month ? { month } : {} }),
