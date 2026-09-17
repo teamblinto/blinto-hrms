@@ -193,8 +193,6 @@ export function AttendancePage(): React.JSX.Element {
         </p>
       ) : null}
 
-
-
       <Card className="flex flex-col gap-5 p-5 sm:p-6">
         <div
           className={cn('grid gap-4 sm:grid-cols-2', manager ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}
