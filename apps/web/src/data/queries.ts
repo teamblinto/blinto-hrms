@@ -18,6 +18,7 @@ import type {
   OrganizationSettings,
   PermissionChange,
   AttendanceScore,
+  PersonSummary,
   Role,
   TeamDashboard,
   TodayOverview,
@@ -127,6 +128,21 @@ export function useAttendanceScores(
   return useQuery({
     queryKey: [...queryKeys.attendance, 'scores', month ?? 'current'],
     queryFn: () => scoresApi.everyone(month),
+    staleTime: 5 * 60_000,
+    enabled,
+  });
+}
+
+/**
+ * Everybody who could be picked from a list of people.
+ *
+ * Cached hard: the set changes when somebody joins or leaves, which is not while a dropdown
+ * is open, and three pickers ask for it.
+ */
+export function useDirectory(enabled = true): UseQueryResult<PersonSummary[]> {
+  return useQuery({
+    queryKey: [...queryKeys.employees, 'directory'],
+    queryFn: () => employeesApi.directory(),
     staleTime: 5 * 60_000,
     enabled,
   });

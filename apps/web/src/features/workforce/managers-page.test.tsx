@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildUser, mockApi, requestedUrl } from '@/test/api-mock';
+import { buildUser, failsWith, mockApi, requestedUrl } from '@/test/api-mock';
 
 const MANAGER = buildUser('EMPLOYEE', {
   id: '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -35,6 +35,19 @@ function renderManagers(
     user,
     routes: {
       '/users': { items: people, total: people.length, page: 1, pageSize: 20, totalPages: 1 },
+      // The dropdowns read the unpaged directory, not the paged rows: anybody may be
+      // anybody's manager, and a picker that pages is a picker with names missing from it.
+      '/users/directory': people.map((person) => ({
+        id: person.id,
+        employeeId: person.employeeId,
+        employeeCode: person.employeeCode,
+        firstName: person.firstName,
+        lastName: person.lastName,
+        fullName: person.fullName,
+        designation: person.designation,
+        department: person.department,
+        avatarUrl: person.avatarUrl,
+      })),
       [`/users/${REPORT.id}/manager`]: { ...REPORT, managerUserId: MANAGER.id },
     },
   });
@@ -167,5 +180,52 @@ describe('who reaches the managers page', () => {
     const sidebar = await screen.findByRole('navigation', { name: /main/i });
 
     expect(within(sidebar).getByRole('link', { name: /managers/i })).toBeInTheDocument();
+  });
+});
+
+describe('the dropdown offers the whole organisation', () => {
+  it('lists every colleague, not only the ones on this page of rows', async () => {
+    /*
+     * The bug this covers: the options were read from the paged employee list asked for with
+     * a page size above its cap. The request was refused, the query held no data, and every
+     * dropdown rendered with nothing in it but the person's own name -- which reads as an
+     * organisation of one.
+     */
+    renderManagers();
+
+    const picker = await screen.findByRole('combobox', { name: 'Manager for Nusrat Jahan' });
+    const options = within(picker)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+
+    expect(options).toContain('Abu Sayem — Engineering Lead');
+    expect(options).toContain('Nusrat Jahan (their own manager)');
+    expect(options).toContain('Nobody — leave goes to HR');
+  });
+
+  it('says so when the list of people could not be loaded', async () => {
+    // Rather than an empty dropdown, which looks like an organisation with one employee and
+    // gives nobody a reason to reload.
+    mockApi({
+      user: buildUser('ADMIN'),
+      routes: {
+        '/users': { items: [REPORT], total: 1, page: 1, pageSize: 20, totalPages: 1 },
+        '/users/directory': failsWith(500),
+      },
+    });
+
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter initialEntries={['/managers']}>
+          <SessionProvider>
+            <App />
+          </SessionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be loaded/i);
   });
 });

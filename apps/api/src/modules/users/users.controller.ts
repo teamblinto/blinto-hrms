@@ -30,6 +30,7 @@ import type {
   PaginatedResponse,
   PendingSignup,
   PermissionOverride,
+  PersonSummary,
   ProvisionedCredentials,
   UserPermissions,
 } from '@repo/types';
@@ -53,7 +54,7 @@ import { CreateEmployeeDto, ListEmployeesDto, UpdateEmployeeDto } from './dto/em
 import { SetManagerDto } from './dto/manager.dto';
 import { SetPermissionsDto, UserPermissionsDto } from './dto/permissions.dto';
 import { UpdateUserRoleDto, UpdateUserStatusDto } from './dto/update-user-role.dto';
-import { toAuthenticatedUser } from './user.mapper';
+import { toAuthenticatedUser, toPersonSummary } from './user.mapper';
 import { UsersService } from './users.service';
 
 /**
@@ -274,6 +275,20 @@ export class UsersController {
       entityId: id,
       oldValues: { email: user.email, via: 'google-signup' },
     });
+  }
+
+  /**
+   * Every active person, by name, for a picker that must offer the whole organisation.
+   *
+   * Separate from the paged list because it answers a different question. That one is a
+   * directory somebody browses; this is the set of people a dropdown may contain, and a
+   * dropdown that pages is a dropdown with names missing from it.
+   */
+  @Get('directory')
+  @Permissions(Permission.USER_LIST)
+  @ApiOperation({ summary: 'Every active person, for pickers' })
+  async directory(): Promise<PersonSummary[]> {
+    return (await this.users.directory()).map((person) => toPersonSummary(person));
   }
 
   @Get('me')

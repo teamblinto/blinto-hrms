@@ -843,6 +843,26 @@ export class UsersService {
     return this.users.countBy({ status: UserStatus.PENDING });
   }
 
+  /**
+   * Everybody who can be picked from a list of people: active accounts, by name.
+   *
+   * Unpaginated on purpose. Every caller is a picker that has to offer the whole
+   * organisation, and paging one is how a name goes missing -- asking the paged list for a
+   * large page instead is worse, because it is refused above the page-size cap and the picker
+   * silently renders no options at all.
+   *
+   * Administrators included, unlike {@link findWorkforce}. That list answers "who is the
+   * workforce" for a head count; this one answers "who could this be", and anybody may be
+   * somebody's manager.
+   */
+  directory(): Promise<User[]> {
+    return this.users.find({
+      where: { status: UserStatus.ACTIVE },
+      relations: PROFILE_RELATIONS,
+      order: { firstName: 'ASC', lastName: 'ASC' },
+    });
+  }
+
   /** Who decides this person's leave. The one question the rest of the system asks. */
   async routeLeaveFor(userId: string): Promise<LeaveRoute> {
     const user = await this.users.findOne({
