@@ -11,6 +11,14 @@ export const AuditAction = {
   EMPLOYEE_CREATED: 'EMPLOYEE_CREATED',
   EMPLOYEE_UPDATED: 'EMPLOYEE_UPDATED',
   EMPLOYEE_ROLE_CHANGED: 'EMPLOYEE_ROLE_CHANGED',
+  /**
+   * Somebody's manager was named, changed, or cleared.
+   *
+   * Recorded apart from an ordinary employee edit because it hands out or takes away an
+   * approval queue: it is closer to a change of access than to a corrected phone number, and
+   * whoever reads this log after a disputed decision is looking for exactly this line.
+   */
+  EMPLOYEE_MANAGER_CHANGED: 'EMPLOYEE_MANAGER_CHANGED',
   EMPLOYEE_STATUS_CHANGED: 'EMPLOYEE_STATUS_CHANGED',
   /** Offboarded. A soft delete, so this is the only record that it happened. */
   EMPLOYEE_DELETED: 'EMPLOYEE_DELETED',

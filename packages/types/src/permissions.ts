@@ -39,6 +39,15 @@ export const Permission = {
   /** Change another user's profile fields. */
   USER_UPDATE_ANY: 'user:update:any',
   /**
+   * Choose who each employee reports to.
+   *
+   * Kept apart from {@link Permission.USER_UPDATE_ANY}, which covers the ordinary details of
+   * an employee record, because naming somebody's manager decides who signs off their leave.
+   * That hands out an approval queue, which is closer to changing somebody's access than to
+   * correcting their phone number.
+   */
+  USER_MANAGE_MANAGER: 'user:manage:manager',
+  /**
    * Promote or demote a user, and choose the access level when approving a signup.
    *
    * The capability says whether levels may be changed at all; the role bounds say *to what*.
@@ -94,18 +103,18 @@ export const Permission = {
   /** Approve or reject a pending request, and a request to cancel approved leave. */
   LEAVE_APPROVE: 'leave:approve',
   /**
-   * The same decisions, but only for the members of a team this person leads.
+   * The same decisions, but only for the people who report to this person.
    *
    * Never granted by an administrator and absent from the editor, because it is not a
-   * decision anybody makes about a person: it follows from leading a team, and appointing a
-   * lead is where that decision is actually taken. Handing it out on its own would give
-   * somebody an approval queue with nothing in it.
+   * decision anybody makes about a person: it follows from being somebody's manager, and
+   * naming a manager is where that decision is actually taken. Handing it out on its own
+   * would give somebody an approval queue with nothing in it.
    *
    * Implied by {@link Permission.LEAVE_APPROVE}, so the endpoints can require the narrow
    * capability and let HR through on the strength of the broad one. Which requests the holder
    * then sees is decided by the scope, not by the guard -- see `leaveApprovalScope`.
    */
-  LEAVE_APPROVE_TEAM: 'leave:approve:team',
+  LEAVE_APPROVE_REPORTS: 'leave:approve:reports',
   /** Grant or adjust a leave balance by a few days. */
   LEAVE_MANAGE_BALANCE: 'leave:manage:balance',
   /**
@@ -132,15 +141,6 @@ export const Permission = {
   CONFIG_ATTENDANCE_POLICY: 'config:attendance-policy',
   /** Add, edit, or retire departments and designations. */
   CONFIG_ORGANIZATION: 'config:organization',
-  /**
-   * Create teams, appoint their leads, and move people between them.
-   *
-   * Separate from {@link Permission.CONFIG_ORGANIZATION} even though both shape the company,
-   * because a department is a label and a team decides who approves whose leave. Appointing a
-   * lead hands out an approval queue, so it is closer to changing somebody's access than to
-   * renaming a department.
-   */
-  CONFIG_TEAMS: 'config:teams',
   /** Change the organisation's own details: its name, timezone, and the like. */
   CONFIG_SETTINGS: 'config:settings',
   /**
@@ -262,14 +262,15 @@ export interface PermissionOverride {
 /** Facts about a person that grant a capability without anybody deciding to. */
 export interface PermissionContext {
   /**
-   * Whether they lead a team.
+   * Whether anybody reports to them -- themselves included, for somebody set as their own
+   * manager.
    *
-   * A fact about the organisation chart rather than a stored grant, so appointing a lead is
-   * the single act that gives them their queue, and removing them from the team takes it
-   * away again. Nothing to keep in step, and no override row left behind pointing at a team
-   * they no longer lead.
+   * A fact about the reporting line rather than a stored grant, so naming a manager is the
+   * single act that gives them their queue, and moving their last report elsewhere takes it
+   * away again. Nothing to keep in step, and no override row left behind pointing at a
+   * report they no longer have.
    */
-  leadsTeam?: boolean;
+  managesAnyone?: boolean;
 }
 
 /**
@@ -280,10 +281,11 @@ export interface PermissionContext {
  * lands on the full set again.
  *
  * Two capabilities are then implied rather than granted. Anybody who may approve leave at
- * all may approve their own team's, which is what lets one guard cover both HR and a lead;
- * and leading a team confers exactly that narrow capability. Implications are applied after
- * the overrides on purpose -- revoking `leave:approve` from an HR user who leads a team
- * should narrow them to their team, not silently leave them with everything.
+ * all may approve their own reports', which is what lets one guard cover both HR and a
+ * manager; and managing anybody confers exactly that narrow capability. Implications are
+ * applied after the overrides on purpose -- revoking `leave:approve` from an HR user who
+ * manages people should narrow them to their reports, not silently leave them with
+ * everything.
  */
 export function effectivePermissions(
   role: Role,
@@ -304,8 +306,8 @@ export function effectivePermissions(
     }
   }
 
-  if (held.has(Permission.LEAVE_APPROVE) || context.leadsTeam) {
-    held.add(Permission.LEAVE_APPROVE_TEAM);
+  if (held.has(Permission.LEAVE_APPROVE) || context.managesAnyone) {
+    held.add(Permission.LEAVE_APPROVE_REPORTS);
   }
 
   // In catalogue order, so two people with the same access list it the same way.
@@ -331,7 +333,7 @@ export function leaveApprovalScope(permissions: readonly Permission[]): LeaveApp
     return 'ALL';
   }
 
-  return permissions.includes(Permission.LEAVE_APPROVE_TEAM) ? 'TEAM' : 'NONE';
+  return permissions.includes(Permission.LEAVE_APPROVE_REPORTS) ? 'TEAM' : 'NONE';
 }
 
 /**
@@ -362,9 +364,9 @@ export interface PermissionModule {
  * held by everyone and are not a decision anybody makes about a person; a switch that could
  * not be turned off would only invite the question of why it is there.
  *
- * {@link Permission.LEAVE_APPROVE_TEAM} is absent for the opposite reason: it is decided, but
- * not here. It follows from leading a team, and a switch that a visit to the Teams page could
- * silently contradict is worse than no switch.
+ * {@link Permission.LEAVE_APPROVE_REPORTS} is absent for the opposite reason: it is decided,
+ * but not here. It follows from being named somebody's manager, and a switch that a change on
+ * an employee's profile could silently contradict is worse than no switch.
  */
 export const PERMISSION_MODULES: readonly PermissionModule[] = [
   {
@@ -449,6 +451,13 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
         permissions: [Permission.USER_CREATE, Permission.SIGNUP_APPROVE],
       },
       {
+        id: 'workforce-managers',
+        label: 'Assign managers',
+        description:
+          'Choose who each employee reports to. Naming somebody’s manager gives that manager the approval queue for their leave.',
+        permissions: [Permission.USER_MANAGE_MANAGER],
+      },
+      {
         id: 'workforce-level',
         label: 'Change access levels',
         description:
@@ -480,13 +489,6 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
         label: 'Edit departments and designations',
         description: 'Add, rename, and retire the departments and job titles.',
         permissions: [Permission.CONFIG_ORGANIZATION],
-      },
-      {
-        id: 'organisation-teams',
-        label: 'Manage teams and their leads',
-        description:
-          'Create teams, appoint a lead, and move people between them. Appointing a lead gives that person the approval queue for their team’s leave.',
-        permissions: [Permission.CONFIG_TEAMS],
       },
       {
         id: 'organisation-details',

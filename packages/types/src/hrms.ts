@@ -818,51 +818,25 @@ export interface PresenceUpdate {
 }
 
 /**
- * A team, and the only thing in the system that decides who approves whose leave.
+ * Who signs off one person's leave.
  *
- * Distinct from a department, which is a label on a person: two people in Engineering can
- * report to different leads, and a team can draw its members from more than one department.
- * Membership is exclusive -- one team per person -- so "who decides this request" always has
- * exactly one answer without a rule for picking between several.
+ * `SELF` is somebody set as their own manager, which the organisation uses for the people
+ * nobody sits above. It is the one case where a person decides their own request, and it is
+ * deliberate rather than a gap: an administrator has to name them as their own manager for it
+ * to happen, and every other self-review is still refused.
  */
-export interface Team extends NamedOption {
-  description: string | null;
+export type LeaveApproverKind = 'MANAGER' | 'SELF' | 'HR';
+
+/** One person's reporting line, as every screen that shows a person needs it. */
+export interface ManagerSummary {
+  kind: LeaveApproverKind;
   /**
-   * The headcount the team is planned at, or null when nobody has said.
-   *
-   * Displayed against the real one (`6 / 8`) and never enforced: a team that is one over
-   * strength for a fortnight is an ordinary fact about a company, and refusing the eighth
-   * member would only teach whoever set the figure to set it higher.
+   * The manager themselves. Null when leave falls to HR, which is what happens for anybody
+   * with no manager named.
    */
-  plannedSize: number | null;
-  /**
-   * Who decides this team's leave. Null for a team whose lead has not been appointed yet,
-   * or was removed -- in which case its members' requests fall back to HR.
-   */
-  lead: PersonSummary | null;
-  members: PersonSummary[];
-  memberCount: number;
-}
-
-export interface CreateTeamInput {
-  name: string;
-  description?: string | null;
-  plannedSize?: number | null;
-  /** Appointed at creation, or later. A lead is always one of the team's own members. */
-  leadUserId?: string | null;
-  memberIds?: string[];
-}
-
-export type UpdateTeamInput = Partial<CreateTeamInput> & { isActive?: boolean };
-
-/** One person's team, as every screen that shows a person needs it. */
-export interface TeamSummary {
-  id: string;
-  name: string;
-  /** True when this person is the team's lead rather than one of its members. */
-  isLead: boolean;
-  /** Who approves this person's leave, resolved the way the server resolves it. */
-  approver: PersonSummary | null;
+  manager: PersonSummary | null;
+  /** How many people report to the person being described. Zero for most of an organisation. */
+  reportCount: number;
 }
 
 /**

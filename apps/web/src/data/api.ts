@@ -4,7 +4,6 @@ import type {
   Announcement,
   ApproveSignupInput,
   CreateEmployeeInput,
-  CreateTeamInput,
   AttendanceDay,
   AttendancePolicy,
   AuthenticatedUser,
@@ -26,21 +25,17 @@ import type {
   PaginatedResponse,
   PendingSignup,
   PermissionChange,
-  PersonSummary,
   PolicyBreakInput,
   Poll,
   ReminderSettings,
   Role,
   SessionUser,
-  Team,
   TeamDashboard,
-  TeamSummary,
   TelegramConnectLink,
   TelegramGroupLink,
   TelegramLinkStatus,
   TodayAttendance,
   TodayOverview,
-  UpdateTeamInput,
   UserPermissions,
   UserStatus,
   WorkforceStatus,
@@ -408,6 +403,15 @@ export const employeesApi = {
     apiRequest(`/users/${id}/permissions`, { method: 'PUT', body: { changes } }),
 
   /**
+   * Who this person reports to, and with it who decides their leave.
+   *
+   * Null returns them to HR. Their own id makes them their own manager, which is how somebody
+   * nobody sits above is recorded -- their leave then becomes theirs to approve.
+   */
+  setManager: (id: string, managerUserId: string | null): Promise<AuthenticatedUser> =>
+    apiRequest(`/users/${id}/manager`, { method: 'PATCH', body: { managerUserId } }),
+
+  /**
    * Disables an account, or switches it back on.
    *
    * Not the same as removal. A disabled account is still an employee -- still in the
@@ -641,37 +645,6 @@ export interface ReminderSettingsBody {
   clockInReminderMinutes?: number;
   clockOutReminderMinutes?: number;
 }
-
-/**
- * Teams: the organisation chart, and with it who approves whose leave.
- *
- * Reading is open to anybody signed in -- "who do I ask" is everybody's question. Every write
- * needs `config:teams`, which the server enforces; the screens simply do not offer them.
- */
-export const teamsApi = {
-  list: (includeInactive = false): Promise<Team[]> =>
-    apiRequest('/teams', { query: { includeInactive } }),
-
-  get: (id: string): Promise<Team> => apiRequest(`/teams/${id}`),
-
-  /** The signed-in person's own team and approver, for the profile card. */
-  mine: (): Promise<TeamSummary | null> => apiRequest('/teams/mine'),
-
-  /** Everybody not already in a team, for the member picker. */
-  unassigned: (): Promise<PersonSummary[]> => apiRequest('/teams/unassigned'),
-
-  create: (body: CreateTeamInput): Promise<Team> => apiRequest('/teams', { method: 'POST', body }),
-
-  update: (id: string, body: UpdateTeamInput): Promise<Team> =>
-    apiRequest(`/teams/${id}`, { method: 'PATCH', body }),
-
-  /** The whole membership after the edit, not the additions. */
-  setMembers: (id: string, memberIds: string[]): Promise<Team> =>
-    apiRequest(`/teams/${id}/members`, { method: 'PATCH', body: { memberIds } }),
-
-  setLead: (id: string, leadUserId: string | null): Promise<Team> =>
-    apiRequest(`/teams/${id}/lead`, { method: 'PATCH', body: { leadUserId } }),
-};
 
 export const telegramApi = {
   /**

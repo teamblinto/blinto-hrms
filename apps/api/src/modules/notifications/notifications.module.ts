@@ -13,7 +13,7 @@ import { NotificationDispatcher } from './notification-dispatcher.service';
 import { NotificationScheduler } from './notification-scheduler.service';
 import { NotificationStreamService } from './notification-stream.service';
 import { SettingsModule } from '../settings/settings.module';
-import { TeamsModule } from '../teams/teams.module';
+import { UsersModule } from '../users/users.module';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
 
@@ -38,8 +38,8 @@ import { NotificationsService } from './notifications.service';
     // the timezone the office keeps, not in whatever the server happens to be set to.
     SettingsModule,
     // A leave notification goes to whoever decides it, which is a question about the
-    // organisation chart rather than about capabilities alone.
-    TeamsModule,
+    // reporting line rather than about capabilities alone.
+    UsersModule,
   ],
   controllers: [NotificationsController],
   providers: [

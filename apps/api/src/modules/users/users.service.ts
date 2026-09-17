@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { PermissionChange, PermissionOverride } from '@repo/types';
 
 import { resolveEmploymentDates } from './employment';
+import { type LeaveRoute, routeLeaveApproval } from './leave-approver';
 import {
   DataSource,
   ILike,
@@ -840,6 +841,102 @@ export class UsersService {
    */
   countPendingSignups(): Promise<number> {
     return this.users.countBy({ status: UserStatus.PENDING });
+  }
+
+  /** Who decides this person's leave. The one question the rest of the system asks. */
+  async routeLeaveFor(userId: string): Promise<LeaveRoute> {
+    const user = await this.users.findOne({
+      where: { id: userId },
+      select: { id: true, managerUserId: true },
+    });
+
+    return routeLeaveApproval(userId, user?.managerUserId ?? null);
+  }
+
+  /**
+   * The people whose leave this person decides: their reports.
+   *
+   * Includes them when they are their own manager, which is the whole of that arrangement --
+   * their own request belongs in their own queue and nowhere else.
+   *
+   * Ids rather than rows, because that is what both callers want: one filters a query by
+   * them, the other addresses a notification. An empty list is a real answer rather than a
+   * missing one -- somebody who manages nobody has an empty queue.
+   */
+  async reportIdsOf(managerUserId: string): Promise<string[]> {
+    const reports = await this.users.find({
+      where: { managerUserId, status: UserStatus.ACTIVE },
+      select: { id: true },
+    });
+
+    return reports.map((report) => report.id);
+  }
+
+  /**
+   * Names somebody's manager, or clears it.
+   *
+   * Refuses a chain that would loop -- A reporting to B who reports back to A -- because a
+   * cycle is not a reporting line and the routing would be answering a question about a
+   * hierarchy that does not exist. Pointing at yourself is the one cycle allowed, and it is
+   * the deliberate one: it means nobody sits above you, and your leave is yours to approve.
+   */
+  async setManager(userId: string, managerUserId: string | null): Promise<User> {
+    const user = await this.getById(userId);
+
+    if (managerUserId && managerUserId !== userId) {
+      const manager = await this.users.findOne({
+        where: { id: managerUserId },
+        select: { id: true, status: true },
+      });
+
+      if (!manager) {
+        throw new NotFoundException('That person no longer has an account.');
+      }
+
+      if (manager.status !== UserStatus.ACTIVE) {
+        throw new BadRequestException('Only an active account can be somebody’s manager.');
+      }
+
+      await this.assertNoReportingCycle(userId, managerUserId);
+    }
+
+    if (user.managerUserId === managerUserId) {
+      return user;
+    }
+
+    await this.users.update({ id: userId }, { managerUserId });
+
+    return this.getById(userId);
+  }
+
+  /**
+   * Refuses a manager who already reports, directly or at a remove, to the person being
+   * given one.
+   *
+   * Walked rather than checked one level deep, because a two-step loop is just as broken as a
+   * one-step one and is far easier to create by accident. The walk is bounded by the number
+   * of people it has already seen, so a cycle that somehow exists in the data stops it rather
+   * than hanging the request.
+   */
+  private async assertNoReportingCycle(userId: string, managerUserId: string): Promise<void> {
+    const seen = new Set<string>([userId]);
+    let current: string | null = managerUserId;
+
+    while (current && !seen.has(current)) {
+      seen.add(current);
+
+      const above: { managerUserId: string | null } | null = await this.users.findOne({
+        where: { id: current },
+        select: { id: true, managerUserId: true },
+      });
+
+      // Somebody who is their own manager terminates the chain rather than looping it.
+      current = above?.managerUserId === current ? null : (above?.managerUserId ?? null);
+    }
+
+    if (current === userId) {
+      throw new BadRequestException('That would make the reporting line loop back on itself.');
+    }
   }
 
   /**
