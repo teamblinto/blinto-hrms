@@ -1,12 +1,23 @@
 name: CI
 
-# Pull requests only. Pushes to `main` are covered by the CD workflow, which
-# runs the same gate before it builds anything, so duplicating it here would
-# just spend two runners to learn the same thing.
+# Every branch except `main`, on push and on pull request.
+#
+# It used to be pull requests alone, which left the branch the work actually
+# happens on -- `v2` -- with no gate at all: a push there ran nothing, and
+# nothing was checked until somebody opened a pull request. The whole point of
+# this workflow is to know that a change broke nothing, and it can only do that
+# if it runs when the change lands.
+#
+# `main` is excluded because CD runs the identical gate before it builds
+# anything, so covering it here would spend two runners to learn the same thing.
 on:
+  push:
+    branches-ignore: [main]
   pull_request:
   workflow_dispatch:
 
+# Per branch, and supersede in flight: pushing twice in a minute should leave
+# one answer about the newer commit, not two about a commit nobody has any more.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -19,6 +30,12 @@ jobs:
     name: Quality and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # A branch in this repository is already covered by the push trigger, so the
+    # pull request event would only run the same commit a second time. Forks push
+    # nowhere here, so their pull requests are the only chance to check them.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository
 
     steps:
       - name: Check out repository
