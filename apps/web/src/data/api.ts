@@ -26,6 +26,7 @@ import type {
   PaginatedResponse,
   PendingSignup,
   PermissionChange,
+  PersonSummary,
   PolicyBreakInput,
   Poll,
   ReminderSettings,
@@ -409,6 +410,14 @@ export const employeesApi = {
    * Null returns them to HR. Their own id makes them their own manager, which is how somebody
    * nobody sits above is recorded -- their leave then becomes theirs to approve.
    */
+  /**
+   * Every active person, for a picker that has to offer the whole organisation.
+   *
+   * Not the paged list with a large page: that is refused above the page-size cap, and a
+   * picker whose request 400s renders no options at all rather than saying so.
+   */
+  directory: (): Promise<PersonSummary[]> => apiRequest('/users/directory'),
+
   setManager: (id: string, managerUserId: string | null): Promise<AuthenticatedUser> =>
     apiRequest(`/users/${id}/manager`, { method: 'PATCH', body: { managerUserId } }),
 
