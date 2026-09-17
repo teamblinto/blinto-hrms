@@ -277,7 +277,16 @@ export class AnnouncementsService {
   }
 }
 
-function isVisibleTo(row: AnnouncementEntity, reader: AnnouncementReader): boolean {
+/**
+ * Whether one reader may see one announcement.
+ *
+ * Exported so the rule can be tested directly. It answers two questions at once, and both
+ * have to hold: a scheduled announcement is invisible until its release time, and a
+ * departmental one is invisible to everybody outside that department. Getting either wrong
+ * leaks a message to people it was not addressed to, which is not something to discover from
+ * a screen.
+ */
+export function isVisibleTo(row: AnnouncementEntity, reader: AnnouncementReader): boolean {
   const published = row.publishAt !== null && row.publishAt.getTime() <= Date.now();
   const addressed =
     row.audienceScope === AudienceScope.ALL || row.departmentId === reader.departmentId;
