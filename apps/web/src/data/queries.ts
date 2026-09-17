@@ -8,21 +8,17 @@ import {
 
 import type {
   ApproveSignupInput,
+  AuthenticatedUser,
   Poll,
   CreateEmployeeInput,
-  CreateTeamInput,
-  UpdateTeamInput,
   EmployeeDashboard,
   Notification,
   NotificationCategory,
   NotificationCounts,
   OrganizationSettings,
   PermissionChange,
-  PersonSummary,
   Role,
-  Team,
   TeamDashboard,
-  TeamSummary,
   TodayOverview,
   UserStatus,
 } from '@repo/types';
@@ -42,7 +38,6 @@ import {
   leaveApi,
   notificationsApi,
   pollsApi,
-  teamsApi,
   todayApi,
   type AnnouncementBody,
   type PollBody,
@@ -75,7 +70,6 @@ export const queryKeys = {
   announcements: ['announcements'] as const,
   polls: ['polls'] as const,
   notifications: ['notifications'] as const,
-  teams: ['teams'] as const,
 };
 
 export function useEmployeeDashboard(): UseQueryResult<EmployeeDashboard> {
@@ -1133,99 +1127,28 @@ export function useUpdateOrganizationSettings() {
 }
 
 /**
- * The organisation chart.
+ * Names somebody's manager.
  *
- * Read by three screens that want different slices of it, so the list is fetched once and
- * held: it changes when an administrator edits it and at no other time.
+ * Invalidates more than the employee record: the reporting line decides whose requests appear
+ * in whose queue, so the pending list and the dashboards that count it are stale the moment
+ * this succeeds.
  */
-export function useTeams(includeInactive = false): UseQueryResult<Team[]> {
-  return useQuery({
-    queryKey: [...queryKeys.teams, { includeInactive }],
-    queryFn: () => teamsApi.list(includeInactive),
-    staleTime: 5 * 60_000,
-  });
-}
-
-/** The signed-in person's own team and approver. Null when they are in none. */
-export function useMyTeam(): UseQueryResult<TeamSummary | null> {
-  return useQuery({
-    queryKey: [...queryKeys.teams, 'mine'],
-    queryFn: () => teamsApi.mine(),
-    staleTime: 5 * 60_000,
-  });
-}
-
-export function useUnassignedPeople(enabled = true): UseQueryResult<PersonSummary[]> {
-  return useQuery({
-    queryKey: [...queryKeys.teams, 'unassigned'],
-    queryFn: () => teamsApi.unassigned(),
-    enabled,
-  });
-}
-
-/**
- * Every team edit invalidates more than the teams themselves.
- *
- * Appointing a lead hands somebody an approval queue and moves whose requests appear in
- * whose: the pending queue, the dashboards that count it, and the employee records that name
- * a team are all stale the moment one of these succeeds. Invalidating by prefix rather than
- * listing each query is what stops two of them disagreeing about who approves what.
- */
-function useTeamInvalidation(): () => Promise<void> {
+export function useSetManager(): UseMutationResult<
+  AuthenticatedUser,
+  Error,
+  { id: string; managerUserId: string | null }
+> {
   const queryClient = useQueryClient();
 
-  return async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.teams }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.leave }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.employees }),
-    ]);
-  };
-}
-
-export function useCreateTeam(): UseMutationResult<Team, Error, CreateTeamInput> {
-  const invalidate = useTeamInvalidation();
-
   return useMutation({
-    mutationFn: (body: CreateTeamInput) => teamsApi.create(body),
-    onSuccess: invalidate,
-  });
-}
-
-export function useUpdateTeam(): UseMutationResult<Team, Error, { id: string } & UpdateTeamInput> {
-  const invalidate = useTeamInvalidation();
-
-  return useMutation({
-    mutationFn: ({ id, ...body }: { id: string } & UpdateTeamInput) => teamsApi.update(id, body),
-    onSuccess: invalidate,
-  });
-}
-
-export function useSetTeamMembers(): UseMutationResult<
-  Team,
-  Error,
-  { id: string; memberIds: string[] }
-> {
-  const invalidate = useTeamInvalidation();
-
-  return useMutation({
-    mutationFn: ({ id, memberIds }: { id: string; memberIds: string[] }) =>
-      teamsApi.setMembers(id, memberIds),
-    onSuccess: invalidate,
-  });
-}
-
-export function useSetTeamLead(): UseMutationResult<
-  Team,
-  Error,
-  { id: string; leadUserId: string | null }
-> {
-  const invalidate = useTeamInvalidation();
-
-  return useMutation({
-    mutationFn: ({ id, leadUserId }: { id: string; leadUserId: string | null }) =>
-      teamsApi.setLead(id, leadUserId),
-    onSuccess: invalidate,
+    mutationFn: ({ id, managerUserId }: { id: string; managerUserId: string | null }) =>
+      employeesApi.setManager(id, managerUserId),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.employees }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.leave }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
+      ]);
+    },
   });
 }

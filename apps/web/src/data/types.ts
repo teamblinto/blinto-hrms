@@ -76,6 +76,14 @@ export interface CurrentUser extends Person {
   email: string;
   phone: string;
   department: string;
+  /**
+   * Who signs off this person's leave.
+   *
+   * Null means nobody has been named and it falls to HR; equal to their own id means they
+   * were appointed their own manager and approve their own requests.
+   */
+  managerUserId: string | null;
+  managerName: string | null;
   shiftStart: string;
   /** True until the seeded administrator's initial password has been replaced. */
   mustChangePassword: boolean;

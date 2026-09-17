@@ -62,6 +62,16 @@ export interface AuthenticatedUser extends PersonSummary {
   status: UserStatus;
   departmentId: string | null;
   designationId: string | null;
+  /**
+   * Who signs off this person's leave, or null when nobody has been named and it falls to HR.
+   *
+   * Carried on the profile because it is the answer to "who do I ask", which is a question
+   * every employee has and which nothing else on the record answers. Equal to their own id
+   * for somebody set as their own manager.
+   */
+  managerUserId: string | null;
+  /** The manager's name, for the screens that show the reporting line without a second call. */
+  managerName: string | null;
   joinedOn: string | null;
   /** The kind of employment. Decides annual leave, and which leave can be applied for. */
   employeeTypeId: string | null;

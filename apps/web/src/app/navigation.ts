@@ -7,7 +7,6 @@ import navLeaves from '@/assets/icons/nav-leaves.svg';
 import navPermissions from '@/assets/icons/nav-permissions.svg';
 import navPolls from '@/assets/icons/nav-polls.svg';
 import navTeamOperations from '@/assets/icons/nav-team-operations.svg';
-import navTeams from '@/assets/icons/nav-teams.svg';
 import navWorkforce from '@/assets/icons/nav-workforce.svg';
 import type { Permission } from '@repo/types';
 
@@ -48,13 +47,6 @@ export const ROUTES = {
   profile: '/profile',
   settings: '/settings',
   teamOperations: '/team-operations',
-  /**
-   * The organisation chart: teams, their leads, and who they approve for.
-   *
-   * Readable by everybody, because "who decides my leave" is a question every employee has and
-   * the answer is on this page. Only `config:teams` can change anything on it.
-   */
-  teams: '/teams',
   workforce: '/workforce',
   /**
    * One employee's record, opened from the workforce table or the approval queue.
@@ -112,15 +104,15 @@ const NAV_ITEMS: NavItem[] = [
     to: ROUTES.workforce,
   },
   /*
-   * `leave:approve:team` rather than `leave:approve`, which is what opens this to a team lead.
-   * The broad capability implies the narrow one, so HR and administrators still see it; what
-   * changes is that the page is now scoped to whatever the viewer may actually decide.
+   * `leave:approve:reports` rather than `leave:approve`, which is what opens this to a
+   * manager. The broad capability implies the narrow one, so HR and administrators still see
+   * it; what changes is that the page is scoped to whatever the viewer may actually decide.
    */
   {
     category: 'LEAVE',
     icon: navTeamOperations,
     label: 'Team Operations',
-    requires: 'leave:approve:team',
+    requires: 'leave:approve:reports',
     to: ROUTES.teamOperations,
   },
   /*
@@ -153,11 +145,6 @@ const NAV_ITEMS: NavItem[] = [
    * would be a promise the sidebar cannot keep.
    */
   { icon: navPolls, label: 'Polls', to: ROUTES.polls },
-  /*
-   * No capability: the chart is everybody's. An employee reads it to find out who their lead
-   * is, which is exactly the question this feature creates.
-   */
-  { icon: navTeams, label: 'Teams', to: ROUTES.teams },
   /*
    * Administrators only, by the one capability that is never handed out. The entry lists
    * people; the switches themselves are on each person's page.

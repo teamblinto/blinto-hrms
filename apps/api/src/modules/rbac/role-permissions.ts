@@ -28,13 +28,13 @@ export interface ResolvableUser {
   role: Role;
   permissionOverrides?: readonly Pick<UserPermissionOverrideEntity, 'permission' | 'granted'>[];
   /**
-   * The teams this person leads -- at most one, by the unique index on the team.
+   * The people who report to this person.
    *
    * Optional for the same reason the overrides are: not every path that loads a user asks for
-   * the relation, and an absent one has to mean "leads nothing" rather than crash. The two
+   * the relation, and an absent one has to mean "manages nobody" rather than crash. The two
    * paths that decide access load it explicitly.
    */
-  ledTeams?: readonly { id: string; isActive: boolean }[];
+  reports?: readonly { id: string }[];
 }
 
 /**
@@ -46,15 +46,15 @@ export interface ResolvableUser {
  * two paths that decide access -- the request guard and the Telegram bot's group binding --
  * both load it explicitly.
  *
- * Leading a live team adds `leave:approve:team`, which is why it is resolved here rather than
- * stored: appointing somebody is the single act that gives them an approval queue, and
- * switching their team off or replacing them takes it away on their next request. An override
- * row would have to be written and cleaned up alongside, and the day the two disagreed the
- * queue would outlive the appointment.
+ * Managing anybody adds `leave:approve:reports`, which is why it is resolved here rather than
+ * stored: naming somebody's manager is the single act that gives that manager an approval
+ * queue, and moving their last report elsewhere takes it away on their next request. An
+ * override row would have to be written and cleaned up alongside, and the day the two
+ * disagreed the queue would outlive the appointment.
  */
 export function effectivePermissionsFor(user: ResolvableUser): Permission[] {
   return effectivePermissions(user.role, user.permissionOverrides ?? [], {
-    leadsTeam: (user.ledTeams ?? []).some((team) => team.isActive),
+    managesAnyone: (user.reports ?? []).length > 0,
   });
 }
 

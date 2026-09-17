@@ -37,6 +37,7 @@ import { UserPermissionOverrideEntity } from './user-permission-override.entity'
 @Index(['role'])
 @Index(['departmentId'])
 @Index(['teamId'])
+@Index(['managerUserId'])
 // A unique index rather than a unique constraint, because PostgreSQL allows any number of
 // NULLs in one: the accounts still waiting for an identifier must not collide with each other.
 @Index('uq_users_employee_id', ['employeeId'], { unique: true })
@@ -219,18 +220,30 @@ export class UserEntity {
   designationId!: string | null;
 
   /**
-   * The team this person belongs to, and with it who decides their leave.
+   * The team this person belonged to, from the arrangement managers replaced.
    *
-   * One column rather than a join table, because membership is exclusive: a request has
-   * exactly one approver, and two teams would need a rule for choosing between their leads
-   * that nobody has a reason to prefer either way.
+   * Nothing reads it. Kept because the rows are somebody's work and the column costs nothing;
+   * {@link managerUserId} is what decides anything now.
    *
-   * Null is the ordinary state for most of an organisation and is not a gap to be filled --
-   * it means HR decides this person's leave, which is what happened before teams existed and
-   * what still happens for anybody outside one.
+   * @deprecated Superseded by {@link managerUserId}.
    */
   @Column({ type: 'uuid', nullable: true })
   teamId!: string | null;
+
+  /**
+   * Who signs off this person's leave.
+   *
+   * One column on the person rather than a container they belong to, which is what lets one
+   * manager hold any number of reports without anybody creating a team for them, and makes
+   * moving somebody an edit to their own record rather than to two others.
+   *
+   * May point at this row: somebody set as their own manager approves their own leave, which
+   * is how the people nobody sits above are recorded. Null is the ordinary state for most of
+   * an organisation and is not a gap to be filled -- it means HR decides, which is what
+   * happens for anybody with no manager named.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  managerUserId!: string | null;
 
   /** Null means the organisation's default policy applies. */
   @Column({ type: 'uuid', nullable: true })
@@ -295,16 +308,20 @@ export class UserEntity {
   @JoinColumn({ name: 'team_id' })
   team!: TeamEntity | null;
 
+  @ManyToOne(() => UserEntity, (user) => user.reports, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'manager_user_id' })
+  manager!: UserEntity | null;
+
   /**
-   * The team this person leads, if any. At most one, by the unique index on the team side.
+   * The people who report to this person.
    *
-   * A relation rather than a column, so appointing a lead is one write to one row. It is
-   * loaded with the session principal because leading a team confers `leave:approve:team`,
-   * and a capability resolved from a stale copy of the chart would be a queue that outlives
-   * the appointment.
+   * Loaded with the session principal, because managing anybody confers
+   * `leave:approve:reports` and a capability resolved from a stale copy of the reporting line
+   * would be a queue that outlives the appointment. Optional because most loads do not ask
+   * for it, and a missing relation has to mean "manages nobody" rather than crash.
    */
-  @OneToMany(() => TeamEntity, (team) => team.lead)
-  ledTeams?: TeamEntity[];
+  @OneToMany(() => UserEntity, (user) => user.manager)
+  reports?: UserEntity[];
 
   @ManyToOne(() => UserEntity, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'approved_by_id' })

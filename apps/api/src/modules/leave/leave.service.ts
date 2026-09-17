@@ -51,8 +51,7 @@ import {
 } from '../../database/enums';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { NotificationEvent } from '../notifications/notification-events';
-import { mayDecide } from '../teams/leave-approver';
-import { TeamsService } from '../teams/teams.service';
+import { mayDecide, mayDecideOwn } from '../users/leave-approver';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { toLeaveType } from '../configuration/configuration.service';
 import { toPersonSummary } from '../users/user.mapper';
@@ -147,7 +146,6 @@ export class LeaveService {
     @InjectRepository(LeaveEntitlementEntity)
     private readonly entitlements: Repository<LeaveEntitlementEntity>,
     private readonly users: UsersService,
-    private readonly teams: TeamsService,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
     private readonly events: EventEmitter2,
@@ -762,7 +760,6 @@ export class LeaveService {
 
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.PENDING]);
-      this.assertNotSelfReview(request, actorUserId);
       await this.assertMayDecide(request, actor);
       // Checked again here because this is the moment the days are actually spent, and
       // the balance may have moved since the request was filed.
@@ -816,7 +813,6 @@ export class LeaveService {
 
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.PENDING]);
-      this.assertNotSelfReview(request, actorUserId);
       await this.assertMayDecide(request, actor);
 
       await manager.getRepository(LeaveRequestEntity).update(
@@ -1258,7 +1254,6 @@ export class LeaveService {
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
       this.assertCancellationPending(request);
-      this.assertNotSelfReview(request, actorUserId);
       await this.assertMayDecide(request, actor);
 
       const decidedAt = new Date();
@@ -1320,7 +1315,6 @@ export class LeaveService {
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
       this.assertCancellationPending(request);
-      this.assertNotSelfReview(request, actorUserId);
       await this.assertMayDecide(request, actor);
 
       // The status is untouched: it was approved before the ask and it is approved after the
@@ -1532,12 +1526,6 @@ export class LeaveService {
     });
   }
 
-  private assertNotSelfReview(request: LeaveRequestEntity, actorUserId: string): void {
-    if (request.userId === actorUserId) {
-      throw new ForbiddenException('You cannot decide your own leave request.');
-    }
-  }
-
   /**
    * Which requests belong in this person's queue, or null when none do.
    *
@@ -1555,26 +1543,46 @@ export class LeaveService {
       return null;
     }
 
-    // Everybody's, except their own -- which every decision path refuses anyway.
     if (scope === 'ALL') {
-      return { userId: Not(actor.id) };
+      /*
+       * Everybody's, except their own -- which the decision path refuses anyway, so offering
+       * it would be a row whose buttons cannot be pressed.
+       *
+       * Unless they are their own manager, in which case their request *is* theirs to decide
+       * and belongs in the one queue that will ever hold it.
+       */
+      const own = await this.users.routeLeaveFor(actor.id);
+
+      return mayDecideOwn(own, actor.id) ? {} : { userId: Not(actor.id) };
     }
 
-    const members = await this.teams.memberIdsLedBy(actor.id);
+    // Their reports, which includes themselves when they are their own manager: the query
+    // asks who reports to them, and a self-appointment is an answer to that.
+    const reports = await this.users.reportIdsOf(actor.id);
 
-    return members.length > 0 ? { userId: In(members) } : null;
+    return reports.length > 0 ? { userId: In(reports) } : null;
   }
 
   /**
    * Whether this actor may decide this particular request.
    *
    * Asked again here rather than trusted from the queue, because the queue only decides what
-   * is drawn. A lead who knows another team's request id, or who kept a page open after being
-   * moved, still has to pass this -- which is the difference between a filtered list and an
-   * access rule.
+   * is drawn. A manager who knows another manager's request id, or who kept a page open after
+   * their reports moved, still has to pass this -- which is the difference between a filtered
+   * list and an access rule.
+   *
+   * Self-review is refused first and separately. Holding the whole queue does not include
+   * your own request: an HR user may decide anybody's leave except their own, which is the
+   * same principle that stops an administrator changing their own role. The one exception is
+   * somebody explicitly named as their own manager, which is how the organisation records the
+   * people nobody sits above -- an appointment an administrator has to make, not a gap.
    */
   private async assertMayDecide(request: LeaveRequestEntity, actor: LeaveApprover): Promise<void> {
-    const route = await this.teams.routeFor(request.userId);
+    const route = await this.users.routeLeaveFor(request.userId);
+
+    if (request.userId === actor.id && !mayDecideOwn(route, actor.id)) {
+      throw new ForbiddenException('You cannot decide your own leave request.');
+    }
 
     if (!mayDecide(leaveApprovalScope(actor.permissions), actor.id, route)) {
       throw new ForbiddenException('That request is decided by somebody else.');

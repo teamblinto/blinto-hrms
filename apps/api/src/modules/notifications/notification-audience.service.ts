@@ -6,7 +6,7 @@ import { UserEntity, UserPermissionOverrideEntity } from '../../database/entitie
 import { AudienceScope, Role, UserStatus } from '../../database/enums';
 import { Permission } from '../rbac/permission';
 import { roleHasPermission } from '../rbac/role-permissions';
-import { TeamsService } from '../teams/teams.service';
+import { UsersService } from '../users/users.service';
 
 /**
  * Who gets told.
@@ -28,11 +28,12 @@ export class NotificationAudienceService {
     private readonly users: Repository<UserEntity>,
     @InjectRepository(UserPermissionOverrideEntity)
     private readonly overrides: Repository<UserPermissionOverrideEntity>,
-    private readonly teams: TeamsService,
+    private readonly directory: UsersService,
   ) {}
 
   /**
-   * Whoever has to act on one person's leave: their team lead, or HR when there is none.
+   * Whoever has to act on one person's leave: their manager, themselves when they are their
+   * own manager, or HR when no manager is named.
    *
    * The same routing the queue and the decision guard read, so the person told about a
    * request is the person who can decide it. Telling every `leave:approve` holder instead
@@ -40,15 +41,21 @@ export class NotificationAudienceService {
    * and wrong in the sense that matters: five people pinged for a decision that belongs to
    * one is how a bell gets ignored.
    *
-   * HR is not copied on a request routed to a lead. They keep the full queue and will find it
-   * there; what they do not need is a notification for every member's leave in a company that
-   * has just acquired a layer of leads precisely so that they would not.
+   * HR is not copied on a request routed to a manager. They keep the full queue and will find
+   * it there; what they do not need is a notification for every report's leave in a company
+   * that has just acquired a layer of managers precisely so that they would not.
    */
   async leaveApprovers(requesterId: string): Promise<string[]> {
-    const route = await this.teams.routeFor(requesterId);
+    const route = await this.directory.routeLeaveFor(requesterId);
 
-    if (route.to === 'LEAD') {
-      return [route.leadUserId];
+    if (route.to === 'MANAGER') {
+      return [route.managerUserId];
+    }
+
+    // Their own request, and theirs to decide: nobody else is told, because nobody else has
+    // anything to do about it.
+    if (route.to === 'SELF') {
+      return [route.userId];
     }
 
     return this.holders(Permission.LEAVE_APPROVE, requesterId);

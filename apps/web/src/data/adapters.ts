@@ -84,6 +84,8 @@ export function toCurrentUser(user: SessionUser): CurrentUser {
     email: user.email,
     phone: user.phone ?? '',
     department: user.department ?? '',
+    managerUserId: user.managerUserId,
+    managerName: user.managerName,
     // The banner renders "Shift start at: 08:30 am"; the API sends `08:30:00`.
     shiftStart: toShiftLabel(user.shiftStartTime),
     mustChangePassword: user.mustChangePassword,

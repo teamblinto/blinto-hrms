@@ -93,6 +93,17 @@ export class AuthenticatedUserDto implements AuthenticatedUser {
   @ApiProperty({ format: 'uuid', nullable: true })
   designationId!: string | null;
 
+  @ApiProperty({
+    nullable: true,
+    format: 'uuid',
+    description:
+      "Who signs off this person's leave. Null means no manager is named and it falls to HR; equal to their own id means they approve their own.",
+  })
+  managerUserId!: string | null;
+
+  @ApiProperty({ nullable: true, example: 'Rafsan Zahid' })
+  managerName!: string | null;
+
   @ApiProperty({ nullable: true })
   avatarUrl!: string | null;
 

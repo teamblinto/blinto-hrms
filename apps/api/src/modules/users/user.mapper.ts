@@ -63,6 +63,11 @@ export function toAuthenticatedUser(
     status: user.status,
     departmentId: user.departmentId,
     designationId: user.designationId,
+    managerUserId: user.managerUserId,
+    // Null when the relation was not loaded, exactly like the employee type beside it: a
+    // list query does not pay for the join, and the screens that show the reporting line ask
+    // for one employee.
+    managerName: user.manager ? fullName(user.manager) : null,
     joinedOn: user.joinedOn,
     employeeTypeId: user.employeeTypeId,
     // Null when the relation was not loaded, which every list query deliberately avoids

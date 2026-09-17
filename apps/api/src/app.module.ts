@@ -28,7 +28,6 @@ import { PollsModule } from './modules/polls/polls.module';
 import { LeaveModule } from './modules/leave/leave.module';
 import { MailModule } from './modules/mail/mail.module';
 import { SettingsModule } from './modules/settings/settings.module';
-import { TeamsModule } from './modules/teams/teams.module';
 import { TokenModule } from './modules/auth/token.module';
 import { HealthModule } from './modules/health/health.module';
 import { UsersModule } from './modules/users/users.module';
@@ -91,7 +90,6 @@ import { UsersModule } from './modules/users/users.module';
     TokenModule,
     AuthModule,
     UsersModule,
-    TeamsModule,
     ConfigurationModule,
     AttendanceModule,
     LeaveModule,
