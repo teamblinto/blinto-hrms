@@ -3,3 +3,15 @@
 # `set: pipefail: invalid option name` on the server, so pin them to LF
 # regardless of the checking-out platform's core.autocrlf.
 *.sh text eol=lf
+
+# Images are binary, stated rather than left to git's content sniffing.
+#
+# Without a rule these fall back to `core.autocrlf`, which decides per file by looking for
+# NUL bytes. That heuristic is right about PNG and ICO today and is still a heuristic: a file
+# it guessed wrong about would be silently corrupted by line-ending translation on a Windows
+# checkout, and a corrupted favicon looks exactly like a favicon that was never added.
+*.png binary
+*.ico binary
+*.jpg binary
+*.jpeg binary
+*.webp binary

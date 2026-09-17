@@ -11,6 +11,24 @@
       stays sharp at every size a browser, a bookmark bar or a phone home screen asks for.
     -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!--
+      The fallback, and it is not decoration.
+
+      A browser asks for /favicon.ico by default, so without this every visit logged a 404 and
+      anything that does not read SVG icons -- older Safari, some feed readers, a Windows
+      shortcut -- showed a blank square where the mark should be. The .ico holds the same
+      symbol rendered at 16, 32 and 48, since a shape thinned to a hairline at 16 pixels is
+      worth rendering deliberately rather than leaving to whatever a browser does on the way
+      down from 512.
+    -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <!--
+      iOS composites a transparent touch icon onto black, so this one is drawn on white and
+      inset: the system rounds the corners itself, and a mark bled to the edge loses its
+      extremities to that radius.
+    -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"

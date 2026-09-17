@@ -193,15 +193,6 @@ export function AttendancePage(): React.JSX.Element {
         </p>
       ) : null}
 
-      {/*
-        The score for the person on screen, above the day-by-day list it is counted from.
-
-        Placed here rather than only on the dashboard because this is where somebody is
-        actually looking at an employee's attendance: a figure and the days behind it belong on
-        one screen, or checking the first means going to find the second.
-      */}
-      {score.data ? <AttendanceScoreCard score={score.data} seesEveryone={false} /> : null}
-
       <Card className="flex flex-col gap-5 p-5 sm:p-6">
         <div
           className={cn('grid gap-4 sm:grid-cols-2', manager ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}
@@ -316,6 +307,15 @@ export function AttendancePage(): React.JSX.Element {
           </div>
         ) : null}
       </Card>
+
+      {/*
+        The score for the person on screen, above the day-by-day list it is counted from.
+
+        Placed here rather than only on the dashboard because this is where somebody is
+        actually looking at an employee's attendance: a figure and the days behind it belong on
+        one screen, or checking the first means going to find the second.
+      */}
+      {score.data ? <AttendanceScoreCard score={score.data} seesEveryone={false} /> : null}
 
       {range === null ? (
         <Card>
