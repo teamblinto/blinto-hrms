@@ -4,6 +4,7 @@ import navCalendar from '@/assets/icons/nav-calendar.svg';
 import navDashboard from '@/assets/icons/nav-dashboard.svg';
 import navLeaveHistory from '@/assets/icons/nav-leave-history.svg';
 import navLeaves from '@/assets/icons/nav-leaves.svg';
+import navManagers from '@/assets/icons/nav-managers.svg';
 import navPermissions from '@/assets/icons/nav-permissions.svg';
 import navPolls from '@/assets/icons/nav-polls.svg';
 import navTeamOperations from '@/assets/icons/nav-team-operations.svg';
@@ -29,6 +30,15 @@ export const ROUTES = {
   /** The organisation's leave history, for HR and administrators. */
   leaveHistory: '/leave-history',
   login: '/login',
+  /**
+   * Who reports to whom, one row per employee.
+   *
+   * The reporting line is editable on each employee's own page too. This exists because that
+   * is the wrong shape for setting the chart up or auditing it: "who still has no manager" is
+   * a question about everybody at once, and opening thirty profiles to answer it is how a
+   * chart goes stale.
+   */
+  managers: '/managers',
   /*
    * Payroll is hidden for now: the screens exist but run entirely on fixtures, and a menu
    * item leading to invented salary figures is worse than no menu item. The route is kept
@@ -149,6 +159,17 @@ const NAV_ITEMS: NavItem[] = [
    * Administrators only, by the one capability that is never handed out. The entry lists
    * people; the switches themselves are on each person's page.
    */
+  /*
+   * Administrators by default, by the capability that guards the write itself. Naming a
+   * manager hands that manager an approval queue, so it is handed out like access rather
+   * than like an employee detail -- and can be granted to HR from the permission editor.
+   */
+  {
+    icon: navManagers,
+    label: 'Managers',
+    requires: 'user:manage:manager',
+    to: ROUTES.managers,
+  },
   {
     icon: navPermissions,
     label: 'Permissions',

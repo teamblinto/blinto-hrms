@@ -15,6 +15,7 @@ import { PollsPage } from '@/features/polls/polls-page';
 import { ProfilePage } from '@/features/profile/profile-page';
 import { SettingsPage } from '@/features/settings/settings-page';
 import { EmployeeDetailsPage } from '@/features/workforce/employee-details-page';
+import { ManagersPage } from '@/features/workforce/managers-page';
 import { TeamOperationsPage } from '@/features/team-operations/team-operations-page';
 import { WorkforcePage } from '@/features/workforce/workforce-page';
 import { NotFoundPage } from '@/pages/not-found-page';
@@ -60,6 +61,9 @@ export function App(): React.JSX.Element {
             </Route>
             <Route element={<RequireRole requires={['leave:approve:reports']} />}>
               <Route path={ROUTES.teamOperations} element={<TeamOperationsPage />} />
+            </Route>
+            <Route element={<RequireRole requires={['user:manage:manager']} />}>
+              <Route path={ROUTES.managers} element={<ManagersPage />} />
             </Route>
             <Route element={<RequireRole requires={['permission:manage']} />}>
               <Route path={ROUTES.permissions} element={<PermissionsPage />} />
