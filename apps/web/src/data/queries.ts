@@ -113,10 +113,25 @@ export function useTodayOverview(enabled = true): UseQueryResult<TodayOverview> 
  * happens while somebody is reading their own card.
  */
 export function useMyAttendanceScore(month?: string): UseQueryResult<AttendanceScore> {
+  return useAttendanceScore(undefined, month);
+}
+
+/**
+ * One person's score: your own with no employee, or a colleague's with one.
+ *
+ * The employee is part of the key, so opening a second person on the attendance screen cannot
+ * show the first one's figure while the request is in flight.
+ */
+export function useAttendanceScore(
+  employee?: string,
+  month?: string,
+  enabled = true,
+): UseQueryResult<AttendanceScore> {
   return useQuery({
-    queryKey: [...queryKeys.attendance, 'score', month ?? 'current'],
-    queryFn: () => scoresApi.mine(month),
+    queryKey: [...queryKeys.attendance, 'score', employee ?? 'me', month ?? 'current'],
+    queryFn: () => scoresApi.one(employee, month),
     staleTime: 5 * 60_000,
+    enabled,
   });
 }
 

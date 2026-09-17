@@ -13,8 +13,9 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { exportsApi } from '@/data/api';
 import { toClockTime } from '@/data/adapters';
-import { useEmployeeAttendance, useEmployees } from '@/data/queries';
+import { useAttendanceScore, useEmployeeAttendance, useEmployees } from '@/data/queries';
 import { can } from '@/features/auth/permissions';
+import { AttendanceScoreCard } from '@/features/dashboard/attendance-score-card';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { cn } from '@/lib/cn';
 import { formatDurationFromSeconds } from '@/lib/format';
@@ -131,6 +132,19 @@ export function AttendancePage(): React.JSX.Element {
     range !== null,
   );
   const csv = useExport();
+  /*
+   * The score for whoever is on screen, for the month the chosen window ends in.
+   *
+   * Anchored to the range rather than to today, so somebody reading August's history is shown
+   * August's score. A range that crosses a month boundary takes the later one, which is the
+   * month the reader is working towards.
+   */
+  const scoreMonth = (range?.to ?? today).slice(0, 7);
+  const score = useAttendanceScore(
+    employeeId === user.id ? undefined : employeeId,
+    scoreMonth,
+    range !== null,
+  );
 
   const days = history.data ?? [];
   const visible = days.filter((day) => matchesFilter(day, status));
@@ -178,6 +192,15 @@ export function AttendancePage(): React.JSX.Element {
           {csv.error}
         </p>
       ) : null}
+
+      {/*
+        The score for the person on screen, above the day-by-day list it is counted from.
+
+        Placed here rather than only on the dashboard because this is where somebody is
+        actually looking at an employee's attendance: a figure and the days behind it belong on
+        one screen, or checking the first means going to find the second.
+      */}
+      {score.data ? <AttendanceScoreCard score={score.data} seesEveryone={false} /> : null}
 
       <Card className="flex flex-col gap-5 p-5 sm:p-6">
         <div

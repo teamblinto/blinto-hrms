@@ -63,7 +63,13 @@ export class CorrectAttendanceDto {
   note?: string;
 }
 
-export class ScoreMonthDto {
+export class ScoreQueryDto {
+  /** Whose score. Omitted means the caller's own, which needs no extra capability. */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  employee?: string;
+
   /**
    * Which month to score, as `YYYY-MM`. Omitted means the current one.
    *

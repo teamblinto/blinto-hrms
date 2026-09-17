@@ -42,7 +42,7 @@ import {
   AttendanceRangeDto,
   CorrectAttendanceDto,
   LateReportDto,
-  ScoreMonthDto,
+  ScoreQueryDto,
 } from './dto/attendance.dto';
 
 /**
@@ -212,19 +212,31 @@ export class AttendanceController {
    * the history capability can already see all of it one person at a time.
    */
   /**
-   * Your own attendance score for a month.
+   * One person's attendance score for a month: your own, or somebody else's.
    *
-   * Open to every employee, on the capability that already covers reading your own
-   * attendance: the score is a summary of your own record, and a figure somebody is measured
-   * by that they cannot see is a figure they cannot act on.
+   * Your own is open to every employee, on the capability that already covers reading your own
+   * attendance -- a figure somebody is measured by that they cannot see is a figure they
+   * cannot act on. Somebody else's needs `attendance:read:any`, the same rule the history
+   * endpoint applies, and expressed here rather than as a decorator for the same reason: it
+   * depends on the id that was asked for, which a guard cannot see.
    */
   @Get('score')
   @Permissions(Permission.ATTENDANCE_SELF)
-  @ApiOperation({ summary: 'Your attendance score for a month, defaulting to this one' })
+  @ApiOperation({
+    summary: 'An attendance score for a month; anyone may read their own',
+    description:
+      'Defaults to the caller and the current month. Reading a colleague’s needs the capability to read anyone’s attendance.',
+  })
   score(
-    @CurrentUser('id') userId: string,
-    @Query() query: ScoreMonthDto,
+    @Query() query: ScoreQueryDto,
+    @CurrentUser() actor: RequestUser,
   ): Promise<AttendanceScore> {
+    const userId = query.employee ?? actor.id;
+
+    if (userId !== actor.id && !hasPermission(actor, Permission.ATTENDANCE_READ_ANY)) {
+      throw new ForbiddenException('You may only view your own attendance score.');
+    }
+
     return this.attendance.scoreFor(userId, query.month);
   }
 
@@ -237,7 +249,7 @@ export class AttendanceController {
   @Get('scores')
   @Permissions(Permission.ATTENDANCE_READ_ANY)
   @ApiOperation({ summary: 'Every employee’s attendance score for a month (HR and Admin)' })
-  scores(@Query() query: ScoreMonthDto): Promise<AttendanceScore[]> {
+  scores(@Query() query: ScoreQueryDto): Promise<AttendanceScore[]> {
     return this.attendance.scoresFor(query.month);
   }
 
