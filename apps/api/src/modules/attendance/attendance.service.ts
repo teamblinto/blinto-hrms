@@ -3,6 +3,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import type {
   AttendanceDay,
+  AttendanceScore,
   LateArrivalsToday,
   LateReport,
   LateReportRow,
@@ -16,6 +17,15 @@ import { Between, DataSource, In, IsNull, Repository, type EntityManager } from 
 
 import { policyVersionOn } from '../leave/working-calendar';
 import { fillAttendanceSeries } from './attendance-series';
+import {
+  attendanceScore,
+  countableDays,
+  countMonth,
+  excessLateCount,
+  FREE_LATE_ARRIVALS,
+  monthOf,
+  monthRange,
+} from './attendance-score';
 import { countToday, shiftHasStarted, todayStateOf } from './today-overview';
 
 import {
@@ -511,6 +521,64 @@ export class AttendanceService {
       totalCount: members.length,
       members,
     };
+  }
+
+  /**
+   * One person's attendance score for a month.
+   *
+   * Counted from the filled series rather than from the stored records, which is the only way
+   * an absence can be counted at all: a day nobody came in has no row, so counting rows would
+   * report a perfect month for somebody who never appeared. The series synthesises exactly
+   * the unexcused days -- a past working day, no holiday, no approved leave -- and applies
+   * each date's own policy version, so moving the working week in July cannot turn every June
+   * Saturday into an absence.
+   *
+   * Derived on each request rather than stored. An HR correction to a past day changes the
+   * score immediately, and nothing has to run at the turn of the month: the score is a
+   * question about a month, so asking about the next one is the whole of the reset.
+   */
+  async scoreFor(userId: string, month?: string): Promise<AttendanceScore> {
+    const timezone = await this.settings.timezone();
+    const target = month ?? monthOf(businessDate(timezone));
+    const { from, to } = monthRange(target);
+    const [user, days] = await Promise.all([
+      this.users.getById(userId),
+      this.history(userId, from, to),
+    ]);
+
+    return toScore(toPersonSummary(user), target, countableDays(days, user.joinedOn));
+  }
+
+  /**
+   * Everybody's score for a month, for HR and administrators.
+   *
+   * One pass per person over their own series, because the rule is the same rule: a second
+   * implementation that counted absences in bulk would be a second definition of "unexcused",
+   * and the day the two disagreed nobody would know which figure was on the screen.
+   *
+   * Ordered worst first. A list of scores is read to find the people who need a conversation,
+   * and alphabetical order buries them among everybody who is fine.
+   */
+  async scoresFor(month?: string): Promise<AttendanceScore[]> {
+    const timezone = await this.settings.timezone();
+    const target = month ?? monthOf(businessDate(timezone));
+    const { from, to } = monthRange(target);
+    const employees = await this.users.findWorkforce();
+
+    const scores = await Promise.all(
+      employees.map(async (employee) =>
+        toScore(
+          toPersonSummary(employee),
+          target,
+          countableDays(await this.history(employee.id, from, to), employee.joinedOn),
+        ),
+      ),
+    );
+
+    return scores.sort(
+      (left, right) =>
+        left.score - right.score || left.employee.fullName.localeCompare(right.employee.fullName),
+    );
   }
 
   /**
@@ -1181,4 +1249,32 @@ function minutesPastThreshold(
   );
 
   return minutes > 0 ? minutes : null;
+}
+
+/** One person's month, scored. The counting and the arithmetic both live in one place. */
+function toScore(
+  employee: ReturnType<typeof toPersonSummary>,
+  month: string,
+  days: AttendanceDay[],
+): AttendanceScore {
+  /*
+   * Other violations are zero until something records one.
+   *
+   * The term is in the formula and in the response so the card can show the row and the
+   * arithmetic reads whole; nothing in the system decides that a day was a violation of any
+   * other kind, and inventing one from, say, a missed clock-out would deduct twenty points
+   * for forgetfulness the review queue already handles.
+   */
+  const counts = countMonth(days);
+
+  return {
+    employee,
+    month,
+    score: attendanceScore(counts),
+    lateCount: counts.lateCount,
+    excessLateCount: excessLateCount(counts.lateCount),
+    unauthorizedAbsenceCount: counts.unauthorizedAbsenceCount,
+    otherViolationCount: counts.otherViolationCount,
+    freeLateAllowance: FREE_LATE_ARRIVALS,
+  };
 }

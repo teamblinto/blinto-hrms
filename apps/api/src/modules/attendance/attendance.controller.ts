@@ -21,6 +21,7 @@ import {
 } from '@nestjs/swagger';
 import type {
   AttendanceDay,
+  AttendanceScore,
   LateReport,
   TodayAttendance,
   TodayOverview,
@@ -41,6 +42,7 @@ import {
   AttendanceRangeDto,
   CorrectAttendanceDto,
   LateReportDto,
+  ScoreMonthDto,
 } from './dto/attendance.dto';
 
 /**
@@ -209,6 +211,36 @@ export class AttendanceController {
    * the workforce, not the "who is in right now" board every employee may read. Whoever holds
    * the history capability can already see all of it one person at a time.
    */
+  /**
+   * Your own attendance score for a month.
+   *
+   * Open to every employee, on the capability that already covers reading your own
+   * attendance: the score is a summary of your own record, and a figure somebody is measured
+   * by that they cannot see is a figure they cannot act on.
+   */
+  @Get('score')
+  @Permissions(Permission.ATTENDANCE_SELF)
+  @ApiOperation({ summary: 'Your attendance score for a month, defaulting to this one' })
+  score(
+    @CurrentUser('id') userId: string,
+    @Query() query: ScoreMonthDto,
+  ): Promise<AttendanceScore> {
+    return this.attendance.scoreFor(userId, query.month);
+  }
+
+  /**
+   * Everybody's, for HR and administrators.
+   *
+   * `attendance:read:any` rather than the self capability, for the obvious reason, and worst
+   * first: this list is read to find the people who need a conversation.
+   */
+  @Get('scores')
+  @Permissions(Permission.ATTENDANCE_READ_ANY)
+  @ApiOperation({ summary: 'Every employee’s attendance score for a month (HR and Admin)' })
+  scores(@Query() query: ScoreMonthDto): Promise<AttendanceScore[]> {
+    return this.attendance.scoresFor(query.month);
+  }
+
   @Get('today')
   @Permissions(Permission.ATTENDANCE_READ_ANY)
   @ApiOperation({ summary: 'Today across the workforce, with the people behind each figure' })

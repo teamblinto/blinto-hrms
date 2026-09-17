@@ -86,6 +86,21 @@ export function formatInstantDateTime(iso: string): string {
 }
 
 /** `June 2026` */
+/**
+ * `2026-09` as `September 2026`, which is how somebody reads a month.
+ *
+ * Noon UTC, so reading the date back in any timezone lands in the same month. Midnight on the
+ * first would shift to the previous month anywhere west of Greenwich, which is exactly the
+ * kind of error nobody notices until a report is a month out.
+ */
+export function formatMonth(month: string): string {
+  return new Date(`${month}-01T12:00:00Z`).toLocaleDateString(LOCALE, {
+    month: 'long',
+    timeZone: 'UTC',
+    year: 'numeric',
+  });
+}
+
 export function formatMonthYear(date: Date): string {
   return date.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' });
 }
