@@ -108,17 +108,17 @@ describe('the leave applications panel', () => {
     expect(screen.getByText('1 waiting')).toBeInTheDocument();
   });
 
-  it('shows a team lead their own queue, not just Team Operations', async () => {
+  it('shows a manager their own queue, not just Team Operations', async () => {
     /*
-     * The panel used to be gated on `leave:approve`, which a lead does not hold: they would
-     * get Team Operations in the sidebar and an empty dashboard -- one queue in two places
-     * disagreeing about whether it exists.
+     * The panel used to be gated on `leave:approve`, which a manager does not hold: they
+     * would get Team Operations in the sidebar and an empty dashboard -- one queue in two
+     * places disagreeing about whether it exists.
      */
-    const lead = buildUser('EMPLOYEE', {
-      permissions: [...buildUser('EMPLOYEE').permissions, 'leave:approve:team'],
+    const manager = buildUser('EMPLOYEE', {
+      permissions: [...buildUser('EMPLOYEE').permissions, 'leave:approve:reports'],
     });
 
-    renderDashboard(lead, [buildPending()]);
+    renderDashboard(manager, [buildPending()]);
 
     expect(await screen.findByRole('heading', { name: /leave applications/i })).toBeInTheDocument();
   });

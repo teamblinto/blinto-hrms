@@ -1,0 +1,74 @@
+import type { LeaveApprovalScope } from '@repo/types';
+
+export type LeaveRoute =
+  | { to: 'MANAGER'; managerUserId: string }
+  | { to: 'SELF'; userId: string }
+  | { to: 'HR'; reason: 'NO_MANAGER' };
+
+/**
+ * Who decides this person's leave.
+ *
+ * The single rule the whole feature rests on, kept as a pure function so it can be stated
+ * once and read by everything that needs it: the approval queue, the guard on a decision, and
+ * the notification that tells somebody there is a decision to make. Three readers of one rule
+ * is the only way they cannot drift apart.
+ *
+ * Somebody set as their own manager decides their own request. That is the one place this
+ * system lets anybody sign off their own absence, and it is an appointment rather than a gap
+ * -- an administrator has to name them as their own manager, which is how the organisation
+ * records the people nobody sits above. Every other self-review is still refused.
+ *
+ * No manager named lands on HR, which is where everybody starts and where anybody whose
+ * manager has left returns to. There is deliberately no state in which a request has no
+ * approver at all.
+ */
+export function routeLeaveApproval(requesterId: string, managerUserId: string | null): LeaveRoute {
+  if (!managerUserId) {
+    return { to: 'HR', reason: 'NO_MANAGER' };
+  }
+
+  if (managerUserId === requesterId) {
+    return { to: 'SELF', userId: requesterId };
+  }
+
+  return { to: 'MANAGER', managerUserId };
+}
+
+/**
+ * Whether this actor may decide this request.
+ *
+ * `ALL` covers everything, which is the override HR and administrators keep: a manager goes
+ * on leave, leaves the company, or is simply slow, and a request nobody senior could reach
+ * would sit there. `TEAM` is exactly the requests routed to this actor -- their own reports,
+ * and their own request when they are their own manager.
+ *
+ * A manager may not decide the leave of somebody who reports to a different manager, even
+ * though both hold the same capability. The capability opens the endpoint; the route decides
+ * the request.
+ */
+export function mayDecide(scope: LeaveApprovalScope, actorId: string, route: LeaveRoute): boolean {
+  if (scope === 'ALL') {
+    return true;
+  }
+
+  if (scope !== 'TEAM') {
+    return false;
+  }
+
+  return route.to === 'MANAGER'
+    ? route.managerUserId === actorId
+    : route.to === 'SELF' && route.userId === actorId;
+}
+
+/**
+ * Whether a person deciding their own request is allowed here.
+ *
+ * Asked separately from {@link mayDecide} because the two answer different questions, and
+ * collapsing them would quietly widen the second. This one is read by the self-review guard,
+ * which refuses everybody by default: HR may decide anything *except* their own leave, and
+ * that stays true even though their scope is `ALL`. Only an explicit self-appointment lifts
+ * it.
+ */
+export function mayDecideOwn(route: LeaveRoute, actorId: string): boolean {
+  return route.to === 'SELF' && route.userId === actorId;
+}

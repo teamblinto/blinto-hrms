@@ -65,7 +65,7 @@ export class DashboardController {
   }
 
   @Get('team')
-  @Permissions(Permission.LEAVE_APPROVE_TEAM)
+  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
   @ApiOperation({ summary: 'The Team Operations overview, for whoever decides on leave' })
   async team(@CurrentUser() user: RequestUser): Promise<TeamDashboard> {
     const [workforce, pendingLeaveRequests, headCount, pendingLeaves, lateToday] =

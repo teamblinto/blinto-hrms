@@ -48,16 +48,16 @@ export function DashboardPage(): React.JSX.Element {
   /*
    * The pending applications belong to whoever decides on them.
    *
-   * The team-scoped capability rather than the broad one, which is what brings a team lead
+   * The report-scoped capability rather than the broad one, which is what brings a manager
    * here: `leave:approve` implies it, so HR and administrators are unaffected, and the
    * endpoint scopes the queue to whatever the caller may actually decide. Asking for the
-   * broad one would have given a lead Team Operations in the sidebar and an empty dashboard,
-   * which is the same queue in two places disagreeing about whether it exists.
+   * broad one would have given a manager Team Operations in the sidebar and an empty
+   * dashboard, which is the same queue in two places disagreeing about whether it exists.
    *
    * The late card is decided by the server instead, which sends `lateToday` only to somebody
    * who may see it.
    */
-  const manager = can(user, 'leave:approve:team');
+  const manager = can(user, 'leave:approve:reports');
   /*
    * The four summary cards, for whoever may read everybody's attendance.
    *

@@ -49,6 +49,10 @@ export function buildUser(role: Role, overrides: Partial<SessionUser> = {}): Ses
     department: 'Design',
     departmentId: '22222222-2222-4222-8222-222222222222',
     designationId: '33333333-3333-4333-8333-333333333333',
+    // Nobody named, so their leave goes to HR -- which is where an organisation starts and
+    // where most of it stays. The tests about a manager set one themselves.
+    managerUserId: null,
+    managerName: null,
     avatarUrl: null,
     joinedOn: '2024-03-30',
     role,
@@ -383,11 +387,6 @@ export function mockApi(options: MockOptions = {}): void {
       telegramLeaveGroupTitle: null,
     },
     '/configuration/departments': [],
-    // No teams: every leave request goes to HR, which is what an organisation looks like
-    // before anybody builds a chart. The tests about routing set these themselves.
-    '/teams': [],
-    '/teams/mine': null,
-    '/teams/unassigned': [],
     '/configuration/designations': [],
     '/users': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
     ...options.routes,

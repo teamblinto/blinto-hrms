@@ -50,6 +50,7 @@ import { hasPermission, Permission } from '../rbac/permission';
 import { canAssignRole, effectivePermissionsFor, outranks } from '../rbac/role-permissions';
 import { ApproveSignupDto } from './dto/approve-signup.dto';
 import { CreateEmployeeDto, ListEmployeesDto, UpdateEmployeeDto } from './dto/employee.dto';
+import { SetManagerDto } from './dto/manager.dto';
 import { SetPermissionsDto, UserPermissionsDto } from './dto/permissions.dto';
 import { UpdateUserRoleDto, UpdateUserStatusDto } from './dto/update-user-role.dto';
 import { toAuthenticatedUser } from './user.mapper';
@@ -428,6 +429,42 @@ export class UsersController {
     });
 
     return { employee: toAuthenticatedUser(user), temporaryPassword };
+  }
+
+  /**
+   * Who this person reports to.
+   *
+   * Its own endpoint rather than a field on the employee form, because it is not an ordinary
+   * detail: naming a manager hands that manager an approval queue, so it carries its own
+   * capability and leaves its own line in the audit trail. Somebody reading that trail after
+   * a disputed approval is looking for exactly this entry.
+   */
+  @Patch(':id/manager')
+  @Permissions(Permission.USER_MANAGE_MANAGER)
+  @ApiOperation({
+    summary: 'Choose who an employee reports to (Admin)',
+    description:
+      'Null returns their leave to HR. Their own id makes them their own manager, which is how somebody nobody sits above is recorded -- their leave then becomes theirs to approve.',
+  })
+  @ApiOkResponse({ type: AuthenticatedUserDto })
+  async setManager(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetManagerDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<AuthenticatedUser> {
+    const before = await this.users.getById(id);
+    const updated = await this.users.setManager(id, dto.managerUserId);
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.EMPLOYEE_MANAGER_CHANGED,
+      entityType: 'user',
+      entityId: id,
+      oldValues: { managerUserId: before.managerUserId },
+      newValues: { managerUserId: dto.managerUserId },
+    });
+
+    return toAuthenticatedUser(updated);
   }
 
   @Patch(':id/role')

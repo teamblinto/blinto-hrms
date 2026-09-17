@@ -44,7 +44,10 @@ function matches(where: Record<string, unknown>, candidate: object): boolean {
 function harnessFor(
   people: Row[],
   overrides: Override[] = [],
-  route: { to: 'LEAD'; leadUserId: string } | { to: 'HR' } = { to: 'HR' },
+  route:
+    { to: 'MANAGER'; managerUserId: string } | { to: 'SELF'; userId: string } | { to: 'HR' } = {
+    to: 'HR',
+  },
 ): NotificationAudienceService {
   return new NotificationAudienceService(
     {
@@ -55,7 +58,7 @@ function harnessFor(
       find: ({ where }: { where: Record<string, unknown> }) =>
         Promise.resolve(overrides.filter((row) => row.permission === where.permission)),
     } as never,
-    { routeFor: () => Promise.resolve(route) } as never,
+    { routeLeaveFor: () => Promise.resolve(route) } as never,
   );
 }
 
@@ -121,15 +124,26 @@ describe('who holds a capability', () => {
 });
 
 describe('who is told about a leave request', () => {
-  it('is the team lead alone when the request routes to one', async () => {
+  it('is the manager alone when the request routes to one', async () => {
     /*
-     * The narrowing the team hierarchy is for. Telling every `leave:approve` holder instead
+     * The narrowing the reporting line is for. Telling every `leave:approve` holder instead
      * is correct in the sense that they can all see it, and wrong in the sense that matters:
      * five people pinged for a decision belonging to one is how a bell gets ignored.
      */
-    const audience = harnessFor([ADMIN, HR, EMPLOYEE], [], { to: 'LEAD', leadUserId: 'lead-1' });
+    const audience = harnessFor([ADMIN, HR, EMPLOYEE], [], {
+      to: 'MANAGER',
+      managerUserId: 'manager-1',
+    });
 
-    await expect(audience.leaveApprovers('member-1')).resolves.toEqual(['lead-1']);
+    await expect(audience.leaveApprovers('report-1')).resolves.toEqual(['manager-1']);
+  });
+
+  it('tells only the person themselves when they are their own manager', async () => {
+    // Nobody else has anything to do about it, so telling anybody else would be noise about a
+    // decision they cannot take.
+    const audience = harnessFor([ADMIN, HR], [], { to: 'SELF', userId: 'founder-1' });
+
+    await expect(audience.leaveApprovers('founder-1')).resolves.toEqual(['founder-1']);
   });
 
   it('falls back to everybody who may approve when it routes to HR', async () => {

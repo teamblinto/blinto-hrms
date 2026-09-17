@@ -187,11 +187,11 @@ export class LeaveController {
   }
 
   @Get('requests/pending')
-  @Permissions(Permission.LEAVE_APPROVE_TEAM)
+  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
   @ApiOperation({
     summary: 'The approval queue, emergencies first',
     description:
-      'Scoped to what the caller may decide: their own team for a team lead, the whole organisation for HR and administrators. Excludes their own request, since deciding it is refused and offering it would be a task that cannot be completed.',
+      'Scoped to what the caller may decide: their own reports for a manager, the whole organisation for HR and administrators. A request the caller may not decide is left out, since offering a decision the server refuses is a task that cannot be completed.',
   })
   pending(@CurrentUser() actor: RequestUser): Promise<LeaveRequest[]> {
     return this.leave.pending(actor);

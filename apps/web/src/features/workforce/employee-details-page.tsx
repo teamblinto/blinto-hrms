@@ -18,7 +18,6 @@ import {
   useEmployeeAttendance,
   useEmployeeBalances,
   useMyLeaveRequests,
-  useTeams,
 } from '@/data/queries';
 import { formatInstantDateTime, formatMediumDate } from '@/lib/format';
 import { humanizeEnum } from '@/lib/labels';
@@ -27,6 +26,7 @@ import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 
 import { AccountAccessCard } from './account-access-card';
+import { ManagerSection } from './manager-card';
 import { EditEmploymentDialog } from './edit-employment-dialog';
 import { LeaveAllocationDialog } from './leave-allocation-dialog';
 import { OpeningBalanceDialog } from './opening-balance-dialog';
@@ -69,6 +69,9 @@ export function EmployeeDetailsPage(): React.JSX.Element {
   const canSetAllowance = can(user, 'leave:set:allocation');
   const canRecordTaken = can(user, 'leave:set:opening-balance');
   const canEditDetails = can(user, 'user:update:any');
+  // Naming somebody's manager hands out an approval queue, so it is its own capability
+  // rather than part of editing their details.
+  const canSetManager = can(user, 'user:manage:manager');
   // Never for yourself: the server refuses it, and the editor would show a page of switches
   // with nothing to press.
   const canSetPermissions = can(user, 'permission:manage') && user.id !== userId;
@@ -77,7 +80,6 @@ export function EmployeeDetailsPage(): React.JSX.Element {
   const balances = useEmployeeBalances(userId);
   const attendance = useEmployeeAttendance(userId, range.from, range.to);
   const leave = useMyLeaveRequests(userId, 1, 10);
-  const teams = useTeams(true);
 
   if (employee.isPending) {
     return (
@@ -100,9 +102,6 @@ export function EmployeeDetailsPage(): React.JSX.Element {
   }
 
   const person = employee.data;
-  const team = (teams.data ?? []).find((candidate) =>
-    candidate.members.some((member) => member.id === person.id),
-  );
   const days = (attendance.data ?? []).map(toWorkingDay);
   const requests = (leave.data?.items ?? []).map(toLeaveRequest);
   const allocations = (balances.data ?? []).map(toLeaveBalance);
@@ -173,22 +172,13 @@ export function EmployeeDetailsPage(): React.JSX.Element {
             <Fact label="Employee ID" value={person.employeeId ?? '—'} />
             <Fact label="Department" value={person.department ?? '—'} />
             {/*
-              Their team, and with it who decides their leave.
+              Who signs off their leave.
 
-              Derived from the team list rather than fetched per person: the chart is small,
-              already cached for the Teams page, and one query answers this for anybody HR
-              opens rather than a request each time. "HR" is stated rather than left blank --
-              it is a real answer, and the one that applies to most of an organisation.
+              "HR" is stated rather than left blank: it is a real answer, and the one that
+              applies to anybody with no manager named. Somebody who is their own manager is
+              said so outright, since a name matching their own would otherwise read as a bug.
             */}
-            <Fact label="Team" value={team ? team.name : '—'} />
-            <Fact
-              label="Leave approved by"
-              value={
-                team?.lead && team.lead.id !== person.id && team.isActive
-                  ? team.lead.fullName
-                  : 'HR'
-              }
-            />
+            <Fact label="Leave approved by" value={approverLabel(person)} />
             <Fact label="Phone" value={person.phone ?? '—'} />
             <Fact
               label="Joined"
@@ -240,6 +230,8 @@ export function EmployeeDetailsPage(): React.JSX.Element {
           </dl>
         </div>
       </Card>
+
+      {canSetManager ? <ManagerSection person={person} /> : null}
 
       <AccountAccessCard person={person} />
 
@@ -441,6 +433,30 @@ export function EmployeeDetailsPage(): React.JSX.Element {
       </div>
     </>
   );
+}
+
+/**
+ * Who decides this person's leave, in words rather than as a name to interpret.
+ *
+ * Three different answers, and a bare name could only carry one of them. Nobody named means
+ * HR, which is the ordinary state and not a gap; their own name means they were appointed
+ * their own manager and approve their own requests, which reads as a mistake unless it says
+ * so.
+ */
+function approverLabel(person: {
+  id: string;
+  managerUserId: string | null;
+  managerName: string | null;
+}): string {
+  if (!person.managerUserId) {
+    return 'HR';
+  }
+
+  if (person.managerUserId === person.id) {
+    return 'Themselves (own manager)';
+  }
+
+  return person.managerName ?? 'Their manager';
 }
 
 function Fact({ label, value }: { label: string; value: string }): React.JSX.Element {

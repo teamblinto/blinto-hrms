@@ -15,7 +15,6 @@ import { PasswordInput } from '@/components/ui/password-input';
 import { PageHeader } from '@/components/ui/page-header';
 import { useToast } from '@/components/ui/toast-context';
 import { authApi, employeesApi } from '@/data/api';
-import { useMyTeam } from '@/data/queries';
 import { useCurrentUser, useSession } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
@@ -218,28 +217,27 @@ function DetailsSection(): React.JSX.Element {
  */
 function EmploymentSection(): React.JSX.Element {
   const user = useCurrentUser();
-  const team = useMyTeam();
 
   /*
    * Who decides this person's leave, stated plainly.
    *
-   * The question the team hierarchy creates, and the one place somebody will look for the
-   * answer. "HR" is a real answer rather than a gap: it is what happens for anybody outside a
-   * team, for a team with no lead, and for a lead's own requests -- so the field says so
-   * instead of showing a dash and leaving them to guess.
+   * The one place somebody will look for the answer. "HR" is a real answer rather than a gap:
+   * it is what happens for anybody with no manager named -- so the field says so instead of
+   * showing a dash and leaving them to guess. Somebody who is their own manager is told as
+   * much, since seeing their own name there would read as a mistake.
    */
-  const approver = team.data?.approver?.fullName ?? 'HR';
+  const approver = !user.managerUserId
+    ? 'HR'
+    : user.managerUserId === user.id
+      ? 'You (your own manager)'
+      : (user.managerName ?? 'Your manager');
 
   const rows: readonly { label: string; value: React.ReactNode }[] = [
     { label: 'Employee ID', value: user.employeeId },
     { label: 'Email', value: user.email },
     { label: 'Department', value: user.department || '—' },
     { label: 'Job title', value: user.title || '—' },
-    {
-      label: 'Team',
-      value: team.data ? `${team.data.name}${team.data.isLead ? ' (you lead it)' : ''}` : '—',
-    },
-    { label: 'Leave approved by', value: team.isPending ? '—' : approver },
+    { label: 'Leave approved by', value: approver },
     { label: 'Access level', value: <EnumBadge value={user.role} /> },
   ];
 
