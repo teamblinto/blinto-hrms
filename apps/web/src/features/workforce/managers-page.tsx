@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import type { AuthenticatedUser } from '@repo/types';
+import type { AuthenticatedUser, PersonSummary } from '@repo/types';
 
 import { Avatar } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
@@ -9,20 +9,10 @@ import { PageHeader } from '@/components/ui/page-header';
 import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast-context';
-import { useEmployees, useSetManager } from '@/data/queries';
+import { useDirectory, useEmployees, useSetManager } from '@/data/queries';
 import { ApiError } from '@/lib/api-client';
 
 const PAGE_SIZE = 20;
-
-/**
- * Everybody the dropdowns may offer.
- *
- * A second, wider read than the rows below it, because a manager does not have to be on the
- * page you happen to be looking at -- searching for one person must not shrink the list of
- * people they can report to. Two hundred covers an organisation many times this one's size in
- * a single request.
- */
-const DIRECTORY_SIZE = 200;
 
 /**
  * Who reports to whom, as one screen.
@@ -41,14 +31,22 @@ export function ManagersPage(): React.JSX.Element {
   const [page, setPage] = useState(1);
 
   const people = useEmployees({ page, pageSize: PAGE_SIZE, search: query || undefined });
-  const directory = useEmployees({ page: 1, pageSize: DIRECTORY_SIZE });
+  /*
+   * Everybody, from the unpaged directory rather than a large page of the list above.
+   *
+   * Anybody may be anybody's manager, so the dropdown has to offer the whole organisation --
+   * and searching for one person must not shrink the list of people they can report to. The
+   * paged endpoint refuses a page above its cap, which rendered a dropdown with no options in
+   * it and nothing to say why.
+   */
+  const directory = useDirectory();
   const setManager = useSetManager();
   const toast = useToast();
   /** The row currently being written, so only its own dropdown goes quiet. */
   const [saving, setSaving] = useState<string | null>(null);
 
   const rows = people.data?.items ?? [];
-  const everyone = directory.data?.items ?? [];
+  const everyone = directory.data ?? [];
 
   function choose(person: AuthenticatedUser, managerUserId: string | null): void {
     setSaving(person.id);
@@ -90,6 +88,19 @@ export function ManagersPage(): React.JSX.Element {
           setPage(1);
         }}
       />
+
+      {/*
+        Said out loud rather than left as an empty dropdown.
+
+        A picker with nothing in it looks like an organisation with one employee, and the one
+        thing it must never do is quietly offer fewer people than exist.
+      */}
+      {directory.isError ? (
+        <p role="alert" className="text-sm font-semibold text-danger-500">
+          The list of people could not be loaded, so the dropdowns are empty. Reload the page to try
+          again.
+        </p>
+      ) : null}
 
       <Card className="overflow-hidden">
         <DataTable
@@ -181,12 +192,13 @@ export function ManagersPage(): React.JSX.Element {
  */
 function optionsFor(
   person: AuthenticatedUser,
-  everyone: readonly AuthenticatedUser[],
+  everyone: readonly PersonSummary[],
 ): { value: string; label: string }[] {
   return [
     { value: person.id, label: `${person.fullName} (their own manager)` },
     ...everyone
-      .filter((candidate) => candidate.id !== person.id && candidate.status === 'ACTIVE')
+      // Their own row is already offered above, as the self option.
+      .filter((candidate) => candidate.id !== person.id)
       .map((candidate) => ({
         value: candidate.id,
         label: candidate.designation
@@ -200,7 +212,7 @@ function optionsFor(
 function describe(
   person: AuthenticatedUser,
   managerUserId: string | null,
-  everyone: readonly AuthenticatedUser[],
+  everyone: readonly PersonSummary[],
 ): string {
   if (managerUserId === null) {
     return 'Their leave now goes to HR.';

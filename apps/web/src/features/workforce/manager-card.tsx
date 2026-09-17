@@ -6,15 +6,12 @@ import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Select } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast-context';
-import { useEmployees, useSetManager } from '@/data/queries';
+import { useDirectory, useEmployees, useSetManager } from '@/data/queries';
 import { ApiError } from '@/lib/api-client';
 
 export interface ManagerCardProps {
   person: AuthenticatedUser;
 }
-
-/** How many people the picker offers. The directory is a few dozen, not a few thousand. */
-const PAGE_SIZE = 200;
 
 /**
  * Who this person reports to.
@@ -30,14 +27,14 @@ const PAGE_SIZE = 200;
  * as a trick of picking your own name from a list.
  */
 export function ManagerCard({ person }: ManagerCardProps): React.JSX.Element {
-  const employees = useEmployees({ page: 1, pageSize: PAGE_SIZE });
+  const employees = useDirectory();
   const setManager = useSetManager();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
 
-  const candidates = (employees.data?.items ?? []).filter(
-    (candidate) => candidate.id !== person.id && candidate.status === 'ACTIVE',
-  );
+  // Anybody may be anybody's manager, so the whole organisation is offered; their own row is
+  // the separate self option below.
+  const candidates = (employees.data ?? []).filter((candidate) => candidate.id !== person.id);
 
   function choose(managerUserId: string | null): void {
     setError(null);
@@ -124,7 +121,7 @@ export function ManagerCard({ person }: ManagerCardProps): React.JSX.Element {
 
 /** The people who report to this person, for the card that says so. */
 export function ReportsNote({ person }: ManagerCardProps): React.JSX.Element | null {
-  const employees = useEmployees({ page: 1, pageSize: PAGE_SIZE });
+  const employees = useEmployees({ page: 1, pageSize: 100 });
   const reports = (employees.data?.items ?? []).filter(
     (candidate) => candidate.managerUserId === person.id && candidate.id !== person.id,
   );

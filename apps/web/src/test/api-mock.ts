@@ -369,6 +369,32 @@ export function requestedUrl(input: RequestInfo | URL): string {
   return input instanceof URL ? input.href : input.url;
 }
 
+/** Marks a mocked route as failing, so a test can exercise what a screen does about it. */
+const FAILURE = Symbol('mock-failure');
+
+interface MockFailure {
+  [FAILURE]: true;
+  status: number;
+  code: string;
+}
+
+/**
+ * A route that answers with an error rather than a payload.
+ *
+ * Needed because the default routes are merged in, so leaving one out of `routes` does not
+ * make it fail -- it makes it succeed with whatever the default says. A screen's behaviour
+ * when a call fails is behaviour like any other, and it cannot be tested by omission.
+ */
+export function failsWith(status: number, code = 'REQUEST_FAILED'): MockFailure {
+  return { [FAILURE]: true, status, code };
+}
+
+function asFailure(value: unknown): MockFailure | null {
+  return typeof value === 'object' && value !== null && FAILURE in value
+    ? (value as MockFailure)
+    : null;
+}
+
 export interface MockOptions {
   /** Null makes `/auth/me` answer 401, which is what a signed-out visitor sees. */
   user?: SessionUser | null;
@@ -421,6 +447,8 @@ export function mockApi(options: MockOptions = {}): void {
     '/configuration/departments': [],
     '/configuration/designations': [],
     '/users': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
+    // The unpaged picker list. Empty by default; the tests about a dropdown fill it.
+    '/users/directory': [],
     ...options.routes,
   };
 
@@ -442,7 +470,15 @@ export function mockApi(options: MockOptions = {}): void {
       }
 
       if (path in routes) {
-        return jsonResponse(200, routes[path]);
+        const failure = asFailure(routes[path]);
+
+        return failure
+          ? jsonResponse(failure.status, {
+              statusCode: failure.status,
+              code: failure.code,
+              message: `Mocked failure for ${path}`,
+            })
+          : jsonResponse(200, routes[path]);
       }
 
       return jsonResponse(404, {
