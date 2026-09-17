@@ -4,6 +4,7 @@ import { AppShell } from '@/components/layout/app-shell';
 import { ToastProvider } from '@/components/ui/toast-provider';
 import { AnnouncementsPage } from '@/features/announcements/announcements-page';
 import { AttendancePage } from '@/features/attendance/attendance-page';
+import { AttendanceScoresPage } from '@/features/attendance/attendance-scores-page';
 import { LoginPage } from '@/features/auth/login-page';
 import { CalendarPage } from '@/features/calendar/calendar-page';
 import { DashboardPage } from '@/features/dashboard/dashboard-page';
@@ -52,6 +53,9 @@ export function App(): React.JSX.Element {
               to show the entry -- so a link that is drawn always opens, and a path that is
               typed is turned away by the same rule.
             */}
+            <Route element={<RequireRole requires={['attendance:read:any']} />}>
+              <Route path={ROUTES.attendanceScores} element={<AttendanceScoresPage />} />
+            </Route>
             <Route element={<RequireRole requires={['leave:read:any']} />}>
               <Route path={ROUTES.leaveHistory} element={<LeaveHistoryPage />} />
             </Route>

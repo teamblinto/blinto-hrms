@@ -10,6 +10,7 @@ import {
 import {
   useClockMutation,
   useEmployeeDashboard,
+  useMyAttendanceScore,
   useTeamDashboard,
   useTodayOverview,
 } from '@/data/queries';
@@ -22,6 +23,7 @@ import { AnnouncementsCard } from './announcements-card';
 import { CelebrationsCard } from './celebrations-card';
 import { GreetingHero } from './greeting-hero';
 import { LateArrivalsCard } from './late-arrivals-card';
+import { AttendanceScoreCard } from './attendance-score-card';
 import { PendingLeaveCard } from './pending-leave-card';
 import { TodayOverviewSection } from './today-overview-section';
 import { QuickActions } from './quick-actions';
@@ -68,6 +70,14 @@ export function DashboardPage(): React.JSX.Element {
    */
   const seesWorkforceAttendance = can(user, 'attendance:read:any');
   const overview = useTodayOverview(seesWorkforceAttendance);
+  /*
+   * Everybody's own score, including HR's and an administrator's.
+   *
+   * Shown to every role because it is a summary of your own record: a figure somebody is
+   * measured by that they cannot see is a figure they cannot act on, and the value of a
+   * monthly score is that it can still be changed while the month is running.
+   */
+  const myScore = useMyAttendanceScore();
   const { data, error, isPending } = useEmployeeDashboard();
   const team = useTeamDashboard(manager);
   const clock = useClockMutation();
@@ -157,6 +167,10 @@ export function DashboardPage(): React.JSX.Element {
         sits below is something they have to scroll past to find out.
       */}
       {overview.data ? <TodayOverviewSection overview={overview.data} /> : null}
+
+      {myScore.data ? (
+        <AttendanceScoreCard score={myScore.data} seesEveryone={seesWorkforceAttendance} />
+      ) : null}
 
       <QuickActions user={user} />
 

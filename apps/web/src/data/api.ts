@@ -6,6 +6,7 @@ import type {
   CreateEmployeeInput,
   AttendanceDay,
   AttendancePolicy,
+  AttendanceScore,
   AuthenticatedUser,
   AuthSessionResponse,
   CalendarEntry,
@@ -448,6 +449,21 @@ export const employeesApi = {
  * One call rather than three, because the figures and the roster have to agree -- "12
  * present" over a list of eleven is the failure this shape rules out.
  */
+/**
+ * Attendance scores: one figure out of 100 per person per month.
+ *
+ * Two calls rather than one filtered by id, because they are two different permissions: your
+ * own score is yours to read, and everybody's belongs to whoever may read everybody's
+ * attendance.
+ */
+export const scoresApi = {
+  mine: (month?: string): Promise<AttendanceScore> =>
+    apiRequest('/attendance/score', { query: month ? { month } : {} }),
+
+  everyone: (month?: string): Promise<AttendanceScore[]> =>
+    apiRequest('/attendance/scores', { query: month ? { month } : {} }),
+};
+
 export const todayApi = {
   overview: (): Promise<TodayOverview> => apiRequest('/attendance/today'),
 };
