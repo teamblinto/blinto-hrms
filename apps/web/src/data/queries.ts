@@ -17,6 +17,7 @@ import type {
   NotificationCounts,
   OrganizationSettings,
   PermissionChange,
+  AttendanceScore,
   Role,
   TeamDashboard,
   TodayOverview,
@@ -38,6 +39,7 @@ import {
   leaveApi,
   notificationsApi,
   pollsApi,
+  scoresApi,
   todayApi,
   type AnnouncementBody,
   type PollBody,
@@ -99,6 +101,33 @@ export function useTodayOverview(enabled = true): UseQueryResult<TodayOverview> 
     queryKey: [...queryKeys.attendance, 'today-overview'],
     queryFn: () => todayApi.overview(),
     staleTime: 30_000,
+    enabled,
+  });
+}
+
+/**
+ * Your own attendance score for a month.
+ *
+ * Held for a few minutes: it moves when a day is recorded or corrected, neither of which
+ * happens while somebody is reading their own card.
+ */
+export function useMyAttendanceScore(month?: string): UseQueryResult<AttendanceScore> {
+  return useQuery({
+    queryKey: [...queryKeys.attendance, 'score', month ?? 'current'],
+    queryFn: () => scoresApi.mine(month),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Everybody's, for whoever may read everybody's attendance. */
+export function useAttendanceScores(
+  month?: string,
+  enabled = true,
+): UseQueryResult<AttendanceScore[]> {
+  return useQuery({
+    queryKey: [...queryKeys.attendance, 'scores', month ?? 'current'],
+    queryFn: () => scoresApi.everyone(month),
+    staleTime: 5 * 60_000,
     enabled,
   });
 }

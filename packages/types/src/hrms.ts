@@ -925,3 +925,30 @@ export interface TodayOverview {
   members: TodayMember[];
   attention: TodayAttention;
 }
+
+/**
+ * One person's attendance for one month, as a figure out of 100.
+ *
+ * Derived on every request rather than stored, which is what keeps it honest: an HR
+ * correction to a past day changes the score at once, where a stored total would keep the old
+ * number until somebody noticed. Nothing has to run at the turn of the month either -- the
+ * score is a question about a month, so asking about a different month is the whole of the
+ * reset.
+ */
+export interface AttendanceScore {
+  /** Present on the organisation-wide list; the employee's own card already knows who. */
+  employee: PersonSummary;
+  /** `YYYY-MM`, in the organisation's timezone. */
+  month: string;
+  /** 100 minus the deductions. May fall below zero in a bad enough month. */
+  score: number;
+  /** Every late arrival, allowance included. */
+  lateCount: number;
+  /** The ones past the allowance, which are the ones that cost anything. */
+  excessLateCount: number;
+  /** Working days missed with no approved leave to excuse them. */
+  unauthorizedAbsenceCount: number;
+  otherViolationCount: number;
+  /** How many late arrivals the policy forgives, so the card can say so. */
+  freeLateAllowance: number;
+}

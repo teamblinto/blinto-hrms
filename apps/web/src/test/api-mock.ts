@@ -1,4 +1,5 @@
 import type {
+  AttendanceScore,
   EmployeeDashboard,
   TodayMember,
   TodayOverview,
@@ -255,6 +256,36 @@ export function buildDashboard(role: Role = 'EMPLOYEE'): EmployeeDashboard {
 export const CLOCKED_IN_AT = '2026-08-18T02:30:00.000Z';
 export const CLOCKED_OUT_AT = '2026-08-18T11:30:00.000Z';
 
+/**
+ * A score with something on every line, so a card that quietly drops one is caught.
+ *
+ * Four late against an allowance of two and one unexplained absence is the policy's own
+ * worked example: 100 - (2 x 10) - (1 x 20) = 60.
+ */
+export function buildAttendanceScore(overrides: Partial<AttendanceScore> = {}): AttendanceScore {
+  return {
+    employee: {
+      id: '11111111-1111-4111-8111-111111111111',
+      employeeId: 'EMP-0002',
+      employeeCode: 'BLT-0002',
+      firstName: 'Imran',
+      lastName: 'Hossain',
+      fullName: 'Imran Hossain',
+      designation: 'UI/UX Designer',
+      department: 'Design',
+      avatarUrl: null,
+    },
+    month: '2026-08',
+    score: 60,
+    lateCount: 4,
+    excessLateCount: 2,
+    unauthorizedAbsenceCount: 1,
+    otherViolationCount: 0,
+    freeLateAllowance: 2,
+    ...overrides,
+  };
+}
+
 export function buildTodayMember(
   name: string,
   state: TodayMember['state'],
@@ -361,6 +392,7 @@ export function mockApi(options: MockOptions = {}): void {
     '/dashboard/me': buildDashboard(user?.role ?? 'EMPLOYEE'),
     '/dashboard/team': buildTeamDashboard(),
     '/attendance/workforce': buildDashboard().workforce,
+    '/attendance/score': buildAttendanceScore(),
     // Only ever fetched by somebody who may read everybody's attendance; the tests about
     // who that is override it or assert the request was never made.
     '/attendance/today': buildTodayOverview(),

@@ -1,0 +1,128 @@
+import type { AttendanceDay } from '@repo/types';
+
+/**
+ * Where every month starts.
+ *
+ * A score is a figure out of 100 that is spent down, not earned up. Nobody has to do anything
+ * to hold it, which is the point: it measures departures from the policy rather than
+ * attendance itself, and a month with nothing to report reads 100 without a single query.
+ */
+export const STARTING_SCORE = 100;
+
+/**
+ * Late arrivals the policy forgives each month before any deduction.
+ *
+ * Two, and they do not carry: the allowance is per month, so a clean January buys nothing in
+ * February. Counted over days already classified `LATE`, which means past the policy's "late
+ * after" -- an arrival inside the grace period was never late and does not spend one of these.
+ */
+export const FREE_LATE_ARRIVALS = 2;
+
+/** What each kind of departure costs. */
+export const PENALTY = {
+  /** Per late arrival beyond the monthly allowance. */
+  excessLate: 10,
+  /** Per working day with no clock-in and no approved leave. */
+  unauthorizedAbsence: 20,
+  /** Per violation recorded against the person by hand. */
+  otherViolation: 10,
+} as const;
+
+export interface ScoreCounts {
+  /** Every late arrival in the month, allowance included. */
+  lateCount: number;
+  /** Working days missed with nothing to excuse them. */
+  unauthorizedAbsenceCount: number;
+  /** Anything else recorded against them. Zero until something records one. */
+  otherViolationCount: number;
+}
+
+/**
+ * Late arrivals that actually cost anything.
+ *
+ * Never negative: a month with one late arrival has spent part of the allowance and owes
+ * nothing, and `1 - 2` would otherwise hand back ten points for arriving late.
+ */
+export function excessLateCount(lateCount: number): number {
+  return Math.max(0, lateCount - FREE_LATE_ARRIVALS);
+}
+
+/**
+ * The month's score.
+ *
+ * Deliberately not floored at zero. A month bad enough to pass 100 points of deductions is
+ * worse than one that lands exactly on it, and flattening both to "0" would hide the
+ * difference from the only people who need to see it.
+ */
+export function attendanceScore(counts: ScoreCounts): number {
+  return (
+    STARTING_SCORE -
+    PENALTY.excessLate * excessLateCount(counts.lateCount) -
+    PENALTY.unauthorizedAbsence * counts.unauthorizedAbsenceCount -
+    PENALTY.otherViolation * counts.otherViolationCount
+  );
+}
+
+/**
+ * Counts one person's month from the days themselves.
+ *
+ * Read from the filled series rather than from the stored records, and that is the whole
+ * reason absences count at all: a day nobody came in has no row, so counting rows would
+ * report a perfect month for somebody who never appeared. The series synthesises exactly the
+ * days that are missing and unexcused -- a past working day, no holiday, no approved leave --
+ * which is the definition of an unauthorised absence.
+ */
+export function countMonth(days: readonly AttendanceDay[], otherViolationCount = 0): ScoreCounts {
+  return {
+    lateCount: days.filter((day) => day.attendanceStatus === 'LATE').length,
+    unauthorizedAbsenceCount: days.filter((day) => day.attendanceStatus === 'ABSENT').length,
+    otherViolationCount,
+  };
+}
+
+/**
+ * The days of a month that belong to this person's employment.
+ *
+ * Without this, asking for a month before somebody joined scores them as absent on every
+ * working day of it -- a hundred points of deductions for not yet having been hired. The
+ * series cannot know: it synthesises an absence for any past working day with nothing
+ * recorded, which is the right rule for somebody who was employed and the wrong one for
+ * somebody who was not.
+ *
+ * A joining date settles it. Without one, the first day carrying any evidence of employment
+ * does instead -- a clock-in, approved leave, a holiday -- and the absences before it are
+ * dropped. Under-reporting a month nobody can reconstruct beats inventing absences from a
+ * start date that was never recorded.
+ */
+export function countableDays(
+  days: readonly AttendanceDay[],
+  joinedOn: string | null,
+): AttendanceDay[] {
+  // The series answers newest first, and this reasons about "before" and "after".
+  const ordered = [...days].sort((left, right) =>
+    left.attendanceDate.localeCompare(right.attendanceDate),
+  );
+
+  if (joinedOn) {
+    return ordered.filter((day) => day.attendanceDate >= joinedOn);
+  }
+
+  const firstEvidence = ordered.findIndex((day) => day.attendanceStatus !== 'ABSENT');
+
+  return firstEvidence < 0 ? [] : ordered.slice(firstEvidence);
+}
+
+/** `2026-09` for a date inside that month, in the organisation's own timezone. */
+export function monthOf(date: string): string {
+  return date.slice(0, 7);
+}
+
+/** The first and last calendar day of a `YYYY-MM` month. */
+export function monthRange(month: string): { from: string; to: string } {
+  const [year = 1970, index = 1] = month.split('-').map(Number);
+  // Day 0 of the next month is the last day of this one, which sidesteps every leap-year and
+  // 30-versus-31 question rather than encoding the answer.
+  const last = new Date(Date.UTC(year, index, 0)).getUTCDate();
+
+  return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, '0')}` };
+}

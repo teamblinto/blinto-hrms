@@ -62,3 +62,18 @@ export class CorrectAttendanceDto {
   @MaxLength(500)
   note?: string;
 }
+
+export class ScoreMonthDto {
+  /**
+   * Which month to score, as `YYYY-MM`. Omitted means the current one.
+   *
+   * A month rather than a range, because the policy resets monthly and a score over
+   * "the last 30 days" would answer a question nobody asked: the allowance of two late
+   * arrivals belongs to a calendar month, and a rolling window would forgive a third one
+   * simply by waiting.
+   */
+  @ApiPropertyOptional({ example: '2026-09', pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' })
+  @IsOptional()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month must look like 2026-09.' })
+  month?: string;
+}

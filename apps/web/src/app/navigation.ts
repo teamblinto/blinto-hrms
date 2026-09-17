@@ -24,6 +24,13 @@ export const ROUTES = {
    * refuses a colleague's id without `attendance:read:any`.
    */
   attendance: '/attendance',
+  /**
+   * Everybody's attendance score for a month, for HR and administrators.
+   *
+   * Its own page rather than a panel on the dashboard: an employee's own score belongs beside
+   * their own day, while the organisation's is a list somebody sits down with.
+   */
+  attendanceScores: '/attendance-scores',
   calendar: '/calendar',
   dashboard: '/dashboard',
   leaves: '/leaves',
