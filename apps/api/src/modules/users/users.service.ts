@@ -863,6 +863,15 @@ export class UsersService {
     });
   }
 
+  /** The active people who report to somebody, by name, for a manager's pickers. */
+  reportsOf(managerUserId: string): Promise<User[]> {
+    return this.users.find({
+      where: { managerUserId, status: UserStatus.ACTIVE },
+      relations: PROFILE_RELATIONS,
+      order: { firstName: 'ASC', lastName: 'ASC' },
+    });
+  }
+
   /** Who decides this person's leave. The one question the rest of the system asks. */
   async routeLeaveFor(userId: string): Promise<LeaveRoute> {
     const user = await this.users.findOne({

@@ -29,6 +29,7 @@ import type {
 
 import { toAnnouncement, toCalendarEvent, toUpcomingEvent } from './adapters';
 import {
+  absencesApi,
   announcementsApi,
   attendanceApi,
   calendarApi,
@@ -149,6 +150,44 @@ export function useAttendanceScores(
     staleTime: 5 * 60_000,
     enabled,
   });
+}
+
+/** The signed-in person's direct reports, for whoever manages anybody. */
+export function useMyReports(enabled = true): UseQueryResult<PersonSummary[]> {
+  return useQuery({
+    queryKey: [...queryKeys.employees, 'reports'],
+    queryFn: () => employeesApi.reports(),
+    staleTime: 5 * 60_000,
+    enabled,
+  });
+}
+
+/**
+ * Marks or withdraws an unauthorised absence on one of the manager's reports.
+ *
+ * Invalidates attendance wholesale: the day, the month's score and the dashboard card all
+ * read the same mark, and a day marked here that left the card at its old figure would be
+ * two screens disagreeing about one fact.
+ */
+export function useMarkAbsence() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ date, marked, note, userId }: MarkAbsenceInput) =>
+      marked ? absencesApi.mark(userId, date, note) : absencesApi.unmark(userId, date),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.attendance });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
+export interface MarkAbsenceInput {
+  userId: string;
+  date: string;
+  /** True marks the day; false withdraws the mark. */
+  marked: boolean;
+  note?: string;
 }
 
 /**

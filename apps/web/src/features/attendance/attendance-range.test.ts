@@ -15,6 +15,7 @@ function day(status: AttendanceDay['attendanceStatus']): AttendanceDay {
     totalWorkSeconds: 0,
     requiresReview: false,
     note: null,
+    unauthorizedAbsence: null,
   };
 }
 

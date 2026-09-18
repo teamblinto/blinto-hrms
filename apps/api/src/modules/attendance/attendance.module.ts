@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import {
+  AttendanceAbsenceEntity,
   AttendancePolicyEntity,
   AttendancePolicyVersionEntity,
   AttendanceRecordEntity,
@@ -23,6 +24,8 @@ import { AttendanceService } from './attendance.service';
       // For the history series: which days were holidays, and which were leave.
       HolidayEntity,
       LeaveRequestDayEntity,
+      // The manager's marks, which are what make a gap an absence that costs anything.
+      AttendanceAbsenceEntity,
     ]),
     UsersModule,
   ],
