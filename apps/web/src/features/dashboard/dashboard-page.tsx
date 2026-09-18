@@ -11,6 +11,7 @@ import {
   useClockMutation,
   useEmployeeDashboard,
   useMyAttendanceScore,
+  useMyLeaveScore,
   useTeamDashboard,
   useTodayOverview,
 } from '@/data/queries';
@@ -24,6 +25,7 @@ import { CelebrationsCard } from './celebrations-card';
 import { GreetingHero } from './greeting-hero';
 import { LateArrivalsCard } from './late-arrivals-card';
 import { AttendanceScoreCard } from './attendance-score-card';
+import { LeaveScoreCard } from './leave-score-card';
 import { PendingLeaveCard } from './pending-leave-card';
 import { TodayOverviewSection } from './today-overview-section';
 import { QuickActions } from './quick-actions';
@@ -78,6 +80,10 @@ export function DashboardPage(): React.JSX.Element {
    * monthly score is that it can still be changed while the month is running.
    */
   const myScore = useMyAttendanceScore();
+  const myLeaveScore = useMyLeaveScore();
+  // Everybody's leave belongs to whoever may read everybody's leave, which is HR and the
+  // administrators -- a different capability from the attendance one, and asked separately.
+  const seesEveryonesLeave = can(user, 'leave:read:any');
   const { data, error, isPending } = useEmployeeDashboard();
   const team = useTeamDashboard(manager);
   const clock = useClockMutation();
@@ -168,8 +174,23 @@ export function DashboardPage(): React.JSX.Element {
       */}
       {overview.data ? <TodayOverviewSection overview={overview.data} /> : null}
 
-      {myScore.data ? (
-        <AttendanceScoreCard score={myScore.data} seesEveryone={seesWorkforceAttendance} />
+      {/*
+        The two monthly scores, side by side.
+
+        Two columns because they are two halves of one question -- how the month went -- and
+        a reader comparing them should not have to scroll between the answers. Both run to
+        100 and stop at 0, so the columns read on one scale. Below `md` they stack, and
+        either renders alone while the other is still loading rather than holding the row.
+      */}
+      {myScore.data || myLeaveScore.data ? (
+        <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
+          {myScore.data ? (
+            <AttendanceScoreCard score={myScore.data} seesEveryone={seesWorkforceAttendance} />
+          ) : null}
+          {myLeaveScore.data ? (
+            <LeaveScoreCard score={myLeaveScore.data} seesEveryone={seesEveryonesLeave} />
+          ) : null}
+        </div>
       ) : null}
 
       <QuickActions user={user} />

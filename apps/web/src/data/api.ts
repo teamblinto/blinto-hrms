@@ -16,7 +16,10 @@ import type {
   Holiday,
   LateReport,
   LeaveBalance as ApiLeaveBalance,
+  LeaveAutoApproval,
+  LeavePolicyTier,
   LeaveRequest as ApiLeaveRequest,
+  LeaveScore,
   LeaveType,
   NamedOption,
   Notification,
@@ -194,6 +197,9 @@ export const leaveApi = {
 
   pending: (): Promise<ApiLeaveRequest[]> => apiRequest('/leave/requests/pending'),
 
+  /** Approved leave the caller oversees: their reports', soonest first, last thirty days in. */
+  overseen: (): Promise<ApiLeaveRequest[]> => apiRequest('/leave/requests/overseen'),
+
   create: (body: CreateLeaveRequestBody): Promise<ApiLeaveRequest> =>
     apiRequest('/leave/requests', { method: 'POST', body }),
 
@@ -277,8 +283,57 @@ export const leaveApi = {
       body: { leaveTypeId: body.leaveTypeId, days: body.days, leaveYear: body.leaveYear },
     }),
 
+  /**
+   * Cancels your own request or leave, at any stage, and immediately.
+   *
+   * Approved leave included: giving days back needs nobody's agreement, so this no longer
+   * asks. The manager is told.
+   */
   cancel: (id: string): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}/cancel`, { method: 'POST' }),
+
+  /*
+   * The manager's controls over approved leave. All three are refused for anybody but the
+   * employee's own manager -- HR is told about the leave, not put in charge of it.
+   */
+
+  /** Records whether the work was handed over. Starts as no; changeable at any time. */
+  setHandover: (id: string, done: boolean): Promise<ApiLeaveRequest> =>
+    apiRequest(`/leave/requests/${id}/handover`, { method: 'PUT', body: { done } }),
+
+  /** Suggests different dates. Nothing moves until the employee accepts. */
+  proposeChange: (
+    id: string,
+    body: { startDate: string; endDate: string; note?: string },
+  ): Promise<ApiLeaveRequest> =>
+    apiRequest(`/leave/requests/${id}/propose-change`, { method: 'POST', body }),
+
+  /** The employee's answer to a suggested change. */
+  respondToProposal: (id: string, accepted: boolean): Promise<ApiLeaveRequest> =>
+    apiRequest(`/leave/requests/${id}/proposal/respond`, {
+      method: 'POST',
+      body: { accepted },
+    }),
+
+  /** Calls off approved leave. A reason is required; the employee is told it. */
+  cancelAsManager: (id: string, reason: string): Promise<ApiLeaveRequest> =>
+    apiRequest(`/leave/requests/${id}/manager-cancel`, { method: 'POST', body: { reason } }),
+};
+
+/**
+ * Leave scores: how a month's leave was asked for and handed over, out of 100.
+ *
+ * The same two calls as the attendance scores, for the same reason: your own is yours to
+ * read, and everybody's belongs to whoever may read everybody's leave.
+ */
+export const leaveScoresApi = {
+  one: (employee?: string, month?: string): Promise<LeaveScore> =>
+    apiRequest('/leave/score', {
+      query: { ...(employee ? { employee } : {}), ...(month ? { month } : {}) },
+    }),
+
+  everyone: (month?: string): Promise<LeaveScore[]> =>
+    apiRequest('/leave/scores', { query: month ? { month } : {} }),
 };
 
 export interface EmployeeFilters {
@@ -508,6 +563,13 @@ export const exportsApi = {
 export interface LeaveTypeBody {
   code: string;
   name: string;
+  /**
+   * How a request of this type reaches a decision, and the notice bands it is measured
+   * against. See the contract on `LeaveType` for what each value does.
+   */
+  autoApproval?: LeaveAutoApproval;
+  policyTiers?: LeavePolicyTier[];
+  requiresHandover?: boolean;
   /**
    * The flat allocation, for a granted type.
    *

@@ -12,8 +12,10 @@ import {
 } from 'typeorm';
 
 import {
+  LEAVE_POLICY_VERDICT_VALUES,
   LEAVE_REQUEST_STATUS_VALUES,
   LEAVE_URGENCY_VALUES,
+  LeavePolicyVerdict,
   LeaveRequestStatus,
   LeaveUrgency,
 } from '../enums';
@@ -147,6 +149,80 @@ export class LeaveRequestEntity {
   @Column({ type: 'varchar', length: 200, nullable: true })
   cancellationReviewComment!: string | null;
 
+  /**
+   * Where the request stood against its leave type's notice policy when it was filed.
+   *
+   * Frozen rather than recomputed on read, and that is the point: it is a statement about
+   * what the employee did with the rules in force at the time. Widening the casual-leave
+   * bands in March must not retroactively turn February's late requests into good ones, nor
+   * refund the ten points they cost.
+   */
+  @Column({
+    type: 'enum',
+    enum: LEAVE_POLICY_VERDICT_VALUES,
+    enumName: 'leave_policy_verdict_enum',
+    default: LeavePolicyVerdict.NOT_ASSESSED,
+  })
+  policyVerdict!: LeavePolicyVerdict;
+
+  /** Which rule was missed, in the sentence the employee is shown. */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  outOfPolicyReason!: string | null;
+
+  /** Whether the policy approved it rather than a person. `reviewedById` stays null. */
+  @Column({ type: 'boolean', default: false })
+  autoApproved!: boolean;
+
+  /*
+   * The handover, and the manager's proposed change.
+   *
+   * Both are columns here rather than child tables, matching the cancellation above: neither
+   * has an identity anything links to, and both are one current answer plus who gave it. The
+   * audit trail keeps every earlier answer.
+   */
+
+  /**
+   * Whether the work was handed over, as the manager recorded it.
+   *
+   * False until a manager says otherwise, deliberately: the question is asked of the manager
+   * and "nobody has confirmed the work was covered" is the honest reading of an unanswered
+   * one. It costs ten points on the leave score for as long as it stands, and a manager can
+   * change it at any time, which is what makes that recoverable.
+   */
+  @Column({ type: 'boolean', default: false })
+  handoverDone!: boolean;
+
+  @Column({ type: 'uuid', nullable: true })
+  handoverMarkedById!: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  handoverMarkedAt!: Date | null;
+
+  /** The dates the manager suggested instead. Null when nobody has suggested any. */
+  @Column({ type: 'date', nullable: true })
+  proposedStartDate!: string | null;
+
+  @Column({ type: 'date', nullable: true })
+  proposedEndDate!: string | null;
+
+  /** Why the manager is asking. Optional. */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  proposedNote!: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  proposedById!: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  proposedAt!: Date | null;
+
+  /** When the employee answered. Null alongside a proposal means it is still waiting. */
+  @Column({ type: 'timestamptz', nullable: true })
+  proposalDecidedAt!: Date | null;
+
+  /** The employee's answer. Null until they give one. */
+  @Column({ type: 'boolean', nullable: true })
+  proposalAccepted!: boolean | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 
@@ -168,6 +244,14 @@ export class LeaveRequestEntity {
   @ManyToOne(() => UserEntity, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'cancellation_reviewed_by_id' })
   cancellationReviewedBy!: UserEntity | null;
+
+  @ManyToOne(() => UserEntity, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'handover_marked_by_id' })
+  handoverMarkedBy!: UserEntity | null;
+
+  @ManyToOne(() => UserEntity, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'proposed_by_id' })
+  proposedBy!: UserEntity | null;
 
   @OneToMany(() => LeaveRequestDayEntity, (day) => day.leaveRequest)
   days!: LeaveRequestDayEntity[];

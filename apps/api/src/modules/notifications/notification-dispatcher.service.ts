@@ -11,7 +11,10 @@ import {
   type EmployeeJoinedEvent,
   type SignupRequestedEvent,
   type HolidayDeclaredEvent,
+  type LeaveAutoApprovedEvent,
   type LeaveCancellationDecidedEvent,
+  type LeaveChangeAnsweredEvent,
+  type LeaveChangeProposedEvent,
   type LeaveCancellationRequestedEvent,
   type LeaveCancelledEvent,
   type LeaveDecidedEvent,
@@ -73,6 +76,63 @@ export class NotificationDispatcher {
       entityId: event.requestId,
       actorUserId: event.userId,
       recipientIds: await this.audience.leaveApprovers(event.userId),
+    });
+  }
+
+  /**
+   * Leave the policy granted on the spot.
+   *
+   * Told to everybody who would otherwise have decided it, because nobody had to: the
+   * manager, so they can plan around it and answer the handover question; HR and the
+   * administrators, so a week nobody agreed to is not a week nobody knew about.
+   */
+  @OnEvent(NotificationEvent.LEAVE_AUTO_APPROVED)
+  async onLeaveAutoApproved(event: LeaveAutoApprovedEvent): Promise<void> {
+    await this.notifications.publish({
+      category: NotificationCategory.LEAVE,
+      type: NotificationType.LEAVE_APPROVED,
+      title: `${event.employeeName} is taking ${days(event.requestedDays)} of ${event.leaveTypeName} — approved by policy`,
+      body: dateRange(event.startDate, event.endDate),
+      entityType: 'leave_request',
+      entityId: event.requestId,
+      actorUserId: event.userId,
+      recipientIds: await this.audience.leaveOverseers(event.userId),
+    });
+  }
+
+  @OnEvent(NotificationEvent.LEAVE_CHANGE_PROPOSED)
+  async onLeaveChangeProposed(event: LeaveChangeProposedEvent): Promise<void> {
+    // A question for the employee, and for nobody else: it is their leave being moved.
+    await this.notifications.publish({
+      category: NotificationCategory.LEAVE,
+      type: NotificationType.LEAVE_REQUESTED,
+      title: `${event.proposerName} suggested moving your ${event.leaveTypeName} to ${dateRange(event.startDate, event.endDate)}`,
+      body: event.note ?? 'Open the request to accept or decline.',
+      entityType: 'leave_request',
+      entityId: event.requestId,
+      actorUserId: event.proposerId,
+      recipientIds: [event.userId],
+    });
+  }
+
+  @OnEvent(NotificationEvent.LEAVE_CHANGE_ANSWERED)
+  async onLeaveChangeAnswered(event: LeaveChangeAnsweredEvent): Promise<void> {
+    if (!event.proposerId) {
+      return;
+    }
+
+    // The answer belongs to whoever asked.
+    await this.notifications.publish({
+      category: NotificationCategory.LEAVE,
+      type: event.accepted ? NotificationType.LEAVE_APPROVED : NotificationType.LEAVE_REJECTED,
+      title: event.accepted
+        ? `${event.employeeName} accepted the new dates for their ${event.leaveTypeName}`
+        : `${event.employeeName} declined moving their ${event.leaveTypeName}`,
+      body: dateRange(event.startDate, event.endDate),
+      entityType: 'leave_request',
+      entityId: event.requestId,
+      actorUserId: event.userId,
+      recipientIds: [event.proposerId],
     });
   }
 

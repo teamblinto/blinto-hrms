@@ -1,6 +1,8 @@
 import type {
   AttendanceScore,
   EmployeeDashboard,
+  LeaveRequest,
+  LeaveScore,
   TodayMember,
   TodayOverview,
   EmployeeType,
@@ -115,8 +117,65 @@ export const LEAVE_TYPES: LeaveType[] = [
     displayOrder: 1,
     isActive: true,
     accrualWorkingDays: null,
+    autoApproval: 'BY_NOTICE',
+    policyTiers: [{ upToDays: 5, noticeDays: 21 }],
+    requiresHandover: true,
   },
 ];
+
+/**
+ * The policy fields a request carries, at their "nothing happened" values.
+ *
+ * Spread into every request fixture so that a test about cancellation does not have to
+ * know the notice policy exists, and a new field on the contract breaks exactly one place.
+ */
+export const LEAVE_REQUEST_POLICY_DEFAULTS = {
+  policyVerdict: 'NOT_ASSESSED',
+  outOfPolicyReason: null,
+  autoApproved: false,
+  handover: null,
+  proposal: null,
+  manager: null,
+} as const satisfies Partial<LeaveRequest>;
+
+/** An approved request with something on every policy line, for the leave-page tests. */
+export function buildLeaveRequest(overrides: Partial<LeaveRequest> = {}): LeaveRequest {
+  return {
+    id: 'aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa',
+    employee: {
+      id: '11111111-1111-4111-8111-111111111111',
+      employeeId: 'EMP-0002',
+      employeeCode: 'BLT-0002',
+      firstName: 'Imran',
+      lastName: 'Hossain',
+      fullName: 'Imran Hossain',
+      designation: 'UI/UX Designer',
+      department: 'Design',
+      avatarUrl: null,
+    },
+    leaveTypeId: LEAVE_TYPES[0]!.id,
+    leaveTypeName: 'Annual Leave',
+    color: '#0048b5',
+    leaveYear: 2026,
+    startDate: '2026-12-21',
+    endDate: '2026-12-22',
+    requestedDays: 2,
+    urgency: 'REGULAR',
+    reason: 'Family trip',
+    status: 'APPROVED',
+    appliedAt: '2026-09-01T04:00:00.000Z',
+    reviewedBy: null,
+    reviewedAt: '2026-09-01T04:00:00.000Z',
+    reviewComment: null,
+    cancellation: null,
+    days: [],
+    ...LEAVE_REQUEST_POLICY_DEFAULTS,
+    policyVerdict: 'IN_POLICY',
+    autoApproved: true,
+    handover: { done: false, markedBy: null, markedAt: null },
+    ...overrides,
+  };
+}
 
 /**
  * Today's late arrivals, as the server sends them to somebody allowed to see them.
@@ -282,6 +341,33 @@ export function buildAttendanceScore(overrides: Partial<AttendanceScore> = {}): 
     unauthorizedAbsenceCount: 1,
     otherViolationCount: 0,
     freeLateAllowance: 2,
+    ...overrides,
+  };
+}
+
+/**
+ * A leave score worked from the policy's own example: three approved days, one late request,
+ * one missing handover, nothing taken without approval -- 100 - 10 - 10 = 80.
+ */
+export function buildLeaveScore(overrides: Partial<LeaveScore> = {}): LeaveScore {
+  return {
+    employee: {
+      id: '11111111-1111-4111-8111-111111111111',
+      employeeId: 'EMP-0002',
+      employeeCode: 'BLT-0002',
+      firstName: 'Imran',
+      lastName: 'Hossain',
+      fullName: 'Imran Hossain',
+      designation: 'UI/UX Designer',
+      department: 'Design',
+      avatarUrl: null,
+    },
+    month: '2026-08',
+    score: 80,
+    outOfPolicyRequestCount: 1,
+    missingHandoverCount: 1,
+    unapprovedLeaveCount: 0,
+    approvedDays: 3,
     ...overrides,
   };
 }

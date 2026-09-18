@@ -1,10 +1,10 @@
 import { useState } from 'react';
 
-import type { LeaveType } from '@repo/types';
+import type { LeaveAutoApproval, LeavePolicyTier, LeaveType } from '@repo/types';
 
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
-import { Input, Toggle } from '@/components/ui/input';
+import { Input, Select, Toggle } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import {
   useCreateLeaveType,
@@ -26,6 +26,24 @@ import { SaveError, SettingsPanel } from './settings-shared';
  * be told what an upper-snake-case identifier is. The word "Leave" is dropped because every
  * one of these is leave — `ANNUAL` reads better than `ANNUAL_LEAVE` in an audit log.
  */
+/** The notice policy in a phrase, for the list row. */
+function describePolicy(type: LeaveType): string {
+  if (type.autoApproval === 'ALWAYS') {
+    return 'approves itself';
+  }
+
+  if (type.autoApproval === 'BY_NOTICE') {
+    const bands = [...type.policyTiers]
+      .sort((left, right) => left.upToDays - right.upToDays)
+      .map((tier) => `${String(tier.upToDays)}d at ${String(tier.noticeDays)}d notice`)
+      .join(', ');
+
+    return bands ? `self-approves: ${bands}` : 'self-approves: no bands set';
+  }
+
+  return 'manager decides';
+}
+
 function codeFrom(name: string): string {
   return name
     .toUpperCase()
@@ -184,7 +202,9 @@ export function LeaveTypesSection({ canEdit }: LeaveTypesSectionProps): React.JS
                     </span>
                   )}
                 </p>
-                <p className="mt-0.5 truncate text-xs text-ink-400">{type.code}</p>
+                <p className="mt-0.5 truncate text-xs text-ink-400">
+                  {`${type.code} · ${describePolicy(type)}`}
+                </p>
               </div>
 
               {/*
@@ -274,6 +294,19 @@ function LeaveTypeDialog({
   // Eighteen is the figure in the Labour Act, and the one an organisation is most likely to
   // want, so it is the value offered rather than a blank field.
   const [rateDays, setRateDays] = useState(String(existing?.accrualWorkingDays ?? 18));
+  /*
+   * The notice policy: how a request of this type reaches a decision.
+   *
+   * Defaults to a manager's decision for a new type, which is what every type did before the
+   * policy existed and the safe answer for one nobody has written a rule for yet.
+   */
+  const [autoApproval, setAutoApproval] = useState<LeaveAutoApproval>(
+    existing?.autoApproval ?? 'NEVER',
+  );
+  const [tiers, setTiers] = useState<LeavePolicyTier[]>(
+    existing?.policyTiers.length ? existing.policyTiers : [{ upToDays: 1, noticeDays: 3 }],
+  );
+  const [requiresHandover, setRequiresHandover] = useState(existing?.requiresHandover ?? true);
   const [error, setError] = useState<string | null>(null);
 
   const saving = create.isPending || update.isPending;
@@ -283,7 +316,25 @@ function LeaveTypeDialog({
   const amountValid = earned
     ? Number.isInteger(accrualWorkingDays) && accrualWorkingDays >= 1 && accrualWorkingDays <= 365
     : Number.isFinite(defaultDays) && defaultDays >= 0;
-  const valid = name.trim().length > 0 && amountValid;
+  const tiersValid =
+    autoApproval !== 'BY_NOTICE' ||
+    (tiers.length > 0 &&
+      tiers.every(
+        (tier) =>
+          Number.isInteger(tier.upToDays) &&
+          tier.upToDays >= 1 &&
+          Number.isInteger(tier.noticeDays) &&
+          tier.noticeDays >= 0,
+      ));
+  const valid = name.trim().length > 0 && amountValid && tiersValid;
+
+  /** The policy fields, sent on create and update alike so the two cannot drift. */
+  const policy = {
+    autoApproval,
+    // Bands only mean anything under BY_NOTICE; an empty list is what the other two store.
+    policyTiers: autoApproval === 'BY_NOTICE' ? tiers : [],
+    requiresHandover,
+  };
 
   function submit(event: React.FormEvent): void {
     event.preventDefault();
@@ -347,12 +398,13 @@ function LeaveTypeDialog({
           // Explicitly null when switching earning off, because omitting the field would
           // leave the old rate in place and the type would carry on accruing.
           ...(earned ? {} : { accrualWorkingDays: null }),
+          ...policy,
         },
         { onError, onSuccess },
       );
     } else {
       create.mutate(
-        { code: codeFrom(name), name: name.trim(), color, isPaid, ...amount },
+        { code: codeFrom(name), name: name.trim(), color, isPaid, ...amount, ...policy },
         { onError, onSuccess },
       );
     }
@@ -515,6 +567,138 @@ function LeaveTypeDialog({
             )}
           </Field>
         </div>
+
+        {/*
+          The notice policy, which decides whether a request of this type needs anybody.
+
+          Three answers rather than a switch, because "approves itself" and "goes to a
+          manager" are not the only two: the common case is a rule -- so much notice for so
+          many days -- and that rule is the bands below, which only appear once it is chosen.
+        */}
+        <Field
+          label="How a request is decided"
+          hint={
+            autoApproval === 'ALWAYS'
+              ? 'Approved the moment it is filed, however late. For leave nobody can plan, such as sick leave.'
+              : autoApproval === 'BY_NOTICE'
+                ? 'Approved on the spot when filed with enough notice for its length; otherwise the manager decides and it counts as a late request.'
+                : 'Every request goes to the employee’s manager to decide, and none counts as late.'
+          }
+        >
+          {(props) => (
+            <Select
+              {...props}
+              value={autoApproval}
+              options={[
+                { label: 'Manager decides every request', value: 'NEVER' },
+                { label: 'Approves itself with enough notice', value: 'BY_NOTICE' },
+                { label: 'Always approves itself', value: 'ALWAYS' },
+              ]}
+              onChange={(event) => setAutoApproval(event.target.value as LeaveAutoApproval)}
+            />
+          )}
+        </Field>
+
+        {autoApproval === 'BY_NOTICE' ? (
+          <div className="flex flex-col gap-3 rounded-xl border border-line-300 px-4 py-3">
+            <p className="text-sm font-semibold text-ink-700">Notice bands</p>
+            <p className="text-xs text-ink-400">
+              Leave up to this many working days needs this many days of warning. A request longer
+              than every band always goes to the manager.
+            </p>
+            {tiers.map((tier, index) => (
+              <div key={index} className="grid grid-cols-[1fr_1fr_auto] items-end gap-3">
+                <Field label={index === 0 ? 'Up to (days)' : ''}>
+                  {(props) => (
+                    <Input
+                      {...props}
+                      type="number"
+                      min={1}
+                      max={365}
+                      step={1}
+                      aria-label={`Band ${String(index + 1)}: up to days`}
+                      value={String(tier.upToDays)}
+                      onChange={(event) =>
+                        setTiers((current) =>
+                          current.map((one, at) =>
+                            at === index ? { ...one, upToDays: Number(event.target.value) } : one,
+                          ),
+                        )
+                      }
+                    />
+                  )}
+                </Field>
+                <Field label={index === 0 ? 'Notice (days)' : ''}>
+                  {(props) => (
+                    <Input
+                      {...props}
+                      type="number"
+                      min={0}
+                      max={365}
+                      step={1}
+                      aria-label={`Band ${String(index + 1)}: days of notice`}
+                      value={String(tier.noticeDays)}
+                      onChange={(event) =>
+                        setTiers((current) =>
+                          current.map((one, at) =>
+                            at === index ? { ...one, noticeDays: Number(event.target.value) } : one,
+                          ),
+                        )
+                      }
+                    />
+                  )}
+                </Field>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={tiers.length === 1}
+                  aria-label={`Remove band ${String(index + 1)}`}
+                  onClick={() => setTiers((current) => current.filter((_, at) => at !== index))}
+                >
+                  Remove
+                </Button>
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="self-start"
+              disabled={tiers.length >= 10}
+              onClick={() =>
+                setTiers((current) => {
+                  const last = current.at(-1);
+
+                  return [
+                    ...current,
+                    {
+                      upToDays: (last?.upToDays ?? 0) + 2,
+                      noticeDays: (last?.noticeDays ?? 0) + 7,
+                    },
+                  ];
+                })
+              }
+            >
+              Add a band
+            </Button>
+          </div>
+        ) : null}
+
+        <label className="flex items-center justify-between gap-4 rounded-xl border border-line-300 px-4 py-3">
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-ink-700">Needs a handover</span>
+            <span className="block text-xs text-ink-400">
+              The manager records whether the work was handed over. Off for leave nobody can prepare
+              for, such as sick leave.
+            </span>
+          </span>
+          <Toggle
+            checked={requiresHandover}
+            onChange={setRequiresHandover}
+            label="Needs a handover"
+          />
+        </label>
 
         <label className="flex items-center justify-between gap-4 rounded-xl border border-line-300 px-4 py-3">
           <span className="min-w-0">

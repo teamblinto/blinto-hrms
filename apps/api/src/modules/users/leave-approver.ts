@@ -72,3 +72,28 @@ export function mayDecide(scope: LeaveApprovalScope, actorId: string, route: Lea
 export function mayDecideOwn(route: LeaveRoute, actorId: string): boolean {
   return route.to === 'SELF' && route.userId === actorId;
 }
+
+/**
+ * Whether this actor may oversee leave that approved itself.
+ *
+ * Narrower than {@link mayDecide}, and that is the whole point. Auto-approved leave is
+ * announced to HR and to the administrators so they know it happened, but the actions on it
+ * -- proposing a change, cancelling it, recording the handover -- belong to the one person
+ * who knows what the absence costs the work. Holding `ALL` does not make somebody everybody's
+ * manager, so HR seeing a leave is not HR moving it.
+ *
+ * The exception is an employee with no manager named. Their leave routes to HR, so HR *is*
+ * their manager for this purpose; leaving it to nobody would mean a leave with no handover
+ * question and no way to raise one.
+ */
+export function mayManage(scope: LeaveApprovalScope, actorId: string, route: LeaveRoute): boolean {
+  if (route.to === 'MANAGER') {
+    return route.managerUserId === actorId;
+  }
+
+  if (route.to === 'SELF') {
+    return route.userId === actorId;
+  }
+
+  return scope === 'ALL';
+}

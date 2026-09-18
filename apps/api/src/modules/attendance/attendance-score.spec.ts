@@ -6,6 +6,7 @@ import {
   countMonth,
   excessLateCount,
   FREE_LATE_ARRIVALS,
+  MINIMUM_SCORE,
   monthOf,
   monthRange,
   STARTING_SCORE,
@@ -75,15 +76,18 @@ describe('the score', () => {
     ).toBe(90);
   });
 
-  it('goes below zero rather than flattening a very bad month', () => {
-    // Five unexcused absences land exactly on nought; a sixth is worse, and the people who
-    // read this are the only ones who need to see the difference.
+  it('stops at zero rather than going negative', () => {
+    // Five unexcused absences land exactly on nought, and a sixth cannot take it lower: the
+    // card is a figure out of 100, and a negative one reads as broken rather than as bad.
     expect(
       attendanceScore({ lateCount: 0, unauthorizedAbsenceCount: 5, otherViolationCount: 0 }),
     ).toBe(0);
     expect(
       attendanceScore({ lateCount: 0, unauthorizedAbsenceCount: 6, otherViolationCount: 0 }),
-    ).toBe(-20);
+    ).toBe(MINIMUM_SCORE);
+    expect(
+      attendanceScore({ lateCount: 12, unauthorizedAbsenceCount: 6, otherViolationCount: 3 }),
+    ).toBe(0);
   });
 });
 

@@ -7,7 +7,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildTeamDashboard, buildUser, LEAVE_TYPES, mockApi, requestedUrl } from '@/test/api-mock';
+import {
+  buildTeamDashboard,
+  buildUser,
+  LEAVE_TYPES,
+  mockApi,
+  requestedUrl,
+  LEAVE_REQUEST_POLICY_DEFAULTS,
+} from '@/test/api-mock';
 
 /** The signed-in employee, so the request below is their own. */
 const ME = buildUser('EMPLOYEE');
@@ -44,6 +51,7 @@ function buildApproved(overrides: Partial<LeaveRequest> = {}): LeaveRequest {
     reviewComment: null,
     cancellation: null,
     days: [],
+    ...LEAVE_REQUEST_POLICY_DEFAULTS,
     ...overrides,
   };
 }
@@ -53,7 +61,8 @@ function renderMyLeaves(request: LeaveRequest): void {
     user: ME,
     routes: {
       '/leave/requests': { items: [request], total: 1, page: 1, pageSize: 20, totalPages: 1 },
-      [`/leave/requests/${REQUEST_ID}/request-cancellation`]: request,
+      [`/leave/requests/${REQUEST_ID}/cancel`]: { ...request, status: 'CANCELLED' },
+      [`/leave/requests/${REQUEST_ID}/proposal/respond`]: request,
     },
   });
 
@@ -81,105 +90,144 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('asking to cancel approved leave', () => {
-  it('offers the ask rather than a withdrawal, and says the days stay booked', async () => {
+describe('cancelling your own approved leave', () => {
+  it('cancels outright, and says the days come straight back', async () => {
     /*
-     * The rule this exists for. An employee used to be able to withdraw leave HR had already
-     * granted, on their own, and the days went straight back onto their balance. Now they ask,
-     * and the screen says outright that nothing has moved yet -- which is the part people
-     * assume is not true.
+     * The rule this changed to. Giving days back needs nobody's agreement: the employee is
+     * the one person a refusal would be protecting, and making them wait on a decision to
+     * *not* take time off produced a queue item that was approved every time. So the button
+     * cancels, and the sentence beside it says the days come back rather than stay booked.
      */
     renderMyLeaves(buildApproved());
 
     const dialog = await openRequest();
 
+    expect(within(dialog).getByRole('button', { name: 'Cancel leave' })).toBeInTheDocument();
     expect(
-      within(dialog).getByRole('button', { name: 'Request cancellation' }),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).queryByRole('button', { name: /Withdraw Request/ }),
+      within(dialog).queryByRole('button', { name: 'Request cancellation' }),
     ).not.toBeInTheDocument();
-    expect(within(dialog).getByText(/the days stay booked until they decide/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/the days come straight back/i)).toBeInTheDocument();
   });
 
-  it('sends the reason with the ask', async () => {
+  it('asks the cancel endpoint, not the old request-cancellation one', async () => {
     renderMyLeaves(buildApproved());
 
     const dialog = await openRequest();
 
-    await userEvent.type(
-      within(dialog).getByLabelText(/why do you want to cancel it/i),
-      'Trip cancelled.',
-    );
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Request cancellation' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel leave' }));
 
     const call = await waitFor(() => {
       const found = vi
         .mocked(fetch)
-        .mock.calls.find(([url]) => requestedUrl(url).endsWith('/request-cancellation'));
+        .mock.calls.find(([url]) =>
+          requestedUrl(url).endsWith(`/leave/requests/${REQUEST_ID}/cancel`),
+        );
 
       expect(found).toBeDefined();
 
-      return found as unknown as [unknown, { body: string; method: string }];
+      return found as unknown as [unknown, { method: string }];
     });
 
     expect(call[1].method).toBe('POST');
-    expect(JSON.parse(call[1].body)).toMatchObject({ reason: 'Trip cancelled.' });
-  });
-
-  it('says an ask is waiting, and offers no second one', async () => {
-    // Two asks on one leave is not a state anything could render, and the server refuses it.
-    const waiting = buildApproved({
-      status: 'CANCELLATION_REQUESTED',
-      cancellation: {
-        requestedAt: '2026-09-05T04:00:00.000Z',
-        reason: 'Trip cancelled.',
-        outcome: 'PENDING',
-        reviewedBy: null,
-        reviewedAt: null,
-        comment: null,
-      },
-    });
-
-    renderMyLeaves(waiting);
-
-    const dialog = await openRequest();
-
-    expect(within(dialog).getByText('Cancellation requested')).toBeInTheDocument();
-    expect(within(dialog).getByText(/has not decided yet/i)).toBeInTheDocument();
     expect(
-      within(dialog).queryByRole('button', { name: 'Request cancellation' }),
-    ).not.toBeInTheDocument();
+      vi
+        .mocked(fetch)
+        .mock.calls.some(([url]) => requestedUrl(url).endsWith('/request-cancellation')),
+    ).toBe(false);
   });
 
-  it('shows a refusal with its reason, and lets them ask again', async () => {
+  it('says who oversees the leave, and whether the handover is confirmed', async () => {
     /*
-     * A refusal has to be visible: the employee is still expected to take the days. And it
-     * does not close the door -- the reason they are asking can change, so the ask is offered
-     * again rather than the leave looking untouched.
+     * The handover is the manager's to answer and the score deducts for it, so the employee
+     * has to be able to see where it stands and who to ask -- a deduction with no visible
+     * cause is a dispute waiting to happen.
      */
     renderMyLeaves(
       buildApproved({
-        cancellation: {
-          requestedAt: '2026-09-05T04:00:00.000Z',
-          reason: 'Trip cancelled.',
-          outcome: 'REFUSED',
-          reviewedBy: null,
-          reviewedAt: '2026-09-05T09:00:00.000Z',
-          comment: 'Cover is already arranged for that week.',
+        manager: {
+          id: 'manager-id',
+          employeeId: 'EMP-0009',
+          employeeCode: 'BLT-0009',
+          firstName: 'Farhana',
+          lastName: 'Karim',
+          fullName: 'Farhana Karim',
+          designation: null,
+          department: null,
+          avatarUrl: null,
+        },
+        handover: { done: false, markedBy: null, markedAt: null },
+      }),
+    );
+
+    const dialog = await openRequest();
+
+    expect(within(dialog).getByText('Farhana Karim')).toBeInTheDocument();
+    expect(within(dialog).getByText('Not confirmed')).toBeInTheDocument();
+    expect(within(dialog).getByText('Farhana Karim marks this')).toBeInTheDocument();
+    // The employee reads it; they do not get to answer it.
+    expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('shows which rule a late request missed, and what it costs', async () => {
+    renderMyLeaves(
+      buildApproved({
+        status: 'PENDING',
+        autoApproved: false,
+        policyVerdict: 'OUT_OF_POLICY',
+        outOfPolicyReason: "One day of this leave needs 3 days' notice, and 1 was given.",
+      }),
+    );
+
+    const dialog = await openRequest();
+
+    expect(
+      within(dialog).getByText(/One day of this leave needs 3 days' notice, and 1 was given/),
+    ).toBeInTheDocument();
+  });
+
+  it('offers the manager’s suggested dates for an answer', async () => {
+    renderMyLeaves(
+      buildApproved({
+        proposal: {
+          startDate: '2026-12-28',
+          endDate: '2026-12-29',
+          note: 'The release is that week.',
+          proposedBy: {
+            id: 'manager-id',
+            employeeId: 'EMP-0009',
+            employeeCode: 'BLT-0009',
+            firstName: 'Farhana',
+            lastName: 'Karim',
+            fullName: 'Farhana Karim',
+            designation: null,
+            department: null,
+            avatarUrl: null,
+          },
+          proposedAt: '2026-09-10T04:00:00.000Z',
+          outcome: 'PENDING',
+          decidedAt: null,
         },
       }),
     );
 
     const dialog = await openRequest();
 
-    expect(within(dialog).getByText(/Cancellation declined/)).toBeInTheDocument();
-    expect(
-      within(dialog).getByText('Cover is already arranged for that week.'),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole('button', { name: 'Request cancellation' }),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/Farhana Karim suggested moving this to/)).toBeInTheDocument();
+    expect(within(dialog).getByText('The release is that week.')).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Accept new dates' }));
+
+    const call = await waitFor(() => {
+      const found = vi
+        .mocked(fetch)
+        .mock.calls.find(([url]) => requestedUrl(url).endsWith('/proposal/respond'));
+
+      expect(found).toBeDefined();
+
+      return found as unknown as [unknown, { body: string }];
+    });
+
+    expect(JSON.parse(call[1].body)).toEqual({ accepted: true });
   });
 });
 

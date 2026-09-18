@@ -7,7 +7,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildTeamDashboard, buildUser, LEAVE_TYPES, mockApi, requestedUrl } from '@/test/api-mock';
+import {
+  buildTeamDashboard,
+  buildUser,
+  LEAVE_TYPES,
+  mockApi,
+  requestedUrl,
+  LEAVE_REQUEST_POLICY_DEFAULTS,
+} from '@/test/api-mock';
 
 const REQUEST_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
@@ -41,6 +48,7 @@ function buildPending(overrides: Partial<LeaveRequest> = {}): LeaveRequest {
     reviewComment: null,
     cancellation: null,
     days: [],
+    ...LEAVE_REQUEST_POLICY_DEFAULTS,
     ...overrides,
   };
 }
