@@ -1,6 +1,8 @@
 import {
+  BadRequestException,
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   HttpCode,
@@ -9,6 +11,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from '@nestjs/common';
@@ -42,6 +45,7 @@ import {
   AttendanceRangeDto,
   CorrectAttendanceDto,
   LateReportDto,
+  MarkAbsenceDto,
   ScoreQueryDto,
 } from './dto/attendance.dto';
 
@@ -227,15 +231,13 @@ export class AttendanceController {
     description:
       'Defaults to the caller and the current month. Reading a colleague’s needs the capability to read anyone’s attendance.',
   })
-  score(
+  async score(
     @Query() query: ScoreQueryDto,
     @CurrentUser() actor: RequestUser,
   ): Promise<AttendanceScore> {
     const userId = query.employee ?? actor.id;
 
-    if (userId !== actor.id && !hasPermission(actor, Permission.ATTENDANCE_READ_ANY)) {
-      throw new ForbiddenException('You may only view your own attendance score.');
-    }
+    await this.assertMayRead(actor, userId, 'You may only view your own attendance score.');
 
     return this.attendance.scoreFor(userId, query.month);
   }
@@ -270,18 +272,64 @@ export class AttendanceController {
 
   @Get('users/:userId')
   @ApiOperation({ summary: "Another user's attendance; anyone may read their own" })
-  historyFor(
+  async historyFor(
     @Param('userId', ParseUUIDPipe) userId: string,
     @Query() range: AttendanceRangeDto,
     @CurrentUser() actor: RequestUser,
   ): Promise<AttendanceDay[]> {
     // Expressed here rather than as a decorator because the rule depends on the
     // requested id, which a guard cannot see without duplicating routing knowledge.
-    if (userId !== actor.id && !hasPermission(actor, Permission.ATTENDANCE_READ_ANY)) {
-      throw new ForbiddenException('You may only view your own attendance.');
-    }
+    await this.assertMayRead(actor, userId, 'You may only view your own attendance.');
 
     return this.attendance.history(userId, range.from, range.to);
+  }
+
+  /**
+   * The manager's mark on a day: an unauthorised absence, in their judgement.
+   *
+   * A day with no clock-in costs nothing on its own -- a missing badge is as often a
+   * forgotten one -- so this is what makes it count. The employee's named manager only, and
+   * the service enforces that; the capability here just opens the route to managers.
+   */
+  @Put('users/:userId/absences/:date')
+  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @ApiOperation({
+    summary: 'Mark a past day as an unauthorised absence (the employee’s manager)',
+    description:
+      'Costs the employee twenty points on their attendance score for that month. Marking a day again replaces the note. Withdraw it with DELETE.',
+  })
+  markAbsence(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Param('date') date: string,
+    @Body() dto: MarkAbsenceDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<AttendanceDay> {
+    return this.attendance.markAbsence(userId, assertIsoDate(date), actor, dto.note);
+  }
+
+  @Delete('users/:userId/absences/:date')
+  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @ApiOperation({ summary: 'Withdraw the mark; the day goes back to unconfirmed' })
+  unmarkAbsence(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Param('date') date: string,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<AttendanceDay> {
+    return this.attendance.unmarkAbsence(userId, assertIsoDate(date), actor);
+  }
+
+  /**
+   * Own records are always readable; anybody else's needs the capability -- or being their
+   * named manager, who has to see the days to judge them.
+   */
+  private async assertMayRead(actor: RequestUser, userId: string, refusal: string): Promise<void> {
+    if (
+      userId !== actor.id &&
+      !hasPermission(actor, Permission.ATTENDANCE_READ_ANY) &&
+      !(await this.attendance.manages(actor, userId))
+    ) {
+      throw new ForbiddenException(refusal);
+    }
   }
 
   @Patch(':recordId')
@@ -302,4 +350,16 @@ export class AttendanceController {
       actorUserId,
     );
   }
+}
+
+/** A route parameter that has to be a `YYYY-MM-DD` date, refused as a 400 rather than a 500. */
+function assertIsoDate(value: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+    throw new BadRequestException({
+      code: 'VALIDATION_FAILED',
+      message: 'The date must look like 2026-09-18.',
+    });
+  }
+
+  return value;
 }

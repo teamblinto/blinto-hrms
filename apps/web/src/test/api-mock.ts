@@ -264,6 +264,7 @@ export function buildDashboard(role: Role = 'EMPLOYEE'): EmployeeDashboard {
         totalWorkSeconds: 26_580,
         requiresReview: false,
         note: null,
+        unauthorizedAbsence: null,
       },
     ],
     workforce: {

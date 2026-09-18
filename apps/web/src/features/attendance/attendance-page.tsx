@@ -18,7 +18,11 @@ import {
   useEmployeeAttendance,
   useEmployees,
   useLeaveScore,
+  useMarkAbsence,
+  useMyReports,
 } from '@/data/queries';
+import { useToast } from '@/components/ui/toast-context';
+import { ApiError } from '@/lib/api-client';
 import { can } from '@/features/auth/permissions';
 import { AttendanceScoreCard } from '@/features/dashboard/attendance-score-card';
 import { LeaveScoreCard } from '@/features/dashboard/leave-score-card';
@@ -102,7 +106,16 @@ function matchesFilter(day: AttendanceDay, filter: string): boolean {
  */
 export function AttendancePage(): React.JSX.Element {
   const user = useCurrentUser();
-  const manager = can(user, 'attendance:read:any');
+  /*
+   * Who else this person may look at.
+   *
+   * `attendance:read:any` is everybody. Short of that, a manager may look at their own
+   * reports -- they have to see the days to judge them -- and the server admits them to
+   * exactly those. Both are "manager" for the layout; only the picker's contents differ.
+   */
+  const seesEveryone = can(user, 'attendance:read:any');
+  const managesReports = can(user, 'leave:approve:reports');
+  const manager = seesEveryone || managesReports;
   const [params, setParams] = useSearchParams();
 
   // The URL is the state. Read with defaults; written back without the defaults, so a fresh
@@ -130,7 +143,40 @@ export function AttendancePage(): React.JSX.Element {
   const today = isoDay(new Date());
   const range = rangeFor(preset, customFrom, customTo, today);
 
-  const employees = useEmployees({ pageSize: 100 }, manager);
+  const employees = useEmployees({ pageSize: 100 }, seesEveryone);
+  const reports = useMyReports(managesReports);
+  const markAbsence = useMarkAbsence();
+  const toast = useToast();
+  /*
+   * Whether the person on screen reports to the reader, which is what puts the absence
+   * controls on their days. Decided from the reports list rather than from a capability:
+   * HR can read anybody and mark nobody, and a manager can mark exactly the people the
+   * server sent back as theirs.
+   */
+  const marksAbsences =
+    employeeId !== user.id && (reports.data ?? []).some((person) => person.id === employeeId);
+  /** The people the picker offers: the whole organisation, or the reader's own reports. */
+  const pickable = seesEveryone ? (employees.data?.items ?? []) : (reports.data ?? []);
+
+  function setMark(day: AttendanceDay, marked: boolean): void {
+    markAbsence.mutate(
+      { userId: employeeId, date: day.attendanceDate, marked },
+      {
+        onError: (error) => {
+          toast.error(marked ? 'Not marked' : 'Mark not withdrawn', {
+            description: error instanceof ApiError ? error.message : 'Please try again.',
+          });
+        },
+        onSuccess: () => {
+          toast.success(marked ? 'Marked as an unauthorised absence' : 'Mark withdrawn', {
+            description: marked
+              ? 'It costs twenty points on their attendance score for the month.'
+              : 'The day is unconfirmed again and costs nothing.',
+          });
+        },
+      },
+    );
+  }
   const history = useEmployeeAttendance(
     employeeId,
     range?.from ?? '',
@@ -223,7 +269,7 @@ export function AttendancePage(): React.JSX.Element {
                   value={employeeId}
                   options={[
                     { label: `${user.name} (you)`, value: user.id },
-                    ...(employees.data?.items ?? [])
+                    ...pickable
                       .filter((person) => person.id !== user.id)
                       .map((person) => ({ label: person.fullName, value: person.id })),
                   ]}
@@ -426,6 +472,22 @@ export function AttendancePage(): React.JSX.Element {
                       ) : (
                         <span className="text-ink-400">—</span>
                       )}
+                      {/*
+                        Whether a gap actually counts. A day with no clock-in is unconfirmed
+                        and costs nothing until a refused leave covered it or the manager
+                        said so -- and the reader is told which, or that neither has.
+                      */}
+                      {day.unauthorizedAbsence ? (
+                        <span className="mt-1 block text-xs font-semibold text-danger-500">
+                          {day.unauthorizedAbsence.source === 'REFUSED_LEAVE'
+                            ? 'Unauthorised · leave was refused'
+                            : `Unauthorised · marked by ${day.unauthorizedAbsence.markedBy?.fullName ?? 'their manager'}`}
+                        </span>
+                      ) : day.attendanceStatus === 'ABSENT' ? (
+                        <span className="mt-1 block text-xs text-ink-400">
+                          Unconfirmed · not counted
+                        </span>
+                      ) : null}
                     </Td>
                     <Td label="Note" className="max-w-xs pr-6 text-sm text-ink-500">
                       {/*
@@ -437,8 +499,27 @@ export function AttendancePage(): React.JSX.Element {
                       {day.requiresReview ? (
                         <span className="text-warning-600">Closed automatically · awaiting HR</span>
                       ) : (
-                        (day.note ?? '')
+                        (day.unauthorizedAbsence?.note ?? day.note ?? '')
                       )}
+                      {/*
+                        The manager's call, on their own reports' days. One button that reads
+                        as what it will do, because "mark" and "unmark" on a toggle is a coin
+                        flip somebody has to check the result of.
+                      */}
+                      {marksAbsences && day.attendanceDate < today ? (
+                        <button
+                          type="button"
+                          disabled={markAbsence.isPending}
+                          onClick={() =>
+                            setMark(day, day.unauthorizedAbsence?.source !== 'MANAGER')
+                          }
+                          className="mt-1 block rounded text-xs font-medium text-brand-600 underline decoration-brand-300 underline-offset-4 hover:text-brand-700 disabled:text-ink-300"
+                        >
+                          {day.unauthorizedAbsence?.source === 'MANAGER'
+                            ? 'Withdraw mark'
+                            : 'Mark unauthorised absence'}
+                        </button>
+                      ) : null}
                     </Td>
                   </TableRow>
                 );

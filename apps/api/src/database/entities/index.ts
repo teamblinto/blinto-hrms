@@ -1,4 +1,5 @@
 import { AnnouncementEntity } from './announcement.entity';
+import { AttendanceAbsenceEntity } from './attendance-absence.entity';
 import { AttendancePolicyBreakEntity } from './attendance-policy-break.entity';
 import { AttendancePolicyVersionEntity } from './attendance-policy-version.entity';
 import { AttendancePolicyEntity } from './attendance-policy.entity';
@@ -34,6 +35,7 @@ import { UserPermissionOverrideEntity } from './user-permission-override.entity'
 import { UserEntity } from './user.entity';
 
 export { AnnouncementEntity } from './announcement.entity';
+export { AttendanceAbsenceEntity } from './attendance-absence.entity';
 export { AttendancePolicyBreakEntity } from './attendance-policy-break.entity';
 export { AttendancePolicyVersionEntity } from './attendance-policy-version.entity';
 export { AttendancePolicyEntity } from './attendance-policy.entity';
@@ -93,6 +95,7 @@ export { UserEntity, type User } from './user.entity';
  */
 export const ENTITIES = [
   AnnouncementEntity,
+  AttendanceAbsenceEntity,
   AttendancePolicyBreakEntity,
   AttendancePolicyEntity,
   AttendancePolicyVersionEntity,

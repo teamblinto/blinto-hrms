@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import type {
@@ -37,6 +43,7 @@ import {
   isoWeekday,
 } from '../../common/time/business-date';
 import {
+  AttendanceAbsenceEntity,
   AttendancePolicyEntity,
   AttendancePolicyVersionEntity,
   AttendanceRecordEntity,
@@ -46,6 +53,7 @@ import {
   UserEntity,
 } from '../../database/entities';
 import { AttendanceSource, AttendanceStatus, LeaveRequestStatus } from '../../database/enums';
+import { mayManage } from '../users/leave-approver';
 import { toPersonSummary } from '../users/user.mapper';
 import { UsersService } from '../users/users.service';
 import { AuditAction, AuditService } from '../audit/audit.service';
@@ -129,6 +137,8 @@ export class AttendanceService {
     private readonly policies: Repository<AttendancePolicyEntity>,
     @InjectRepository(HolidayEntity)
     private readonly holidays: Repository<HolidayEntity>,
+    @InjectRepository(AttendanceAbsenceEntity)
+    private readonly absences: Repository<AttendanceAbsenceEntity>,
     private readonly users: UsersService,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
@@ -358,18 +368,32 @@ export class AttendanceService {
     const timezone = await this.settings.timezone();
     const user = await this.users.getById(userId);
 
-    const [records, holidays, leaveDays, versions] = await Promise.all([
+    const [records, holidays, leaveDays, versions, marks] = await Promise.all([
       this.records.find({ where: { userId, attendanceDate: Between(from, to) } }),
       this.holidays.find({ where: { holidayDate: Between(from, to), isActive: true } }),
+      /*
+       * Approved leave, to excuse a day; refused leave, to condemn one. Both come from the
+       * same rows and the same query, and the status on the request says which.
+       */
       this.leaveDays.find({
         where: {
           leaveDate: Between(from, to),
-          leaveRequest: { userId, status: LeaveRequestStatus.APPROVED },
+          leaveRequest: {
+            userId,
+            status: In([LeaveRequestStatus.APPROVED, LeaveRequestStatus.REJECTED]),
+          },
         },
         relations: { leaveRequest: { leaveType: true } },
       }),
       this.policyVersionsFor(user),
+      this.absences.find({
+        where: { userId, absenceDate: Between(from, to) },
+        relations: { markedBy: { department: true, designation: true } },
+      }),
     ]);
+
+    // A weekend inside a leave span is stored with a zero fraction and is not leave.
+    const chargeable = leaveDays.filter((day) => Number(day.dayFraction) > 0);
 
     return fillAttendanceSeries({
       from,
@@ -378,16 +402,131 @@ export class AttendanceService {
       records: records.map(toAttendanceDay),
       holidays: new Map(holidays.map((holiday) => [holiday.holidayDate, holiday.name])),
       leave: new Map(
-        leaveDays
-          // A weekend inside a leave span is stored with a zero fraction and is not leave.
-          .filter((day) => Number(day.dayFraction) > 0)
+        chargeable
+          .filter((day) => day.leaveRequest.status === LeaveRequestStatus.APPROVED)
           .map((day) => [day.leaveDate, day.leaveRequest.leaveType.name]),
+      ),
+      refusedLeaveDates: new Set(
+        chargeable
+          .filter((day) => day.leaveRequest.status === LeaveRequestStatus.REJECTED)
+          .map((day) => day.leaveDate),
+      ),
+      markedAbsences: new Map(
+        marks.map((mark) => [
+          mark.absenceDate,
+          {
+            source: 'MANAGER' as const,
+            markedBy: mark.markedBy ? toPersonSummary(mark.markedBy) : null,
+            note: mark.note,
+          },
+        ]),
       ),
       isWorkingDay: (date) =>
         (policyVersionOn(versions, date)?.workingDays ?? [1, 2, 3, 4, 5]).includes(
           isoWeekday(date),
         ),
     });
+  }
+
+  /**
+   * Records that a day was an unauthorised absence, in the manager's judgement.
+   *
+   * Only the employee's named manager, for the same reason the handover is theirs: they are
+   * the one person who knows whether the day was worked from home, covered by a swap, or
+   * simply not worked. HR and the administrators can see the mark and cannot make it. A
+   * second mark on the same day replaces the first, so correcting a note is not a delete
+   * and a re-mark.
+   *
+   * Any past working day may be marked, including one with a clock-in on it: somebody who
+   * badged in for five minutes and left was not at work, and their manager may say so.
+   */
+  async markAbsence(
+    userId: string,
+    date: string,
+    actor: { id: string },
+    note?: string,
+  ): Promise<AttendanceDay> {
+    await this.assertManages(actor, userId);
+
+    const timezone = await this.settings.timezone();
+
+    if (date >= businessDate(timezone)) {
+      throw new BadRequestException({
+        code: 'ABSENCE_NOT_YET',
+        message: 'A day can only be marked as an absence once it has passed.',
+      });
+    }
+
+    const existing = await this.absences.findOne({ where: { userId, absenceDate: date } });
+
+    await this.absences.save(
+      this.absences.create({
+        ...(existing ? { id: existing.id } : {}),
+        userId,
+        absenceDate: date,
+        markedById: actor.id,
+        note: note?.trim() ? note.trim() : null,
+      }),
+    );
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      action: AuditAction.ATTENDANCE_ABSENCE_MARKED,
+      entityType: 'attendance_absence',
+      entityId: userId,
+      newValues: { date, note: note?.trim() ?? null },
+    });
+
+    return this.dayFor(userId, date);
+  }
+
+  /** Withdraws the mark. The day goes back to unconfirmed and costs nothing. */
+  async unmarkAbsence(userId: string, date: string, actor: { id: string }): Promise<AttendanceDay> {
+    await this.assertManages(actor, userId);
+
+    const removed = await this.absences.delete({ userId, absenceDate: date });
+
+    if (removed.affected) {
+      await this.audit.record({
+        actorUserId: actor.id,
+        action: AuditAction.ATTENDANCE_ABSENCE_UNMARKED,
+        entityType: 'attendance_absence',
+        entityId: userId,
+        oldValues: { date },
+      });
+    }
+
+    return this.dayFor(userId, date);
+  }
+
+  /** Whether this actor is the named manager of this employee, for a read the guard cannot judge. */
+  async manages(actor: { id: string }, employeeId: string): Promise<boolean> {
+    return mayManage(actor.id, await this.users.routeLeaveFor(employeeId));
+  }
+
+  private async assertManages(actor: { id: string }, employeeId: string): Promise<void> {
+    if (!(await this.manages(actor, employeeId))) {
+      throw new ForbiddenException('Only this employee’s manager can mark their absences.');
+    }
+  }
+
+  /** One day of the series, after a mark changed it. */
+  private async dayFor(userId: string, date: string): Promise<AttendanceDay> {
+    const [day] = await this.history(userId, date, date);
+
+    return (
+      day ?? {
+        id: `absent-${date}`,
+        attendanceDate: date,
+        firstClockInAt: null,
+        lastClockOutAt: null,
+        attendanceStatus: null,
+        totalWorkSeconds: 0,
+        requiresReview: false,
+        note: null,
+        unauthorizedAbsence: null,
+      }
+    );
   }
 
   /**
@@ -489,6 +628,7 @@ export class AttendanceService {
             totalWorkSeconds: 0,
             requiresReview: false,
             note: null,
+            unauthorizedAbsence: null,
           };
     });
   }
@@ -1214,6 +1354,8 @@ function toAttendanceDay(record: AttendanceRecordEntity): AttendanceDay {
     totalWorkSeconds: record.totalWorkSeconds,
     requiresReview: record.requiresReview,
     note: record.note,
+    // Attached by the series, which knows about marks and refused leave; a bare record does not.
+    unauthorizedAbsence: null,
   };
 }
 

@@ -1,4 +1,4 @@
-import type { AttendanceDay } from '@repo/types';
+import type { AttendanceDay, UnauthorizedAbsence } from '@repo/types';
 
 import { datesBetween } from '../../common/time/business-date';
 import { AttendanceStatus } from '../../database/enums';
@@ -16,6 +16,15 @@ export interface AttendanceSeriesInput {
   leave: ReadonlyMap<string, string>;
   /** Whether the policy in force on a date calls it a working day. */
   isWorkingDay: (date: string) => boolean;
+  /**
+   * Days the employee's manager marked as unauthorised absences.
+   *
+   * Attached to whichever day the date turns out to be, a record or a gap: a manager may
+   * mark a day somebody clocked in for five minutes on, and that is their call.
+   */
+  markedAbsences?: ReadonlyMap<string, UnauthorizedAbsence>;
+  /** Dates covered by a refused leave request. An absence on one of these is unauthorised. */
+  refusedLeaveDates?: ReadonlySet<string>;
 }
 
 /**
@@ -38,18 +47,40 @@ export interface AttendanceSeriesInput {
  * - **A holiday is a holiday**, named, so a Monday with no record reads as the reason rather
  *   than as somebody not turning up.
  * - **Approved leave is leave**, with the type, for the same reason.
- * - **Anything left is an absence.** A working day, in the past, with nothing recorded and
- *   nothing to excuse it.
+ * - **Anything left is an absence** -- a working day, in the past, with nothing recorded and
+ *   nothing to excuse it -- but an *unconfirmed* one. It costs nothing until either a refused
+ *   leave request covered the day or the manager marked it, and the day carries which.
  */
 export function fillAttendanceSeries(input: AttendanceSeriesInput): AttendanceDay[] {
   const byDate = new Map(input.records.map((record) => [record.attendanceDate, record]));
   const series: AttendanceDay[] = [];
 
+  /**
+   * Why a day is an unauthorised absence, if it is.
+   *
+   * The manager's mark wins over a refused leave when both apply, because it carries a name
+   * and a note; a refused leave counts on its own only for a day with nothing recorded,
+   * since somebody who was refused and came in anyway was not absent.
+   */
+  const unauthorised = (date: string, recorded: boolean): UnauthorizedAbsence | null => {
+    const marked = input.markedAbsences?.get(date);
+
+    if (marked) {
+      return marked;
+    }
+
+    if (!recorded && input.refusedLeaveDates?.has(date)) {
+      return { source: 'REFUSED_LEAVE', markedBy: null, note: null };
+    }
+
+    return null;
+  };
+
   for (const date of datesBetween(input.from, input.to)) {
     const recorded = byDate.get(date);
 
     if (recorded) {
-      series.push(recorded);
+      series.push({ ...recorded, unauthorizedAbsence: unauthorised(date, true) });
       continue;
     }
 
@@ -71,7 +102,10 @@ export function fillAttendanceSeries(input: AttendanceSeriesInput): AttendanceDa
       continue;
     }
 
-    series.push(synthesised(date, AttendanceStatus.ABSENT, null));
+    series.push({
+      ...synthesised(date, AttendanceStatus.ABSENT, null),
+      unauthorizedAbsence: unauthorised(date, false),
+    });
   }
 
   // Newest first, which is how `history` has always answered and how a person reads one.
@@ -96,5 +130,6 @@ function synthesised(date: string, status: AttendanceStatus, note: string | null
     totalWorkSeconds: 0,
     requiresReview: false,
     note,
+    unauthorizedAbsence: null,
   };
 }

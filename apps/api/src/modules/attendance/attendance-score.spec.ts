@@ -12,7 +12,11 @@ import {
   STARTING_SCORE,
 } from './attendance-score';
 
-function day(attendanceStatus: AttendanceStatus, attendanceDate = '2026-09-01'): AttendanceDay {
+function day(
+  attendanceStatus: AttendanceStatus,
+  attendanceDate = '2026-09-01',
+  unauthorised = false,
+): AttendanceDay {
   return {
     id: `day-${attendanceStatus}-${attendanceDate}-${String(Math.random())}`,
     attendanceDate,
@@ -22,7 +26,13 @@ function day(attendanceStatus: AttendanceStatus, attendanceDate = '2026-09-01'):
     totalWorkSeconds: 0,
     requiresReview: false,
     note: null,
+    unauthorizedAbsence: unauthorised ? { source: 'MANAGER', markedBy: null, note: null } : null,
   };
+}
+
+/** A gap the manager confirmed as an absence -- the only kind that costs anything. */
+function absence(attendanceDate = '2026-09-01'): AttendanceDay {
+  return day('ABSENT', attendanceDate, true);
 }
 
 describe('the monthly late allowance', () => {
@@ -92,16 +102,18 @@ describe('the score', () => {
 });
 
 describe('counting a month from its days', () => {
-  it('counts late arrivals and unexcused absences, and nothing else', () => {
+  it('counts late arrivals and confirmed absences, and nothing else', () => {
     /*
-     * Leave, holidays and on-time days are all "nothing to report". The absences are
-     * synthesised days -- a past working day with no record and nothing to excuse it -- which
-     * is why they can be counted at all: a day nobody came in has no row of its own.
+     * Leave, holidays and on-time days are all "nothing to report". The absence that counts
+     * is a gap somebody confirmed -- the manager's mark, or a refused leave over it. A gap on
+     * its own is unconfirmed and costs nothing: a missing clock-in is as often a forgotten
+     * badge as a day off.
      */
     const counts = countMonth([
       day('LATE'),
       day('LATE'),
       day('LATE'),
+      absence(),
       day('ABSENT'),
       day('ON_TIME'),
       day('BUFFER'),
@@ -166,7 +178,7 @@ describe('which days belong to the employment', () => {
 
   it('counts an absence on or after the joining date', () => {
     // Joining on the first means the whole month is theirs to answer for.
-    const counted = countableDays([day('ABSENT', '2026-09-01')], '2026-09-01');
+    const counted = countableDays([absence('2026-09-01')], '2026-09-01');
 
     expect(attendanceScore(countMonth(counted))).toBe(80);
   });
@@ -175,7 +187,7 @@ describe('which days belong to the employment', () => {
     // A clock-in, approved leave or a holiday all count as evidence; the absences before the
     // first of them are dropped rather than invented.
     const counted = countableDays(
-      [day('ABSENT', '2026-09-01'), day('ON_LEAVE', '2026-09-02'), day('ABSENT', '2026-09-03')],
+      [absence('2026-09-01'), day('ON_LEAVE', '2026-09-02'), absence('2026-09-03')],
       null,
     );
 

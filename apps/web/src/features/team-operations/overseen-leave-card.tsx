@@ -5,7 +5,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { SectionHeading } from '@/components/ui/page-header';
-import { EmptyState } from '@/components/ui/states';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { toLeaveRequest } from '@/data/adapters';
 import { useOverseenLeave, useSetLeaveHandover } from '@/data/queries';
@@ -25,13 +24,25 @@ import { formatShortDate } from '@/lib/format';
  * the answer is one of two words and opening a dialog to say "yes" is friction on the thing
  * the score depends on.
  */
-export function OverseenLeaveCard(): React.JSX.Element {
+export function OverseenLeaveCard(): React.JSX.Element | null {
   const overseen = useOverseenLeave();
   const setHandover = useSetLeaveHandover();
   const toast = useToast();
   const [open, setOpen] = useState<LeaveRequest | null>(null);
 
   const rows = (overseen.data ?? []).map(toLeaveRequest);
+
+  /*
+   * Absent entirely when there is nothing to oversee, rather than a card that says so.
+   *
+   * An empty panel here is a standing announcement that there is nothing to announce, and it
+   * sits above the report and the roster somebody actually came for. A failed load is the
+   * one thing still shown, because silence would read as "nothing to oversee" when the
+   * truth is "could not find out".
+   */
+  if (!overseen.isError && (overseen.isPending || rows.length === 0)) {
+    return null;
+  }
 
   function mark(request: LeaveRequest, done: boolean): void {
     setHandover.mutate(
@@ -147,13 +158,6 @@ export function OverseenLeaveCard(): React.JSX.Element {
         <p role="alert" className="px-6 pb-4 text-sm text-danger-500">
           Could not load the leave you oversee. Refresh to try again.
         </p>
-      ) : null}
-
-      {!overseen.isPending && !overseen.isError && rows.length === 0 ? (
-        <EmptyState
-          title="No approved leave to oversee"
-          description="Leave that approves itself under the notice policy, and leave you approve, appears here with its handover."
-        />
       ) : null}
 
       {open ? (

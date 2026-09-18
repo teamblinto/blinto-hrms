@@ -1,6 +1,6 @@
 import type { AttendanceDay } from '@repo/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -28,6 +28,7 @@ function day(
     totalWorkSeconds: recorded ? 9 * 3600 : 0,
     requiresReview: false,
     note,
+    unauthorizedAbsence: null,
   };
 }
 
@@ -177,5 +178,117 @@ describe('the attendance page', () => {
     // For HR the endpoint exports everybody unless told whose; the page must always say.
     expect(exportCall).toBeDefined();
     expect(new URL(exportCall ?? '', 'http://localhost').searchParams.get('userId')).toBe(hr.id);
+  });
+
+  it('labels a gap as unconfirmed, and says why a counted absence counts', async () => {
+    /*
+     * A day with no clock-in costs nothing on its own -- a missing badge is as often a
+     * forgotten one -- so the page says so, and says what would make it count.
+     */
+    mockApi({
+      user: ME,
+      routes: {
+        [`/attendance/users/${ME.id}`]: [
+          day('2026-09-08', 'ABSENT'),
+          {
+            ...day('2026-09-07', 'ABSENT'),
+            unauthorizedAbsence: { source: 'REFUSED_LEAVE', markedBy: null, note: null },
+          },
+        ],
+      },
+    });
+    renderAt('/attendance');
+
+    expect(await screen.findByText('Unconfirmed · not counted')).toBeInTheDocument();
+    expect(screen.getByText('Unauthorised · leave was refused')).toBeInTheDocument();
+    // An employee reading their own days gets no mark button.
+    expect(
+      screen.queryByRole('button', { name: /Mark unauthorised absence/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('lets a manager mark one of their own reports’ days, and withdraw the mark', async () => {
+    const manager = buildUser('EMPLOYEE', {
+      id: '99999999-9999-4999-8999-999999999999',
+      permissions: [...buildUser('EMPLOYEE').permissions, 'leave:approve:reports'],
+    });
+    const report = {
+      id: '77777777-7777-4777-8777-777777777777',
+      employeeId: 'EMP-0007',
+      employeeCode: 'BLT-0007',
+      firstName: 'Mukta',
+      lastName: 'Rahman',
+      fullName: 'Mukta Rahman',
+      designation: null,
+      department: null,
+      avatarUrl: null,
+    };
+
+    mockApi({
+      user: manager,
+      routes: {
+        '/users/reports': [report],
+        [`/attendance/users/${report.id}`]: [
+          {
+            ...day('2026-09-07', 'ABSENT'),
+            unauthorizedAbsence: { source: 'MANAGER', markedBy: null, note: 'No word all day.' },
+          },
+          day('2026-09-08', 'ABSENT'),
+        ],
+        [`/attendance/users/${report.id}/absences/2026-09-08`]: day('2026-09-08', 'ABSENT'),
+        [`/attendance/users/${manager.id}`]: [],
+      },
+    });
+    renderAt(`/attendance?employee=${report.id}`);
+
+    // The picker offers the manager their reports, though they hold no workforce list.
+    expect(await screen.findByRole('option', { name: 'Mukta Rahman' })).toBeInTheDocument();
+    expect(await screen.findByText('No word all day.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Withdraw mark' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Mark unauthorised absence' }));
+
+    await waitFor(() => {
+      const call = vi
+        .mocked(fetch)
+        .mock.calls.find(
+          ([url, init]) =>
+            requestedUrl(url).endsWith(`/absences/2026-09-08`) && init?.method === 'PUT',
+        );
+
+      expect(call).toBeDefined();
+    });
+  });
+
+  it('shows HR the marks without offering the button', async () => {
+    // HR reads anybody and marks nobody: the judgement is the manager's.
+    const report = {
+      id: '77777777-7777-4777-8777-777777777777',
+      employeeId: 'EMP-0007',
+      employeeCode: 'BLT-0007',
+      firstName: 'Mukta',
+      lastName: 'Rahman',
+      fullName: 'Mukta Rahman',
+      designation: null,
+      department: null,
+      avatarUrl: null,
+    };
+    const hr = buildUser('HR');
+
+    mockApi({
+      user: hr,
+      routes: {
+        '/users': { items: [report], total: 1, page: 1, pageSize: 100, totalPages: 1 },
+        '/users/reports': [],
+        [`/attendance/users/${report.id}`]: [day('2026-09-08', 'ABSENT')],
+        [`/attendance/users/${hr.id}`]: [],
+      },
+    });
+    renderAt(`/attendance?employee=${report.id}`);
+
+    expect(await screen.findByText('Unconfirmed · not counted')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Mark unauthorised absence/ }),
+    ).not.toBeInTheDocument();
   });
 });

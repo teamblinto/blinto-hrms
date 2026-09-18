@@ -225,4 +225,12 @@ describe('the leave a manager oversees', () => {
       within(dialog).queryByRole('button', { name: 'Cancel this leave' }),
     ).not.toBeInTheDocument();
   });
+
+  it('is not there at all when there is nothing to oversee', async () => {
+    // An empty panel above the report and the roster is a screenful saying nothing.
+    renderTeamOperations([]);
+
+    expect(await screen.findByRole('heading', { name: 'Leave Requests' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Leave You Oversee' })).not.toBeInTheDocument();
+  });
 });
