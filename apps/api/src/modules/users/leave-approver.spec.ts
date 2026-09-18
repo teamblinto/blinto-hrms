@@ -83,32 +83,29 @@ describe('deciding your own request', () => {
 });
 
 describe('who may oversee leave that approved itself', () => {
-  it('is the employee’s own manager, and nobody else with the same capability', () => {
+  it('is the employee’s own manager, and nobody else', () => {
     const route = routeLeaveApproval(REPORT, MANAGER);
 
-    expect(mayManage('TEAM', MANAGER, route)).toBe(true);
-    expect(mayManage('TEAM', 'another-manager', route)).toBe(false);
-  });
-
-  it('is not HR, even though HR could have decided it', () => {
+    expect(mayManage(MANAGER, route)).toBe(true);
+    expect(mayManage('another-manager', route)).toBe(false);
     /*
-     * The narrowing this function exists for. HR and the administrators are told that the
-     * leave happened; the handover question and the power to move or call it off belong to
-     * the one person responsible for the work. Holding the whole approval queue does not make
-     * somebody everybody's manager.
+     * Not HR, even though HR is told the leave happened and can read it. The handover
+     * question, and the power to move or call off a leave, belong to the one person
+     * responsible for the work; holding the whole approval queue does not make somebody
+     * everybody's manager.
      */
-    expect(mayManage('ALL', HR_USER, routeLeaveApproval(REPORT, MANAGER))).toBe(false);
+    expect(mayManage(HR_USER, route)).toBe(false);
   });
 
-  it('falls back to HR for somebody with no manager named', () => {
-    // Their leave routes to HR, so HR is their manager for this purpose. Leaving it to nobody
-    // would mean a leave with a handover question nobody could answer.
-    expect(mayManage('ALL', HR_USER, routeLeaveApproval(REPORT, null))).toBe(true);
-    expect(mayManage('TEAM', MANAGER, routeLeaveApproval(REPORT, null))).toBe(false);
+  it('has no fallback for somebody with no manager named', () => {
+    // Nobody to hand work over to, so the question does not exist for them rather than
+    // falling to HR. Their requests still route to HR for the decision itself.
+    expect(mayManage(HR_USER, routeLeaveApproval(REPORT, null))).toBe(false);
+    expect(mayDecide('ALL', HR_USER, routeLeaveApproval(REPORT, null))).toBe(true);
   });
 
   it('lets somebody who is their own manager oversee their own leave', () => {
-    expect(mayManage('TEAM', FOUNDER, routeLeaveApproval(FOUNDER, FOUNDER))).toBe(true);
-    expect(mayManage('ALL', HR_USER, routeLeaveApproval(FOUNDER, FOUNDER))).toBe(false);
+    expect(mayManage(FOUNDER, routeLeaveApproval(FOUNDER, FOUNDER))).toBe(true);
+    expect(mayManage(HR_USER, routeLeaveApproval(FOUNDER, FOUNDER))).toBe(false);
   });
 });

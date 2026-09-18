@@ -70,6 +70,7 @@ import {
   outOfPolicyReason,
   policyVerdict,
 } from './leave-policy';
+import { hasDistinctManager } from './handover-state';
 import { isProposalPending, proposalOutcome } from './proposal-state';
 import { leaveYearStart } from './working-calendar';
 import { UsersService } from '../users/users.service';
@@ -518,30 +519,23 @@ export class LeaveService {
   async oversees(actor: LeaveApprover, employeeId: string): Promise<boolean> {
     const route = await this.users.routeLeaveFor(employeeId);
 
-    return mayManage(leaveApprovalScope(actor.permissions), actor.id, route);
+    return mayManage(actor.id, route);
   }
 
   /**
-   * The people whose leave this actor oversees.
+   * The people whose leave this actor oversees: their reports, and nobody else.
    *
-   * For a manager, their reports. For HR -- anybody holding the whole queue -- their own
-   * reports plus everybody with no manager named, whose leave falls to them. *Not* the whole
-   * organisation: holding the whole approval capability does not make somebody everybody's
-   * manager, and the list, the queue and the decision all read this one answer so they
-   * cannot disagree about who that is.
+   * *Not* the whole organisation for HR, and not the unmanaged either. Holding the approval
+   * capability does not make somebody anybody's manager, and the handover, the suggested
+   * dates and the manager's cancellation are a manager's alone. The list, the history page
+   * and the oversight rule all read this one answer so they cannot disagree about who that is.
    */
   private async overseenIds(actor: LeaveApprover): Promise<string[]> {
-    const scope = leaveApprovalScope(actor.permissions);
-
-    if (scope === 'NONE') {
+    if (leaveApprovalScope(actor.permissions) === 'NONE') {
       return [];
     }
 
-    const reports = await this.users.reportIdsOf(actor.id);
-
-    return scope === 'ALL'
-      ? [...new Set([...reports, ...(await this.users.unmanagedIds())])]
-      : reports;
+    return this.users.reportIdsOf(actor.id);
   }
 
   /**
@@ -1215,6 +1209,22 @@ export class LeaveService {
         throw new BadRequestException({
           code: 'LEAVE_HANDOVER_NOT_REQUIRED',
           message: `${leaveType.name} needs no handover, so there is nothing to record.`,
+        });
+      }
+
+      if (request.policyExempt) {
+        throw new BadRequestException({
+          code: 'LEAVE_HANDOVER_NOT_REQUIRED',
+          message: 'This leave was filed before the notice policy existed, so it is not scored.',
+        });
+      }
+
+      const route = await this.users.routeLeaveFor(request.userId);
+
+      if (route.to !== 'MANAGER') {
+        throw new BadRequestException({
+          code: 'LEAVE_HANDOVER_NOT_REQUIRED',
+          message: 'Nobody is named as this employee’s manager, so there is no handover to record.',
         });
       }
 
@@ -2164,18 +2174,24 @@ export class LeaveService {
   /**
    * Which requests belong in this person's queue, or null when none do.
    *
-   * The same set as {@link overseenIds}, because deciding and overseeing are the same
-   * relationship: a manager's reports, and for HR the people whose leave falls to them
-   * because nobody manages them. HR no longer sees a managed employee's request here --
-   * they read it on the history page, where it is news rather than a task, since the
-   * decision is the manager's. Their own request is left out unless they are their own
-   * manager, which the self-review rule refuses anyway.
+   * A manager's reports; and for HR, whoever holds the whole capability, the people whose
+   * leave falls to them because nobody manages them. HR does not see a managed employee's
+   * request here -- they read it on the history page, where it is news rather than a task,
+   * since the decision is the manager's. Their own request is left out unless they are their
+   * own manager, which the self-review rule refuses anyway.
    */
   private async queueScope(
     actor: LeaveApprover,
   ): Promise<FindOptionsWhere<LeaveRequestEntity> | null> {
+    const scope = leaveApprovalScope(actor.permissions);
+
+    if (scope === 'NONE') {
+      return null;
+    }
+
     const own = await this.users.routeLeaveFor(actor.id);
-    const people = (await this.overseenIds(actor)).filter(
+    const fallback = scope === 'ALL' ? await this.users.unmanagedIds() : [];
+    const people = [...new Set([...(await this.overseenIds(actor)), ...fallback])].filter(
       (id) => id !== actor.id || mayDecideOwn(own, actor.id),
     );
 
@@ -2244,7 +2260,7 @@ export class LeaveService {
   private async assertMayManage(request: LeaveRequestEntity, actor: LeaveApprover): Promise<void> {
     const route = await this.users.routeLeaveFor(request.userId);
 
-    if (!mayManage(leaveApprovalScope(actor.permissions), actor.id, route)) {
+    if (!mayManage(actor.id, route)) {
       throw new ForbiddenException('Only this employee’s manager can act on their leave.');
     }
   }
@@ -2432,6 +2448,13 @@ function toCancellation(request: LeaveRequestEntity): LeaveRequestResponse['canc
  */
 function toHandover(request: LeaveRequestEntity): LeaveRequestResponse['handover'] {
   if (!request.leaveType.requiresHandover || request.status !== LeaveRequestStatus.APPROVED) {
+    return null;
+  }
+
+  // Nobody to hand work over to, so no question and no deduction: somebody with no manager
+  // named, or somebody who is their own. HR is not a stand-in for either. Nor is the question
+  // asked of leave filed before the policy existed.
+  if (!hasDistinctManager(request) || request.policyExempt) {
     return null;
   }
 

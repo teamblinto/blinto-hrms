@@ -41,10 +41,9 @@ export function routeLeaveApproval(requesterId: string, managerUserId: string | 
  * the leave of somebody who reports to a different manager. The capability opens the
  * endpoint; the route decides the request.
  *
- * HR and the administrators are deliberately *not* an override here. They hold `ALL` and
- * are told about every request, but the decision on a managed employee's leave belongs to
- * the person responsible for the work -- the same rule as {@link mayManage}, because it is
- * the same relationship. What `ALL` still decides is the leave of anybody with no manager
+ * HR and the administrators are deliberately *not* an override for a managed employee. They
+ * hold `ALL` and are told about every request, but the decision belongs to the person
+ * responsible for the work. What `ALL` still decides is the leave of anybody with no manager
  * named, which routes to HR and would otherwise have nobody to answer it. A manager who is
  * away is handled by naming another manager, not by HR reaching past them.
  */
@@ -53,7 +52,11 @@ export function mayDecide(scope: LeaveApprovalScope, actorId: string, route: Lea
     return false;
   }
 
-  return mayManage(scope, actorId, route);
+  if (route.to === 'HR') {
+    return scope === 'ALL';
+  }
+
+  return mayManage(actorId, route);
 }
 
 /**
@@ -70,26 +73,20 @@ export function mayDecideOwn(route: LeaveRoute, actorId: string): boolean {
 }
 
 /**
- * Whether this actor may oversee leave that approved itself.
+ * Whether this actor may oversee this employee's leave: mark the handover, suggest other
+ * dates, call it off.
  *
- * Narrower than {@link mayDecide}, and that is the whole point. Auto-approved leave is
- * announced to HR and to the administrators so they know it happened, but the actions on it
- * -- proposing a change, cancelling it, recording the handover -- belong to the one person
- * who knows what the absence costs the work. Holding `ALL` does not make somebody everybody's
- * manager, so HR seeing a leave is not HR moving it.
- *
- * The exception is an employee with no manager named. Their leave routes to HR, so HR *is*
- * their manager for this purpose; leaving it to nobody would mean a leave with no handover
- * question and no way to raise one.
+ * Narrower than {@link mayDecide}, and that is the whole point. These belong to the one
+ * person who knows what the absence costs the work -- the employee's named manager -- and
+ * to nobody else, whatever they hold. HR and the administrators are told about the leave;
+ * they do not get its controls. There is no fallback: somebody with no manager named has
+ * nobody to hand work over to, so the handover question does not exist for them rather than
+ * falling to HR.
  */
-export function mayManage(scope: LeaveApprovalScope, actorId: string, route: LeaveRoute): boolean {
+export function mayManage(actorId: string, route: LeaveRoute): boolean {
   if (route.to === 'MANAGER') {
     return route.managerUserId === actorId;
   }
 
-  if (route.to === 'SELF') {
-    return route.userId === actorId;
-  }
-
-  return scope === 'ALL';
+  return route.to === 'SELF' && route.userId === actorId;
 }
