@@ -86,14 +86,16 @@ export function LeaveScoreCard({
           </p>
         </div>
 
-        <span
-          className={cn('shrink-0 rounded-2xl bg-white px-4 py-2 ring-1 tabular-nums', tone.ring)}
-        >
-          <span className={cn('font-display text-3xl leading-none font-semibold', tone.value)}>
-            {score.score}
+        {/* The figure, and beneath it the rules it was counted by: top right, as asked. */}
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          <span className={cn('rounded-2xl bg-white px-4 py-2 ring-1 tabular-nums', tone.ring)}>
+            <span className={cn('font-display text-3xl leading-none font-semibold', tone.value)}>
+              {score.score}
+            </span>
+            <span className="ml-1 text-sm text-ink-400">/ 100</span>
           </span>
-          <span className="ml-1 text-sm text-ink-400">/ 100</span>
-        </span>
+          <LeavePolicyLink />
+        </div>
       </div>
 
       <ul className="flex flex-col gap-1.5">
@@ -120,18 +122,14 @@ export function LeaveScoreCard({
         ))}
       </ul>
 
-      <div className="flex flex-wrap items-center gap-4">
-        {seesEveryone ? (
-          <Link
-            to={ROUTES.leaveScores}
-            className="rounded-lg border border-line-200 bg-white px-2.5 py-1.5 text-sm font-medium text-ink-500 shadow-card transition-all duration-200 ease-out hover:border-brand-200 hover:text-brand-600"
-          >
-            See everyone’s scores
-          </Link>
-        ) : null}
-        {/* The rules behind the number, for whoever is about to dispute it. */}
-        <LeavePolicyLink />
-      </div>
+      {seesEveryone ? (
+        <Link
+          to={ROUTES.leaveScores}
+          className="self-start rounded-lg border border-line-200 bg-white px-2.5 py-1.5 text-sm font-medium text-ink-500 shadow-card transition-all duration-200 ease-out hover:border-brand-200 hover:text-brand-600"
+        >
+          See everyone’s scores
+        </Link>
+      ) : null}
     </Card>
   );
 }
