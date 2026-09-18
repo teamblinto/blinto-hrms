@@ -72,7 +72,17 @@ export function LeaveRequestDialog({
   const toast = useToast();
 
   const isOwner = request.employeeId === user.id;
-  const isManager = request.manager ? request.manager.id === user.id : can(user, 'leave:approve');
+  /*
+   * Their named manager, and nobody else. HR and the administrators read the leave; the
+   * handover, the suggested dates and the manager's cancellation are not theirs, whatever
+   * they hold -- and somebody with no manager named has nobody to hand over to.
+   */
+  const isManager = request.manager?.id === user.id;
+  /*
+   * Who decides a request that is still pending. The manager; or HR for somebody with no
+   * manager named, whose request would otherwise have nobody to answer it.
+   */
+  const isApprover = request.manager ? isManager : can(user, 'leave:approve');
   const approved = request.status === 'approved';
 
   const editable = request.status === 'pending' && isOwner;
@@ -91,7 +101,7 @@ export function LeaveRequestDialog({
    * request here as news, with the manager named, and the server would refuse them the
    * buttons in any case.
    */
-  const decides = isManager && !isOwner && request.status === 'pending';
+  const decides = isApprover && !isOwner && request.status === 'pending';
   const proposalPending = request.proposal?.outcome === 'PENDING';
 
   const [leaveTypeId, setLeaveTypeId] = useState(request.leaveTypeId);

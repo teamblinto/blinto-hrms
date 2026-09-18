@@ -173,6 +173,16 @@ export class LeaveRequestEntity {
   @Column({ type: 'boolean', default: false })
   autoApproved!: boolean;
 
+  /**
+   * Filed before the notice policy existed, and so outside the leave score.
+   *
+   * Set once, by the migration that introduced the policy, on every request that already
+   * existed. Nothing sets it afterwards: the policy is for future requests, and this is how
+   * the score knows which those are without a cutoff date that would differ per deployment.
+   */
+  @Column({ type: 'boolean', default: false })
+  policyExempt!: boolean;
+
   /*
    * The handover, and the manager's proposed change.
    *
