@@ -116,7 +116,6 @@ export function LeavePolicyDialog({ onClose, open }: LeavePolicyDialogProps): Re
                     ) : (
                       <Badge tone="neutral">Manager decides</Badge>
                     )}
-                    {type.requiresHandover ? null : <Badge tone="neutral">No handover</Badge>}
                   </p>
                   <p className="mt-1.5 text-sm text-ink-600">{rule.headline}</p>
                   {rule.bands.length > 0 ? (
@@ -167,11 +166,10 @@ export function LeavePolicyDialog({ onClose, open }: LeavePolicyDialogProps): Re
             you.
           </PolicyPoint>
           <PolicyPoint>
-            <strong>Record the handover.</strong> Every leave needs your work handed over, except
-            the types marked “No handover” above. Only your named manager marks Yes or No, once the
-            leave is approved, and can change it at any time. It starts as No. HR and the
-            administrators can see it but cannot mark it, and if nobody is named as your manager the
-            question is not asked.
+            <strong>Record the handover.</strong> Every leave except sick leave needs your work
+            handed over. Only your named manager marks Yes or No, once the leave is approved, and
+            can change it at any time. It starts as No. HR and the administrators can see it but
+            cannot mark it, and if nobody is named as your manager the question is not asked.
           </PolicyPoint>
         </PolicySection>
 

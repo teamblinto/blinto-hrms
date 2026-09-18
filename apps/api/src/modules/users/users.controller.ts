@@ -291,6 +291,23 @@ export class UsersController {
     return (await this.users.directory()).map((person) => toPersonSummary(person));
   }
 
+  /**
+   * The people who report to the caller, for a manager's pickers.
+   *
+   * A manager does not hold the workforce list, and does not need it: the attendance screen
+   * offers them their own reports and nobody else, which is exactly the set the server would
+   * let them read. Themselves excluded, even when they are their own manager -- every picker
+   * that uses this already puts the caller first.
+   */
+  @Get('reports')
+  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @ApiOperation({ summary: 'Your direct reports, for pickers' })
+  async reports(@CurrentUser() actor: RequestUser): Promise<PersonSummary[]> {
+    return (await this.users.reportsOf(actor.id))
+      .filter((person) => person.id !== actor.id)
+      .map((person) => toPersonSummary(person));
+  }
+
   @Get('me')
   @Permissions(Permission.USER_READ_SELF)
   @ApiOperation({ summary: 'Your own profile' })

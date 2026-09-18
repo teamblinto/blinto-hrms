@@ -476,6 +476,9 @@ export const employeesApi = {
    */
   directory: (): Promise<PersonSummary[]> => apiRequest('/users/directory'),
 
+  /** The people who report to the signed-in person, for a manager's pickers. */
+  reports: (): Promise<PersonSummary[]> => apiRequest('/users/reports'),
+
   setManager: (id: string, managerUserId: string | null): Promise<AuthenticatedUser> =>
     apiRequest(`/users/${id}/manager`, { method: 'PATCH', body: { managerUserId } }),
 
@@ -532,6 +535,23 @@ export const scoresApi = {
 
   everyone: (month?: string): Promise<AttendanceScore[]> =>
     apiRequest('/attendance/scores', { query: month ? { month } : {} }),
+};
+
+/**
+ * A manager's mark on a report's day: an unauthorised absence, in their judgement.
+ *
+ * A day with no clock-in costs nothing on its own; this is what makes it count. The
+ * employee's named manager only, which the server enforces.
+ */
+export const absencesApi = {
+  mark: (userId: string, date: string, note?: string): Promise<AttendanceDay> =>
+    apiRequest(`/attendance/users/${userId}/absences/${date}`, {
+      method: 'PUT',
+      body: { ...(note ? { note } : {}) },
+    }),
+
+  unmark: (userId: string, date: string): Promise<AttendanceDay> =>
+    apiRequest(`/attendance/users/${userId}/absences/${date}`, { method: 'DELETE' }),
 };
 
 export const todayApi = {

@@ -25,6 +25,7 @@ function buildDay(overrides: Partial<AttendanceDay> = {}): AttendanceDay {
     totalWorkSeconds: 8 * 3600,
     requiresReview: false,
     note: null,
+    unauthorizedAbsence: null,
     ...overrides,
   };
 }

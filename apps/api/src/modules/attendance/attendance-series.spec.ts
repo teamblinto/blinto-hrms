@@ -17,6 +17,7 @@ function recorded(date: string, status: AttendanceStatus): AttendanceDay {
     totalWorkSeconds: 8 * 3600,
     requiresReview: false,
     note: null,
+    unauthorizedAbsence: null,
   };
 }
 
@@ -64,8 +65,10 @@ describe('filling an attendance history', () => {
       }),
     );
 
-    expect(series.find((day) => day.attendanceDate === '2026-08-05')).toBe(holidayRow);
-    expect(series.find((day) => day.attendanceDate === '2026-08-08')).toBe(saturdayRow);
+    // Equal in every field: the record is the truth of the day, and the series only adds
+    // whether anybody has since condemned it, which here nobody has.
+    expect(series.find((day) => day.attendanceDate === '2026-08-05')).toEqual(holidayRow);
+    expect(series.find((day) => day.attendanceDate === '2026-08-08')).toEqual(saturdayRow);
   });
 
   it('names a holiday and a leave day rather than calling either an absence', () => {
@@ -103,5 +106,73 @@ describe('filling an attendance history', () => {
     expect(absent?.id).toBe('absent-2026-08-03');
     expect(absent?.totalWorkSeconds).toBe(0);
     expect(absent?.firstClockInAt).toBeNull();
+  });
+
+  it('leaves a gap unconfirmed: an absence, but not one that counts', () => {
+    // A missing clock-in is as often a forgotten badge as a day off, so on its own it
+    // condemns nobody.
+    const [monday] = fillAttendanceSeries(build({ from: '2026-08-03', to: '2026-08-03' }));
+
+    expect(monday?.attendanceStatus).toBe(AttendanceStatus.ABSENT);
+    expect(monday?.unauthorizedAbsence).toBeNull();
+  });
+
+  it('counts a gap covered by a refused leave request as unauthorised', () => {
+    const [monday] = fillAttendanceSeries(
+      build({
+        from: '2026-08-03',
+        to: '2026-08-03',
+        refusedLeaveDates: new Set(['2026-08-03']),
+      }),
+    );
+
+    expect(monday?.unauthorizedAbsence).toEqual({
+      source: 'REFUSED_LEAVE',
+      markedBy: null,
+      note: null,
+    });
+  });
+
+  it('does not condemn somebody who was refused leave and came in anyway', () => {
+    const [monday] = fillAttendanceSeries(
+      build({
+        from: '2026-08-03',
+        to: '2026-08-03',
+        records: [recorded('2026-08-03', AttendanceStatus.ON_TIME)],
+        refusedLeaveDates: new Set(['2026-08-03']),
+      }),
+    );
+
+    expect(monday?.unauthorizedAbsence).toBeNull();
+  });
+
+  it('carries the manager’s mark, with who and why, and lets it win over a refused leave', () => {
+    const mark = { source: 'MANAGER' as const, markedBy: null, note: 'No word all day.' };
+    const [monday] = fillAttendanceSeries(
+      build({
+        from: '2026-08-03',
+        to: '2026-08-03',
+        refusedLeaveDates: new Set(['2026-08-03']),
+        markedAbsences: new Map([['2026-08-03', mark]]),
+      }),
+    );
+
+    expect(monday?.unauthorizedAbsence).toEqual(mark);
+  });
+
+  it('attaches a manager’s mark to a day that has a record on it', () => {
+    // Five minutes badged in is the manager's call to make.
+    const mark = { source: 'MANAGER' as const, markedBy: null, note: null };
+    const [monday] = fillAttendanceSeries(
+      build({
+        from: '2026-08-03',
+        to: '2026-08-03',
+        records: [recorded('2026-08-03', AttendanceStatus.ON_TIME)],
+        markedAbsences: new Map([['2026-08-03', mark]]),
+      }),
+    );
+
+    expect(monday?.attendanceStatus).toBe(AttendanceStatus.ON_TIME);
+    expect(monday?.unauthorizedAbsence).toEqual(mark);
   });
 });

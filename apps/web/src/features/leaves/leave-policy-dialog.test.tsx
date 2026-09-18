@@ -97,7 +97,8 @@ describe('the leave policy guide', () => {
     const sick = within(dialog).getByTestId('policy-SICK');
 
     expect(within(sick).getByText('Auto-approved')).toBeInTheDocument();
-    expect(within(sick).getByText('No handover')).toBeInTheDocument();
+    // Whether a type needs a handover is the manager's business, not a tag on the guide.
+    expect(within(sick).queryByText('No handover')).not.toBeInTheDocument();
 
     expect(
       within(within(dialog).getByTestId('policy-MATERNITY')).getByText('Manager decides'),

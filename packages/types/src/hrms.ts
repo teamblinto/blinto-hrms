@@ -315,6 +315,23 @@ export interface AttendanceDay {
   totalWorkSeconds: number;
   requiresReview: boolean;
   note: string | null;
+  /**
+   * Why this day counts as an unauthorised absence, or null when it does not.
+   *
+   * A day with no clock-in is only an *unconfirmed* absence: it costs nothing on its own,
+   * because a missing badge is as often a forgotten one. It becomes unauthorised -- and costs
+   * twenty points -- when a refused leave request covered it, or when the employee's manager
+   * looked at it and said so. This carries which.
+   */
+  unauthorizedAbsence: UnauthorizedAbsence | null;
+}
+
+export interface UnauthorizedAbsence {
+  /** `REFUSED_LEAVE`: a rejected request covered the day. `MANAGER`: the manager marked it. */
+  source: 'REFUSED_LEAVE' | 'MANAGER';
+  /** Who marked it, for a manager's mark. Null for a refused leave. */
+  markedBy: PersonSummary | null;
+  note: string | null;
 }
 
 /** The dashboard's "Today's Status" card. */

@@ -22,7 +22,7 @@ export const FREE_LATE_ARRIVALS = 2;
 export const PENALTY = {
   /** Per late arrival beyond the monthly allowance. */
   excessLate: 10,
-  /** Per working day with no clock-in and no approved leave. */
+  /** Per day confirmed as an unauthorised absence: refused leave, or the manager's mark. */
   unauthorizedAbsence: 20,
   /** Per violation recorded against the person by hand. */
   otherViolation: 10,
@@ -31,7 +31,7 @@ export const PENALTY = {
 export interface ScoreCounts {
   /** Every late arrival in the month, allowance included. */
   lateCount: number;
-  /** Working days missed with nothing to excuse them. */
+  /** Days confirmed as unauthorised absences. An unconfirmed gap is not one. */
   unauthorizedAbsenceCount: number;
   /** Anything else recorded against them. Zero until something records one. */
   otherViolationCount: number;
@@ -71,16 +71,16 @@ export function attendanceScore(counts: ScoreCounts): number {
 /**
  * Counts one person's month from the days themselves.
  *
- * Read from the filled series rather than from the stored records, and that is the whole
- * reason absences count at all: a day nobody came in has no row, so counting rows would
- * report a perfect month for somebody who never appeared. The series synthesises exactly the
- * days that are missing and unexcused -- a past working day, no holiday, no approved leave --
- * which is the definition of an unauthorised absence.
+ * Read from the filled series rather than from the stored records, so a day nobody came in
+ * is a line that can be judged rather than a row that does not exist. But a gap is not, on
+ * its own, an absence that costs anything: a missing clock-in is as often a forgotten badge
+ * as a day off. What counts is a day the series marks as *unauthorised* -- covered by a
+ * refused leave request, or marked by the employee's manager -- and nothing else.
  */
 export function countMonth(days: readonly AttendanceDay[], otherViolationCount = 0): ScoreCounts {
   return {
     lateCount: days.filter((day) => day.attendanceStatus === 'LATE').length,
-    unauthorizedAbsenceCount: days.filter((day) => day.attendanceStatus === 'ABSENT').length,
+    unauthorizedAbsenceCount: days.filter((day) => day.unauthorizedAbsence !== null).length,
     otherViolationCount,
   };
 }

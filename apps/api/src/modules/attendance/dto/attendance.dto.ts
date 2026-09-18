@@ -83,3 +83,13 @@ export class ScoreQueryDto {
   @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month must look like 2026-09.' })
   month?: string;
 }
+
+/** A manager marking a day as an unauthorised absence. */
+export class MarkAbsenceDto {
+  /** Why, in the manager's words. Optional, and shown to the employee. */
+  @ApiPropertyOptional({ example: 'No word all day, and nothing in the calendar.', maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  note?: string;
+}
