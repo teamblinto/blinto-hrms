@@ -64,9 +64,11 @@ export class NotificationDispatcher {
 
   @OnEvent(NotificationEvent.LEAVE_REQUESTED)
   async onLeaveRequested(event: LeaveRequestedEvent): Promise<void> {
-    // Whoever decides it, and nobody else: their team lead, or HR for somebody outside a
-    // team. A colleague's leave request is not other employees' business, and the requester
-    // does not need telling what they just filed.
+    // Whoever decides it -- their manager, or HR for somebody with none -- and HR and the
+    // administrators besides, who are told rather than asked: the decision is the manager's,
+    // but a request outside the policy is something the organisation should know exists. A
+    // colleague's leave request is not other employees' business, and the requester does not
+    // need telling what they just filed.
     await this.notifications.publish({
       category: NotificationCategory.LEAVE,
       type: NotificationType.LEAVE_REQUESTED,
@@ -75,7 +77,7 @@ export class NotificationDispatcher {
       entityType: 'leave_request',
       entityId: event.requestId,
       actorUserId: event.userId,
-      recipientIds: await this.audience.leaveApprovers(event.userId),
+      recipientIds: await this.audience.leaveOverseers(event.userId),
     });
   }
 

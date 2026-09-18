@@ -37,27 +37,23 @@ export function routeLeaveApproval(requesterId: string, managerUserId: string | 
 /**
  * Whether this actor may decide this request.
  *
- * `ALL` covers everything, which is the override HR and administrators keep: a manager goes
- * on leave, leaves the company, or is simply slow, and a request nobody senior could reach
- * would sit there. `TEAM` is exactly the requests routed to this actor -- their own reports,
- * and their own request when they are their own manager.
+ * The employee's manager, and nobody else with the same capability: a manager may not decide
+ * the leave of somebody who reports to a different manager. The capability opens the
+ * endpoint; the route decides the request.
  *
- * A manager may not decide the leave of somebody who reports to a different manager, even
- * though both hold the same capability. The capability opens the endpoint; the route decides
- * the request.
+ * HR and the administrators are deliberately *not* an override here. They hold `ALL` and
+ * are told about every request, but the decision on a managed employee's leave belongs to
+ * the person responsible for the work -- the same rule as {@link mayManage}, because it is
+ * the same relationship. What `ALL` still decides is the leave of anybody with no manager
+ * named, which routes to HR and would otherwise have nobody to answer it. A manager who is
+ * away is handled by naming another manager, not by HR reaching past them.
  */
 export function mayDecide(scope: LeaveApprovalScope, actorId: string, route: LeaveRoute): boolean {
-  if (scope === 'ALL') {
-    return true;
-  }
-
-  if (scope !== 'TEAM') {
+  if (scope === 'NONE') {
     return false;
   }
 
-  return route.to === 'MANAGER'
-    ? route.managerUserId === actorId
-    : route.to === 'SELF' && route.userId === actorId;
+  return mayManage(scope, actorId, route);
 }
 
 /**

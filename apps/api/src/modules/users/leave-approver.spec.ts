@@ -25,20 +25,26 @@ describe('routing a leave request', () => {
 });
 
 describe('who may decide', () => {
-  it('lets HR decide anything routed to a manager', () => {
-    // The override that keeps a request from being stuck behind a manager who is away.
-    expect(mayDecide('ALL', HR_USER, routeLeaveApproval(REPORT, MANAGER))).toBe(true);
-    expect(mayDecide('ALL', HR_USER, routeLeaveApproval(REPORT, null))).toBe(true);
-  });
-
   it('lets a manager decide their own reports and nobody else’s', () => {
-    expect(mayDecide('TEAM', MANAGER, routeLeaveApproval(REPORT, MANAGER))).toBe(true);
-    // Another manager's report, and the same capability: the capability opens the endpoint,
-    // the route decides the request.
-    expect(mayDecide('TEAM', MANAGER, routeLeaveApproval('other', 'manager-2'))).toBe(false);
+    const route = routeLeaveApproval(REPORT, MANAGER);
+
+    expect(mayDecide('TEAM', MANAGER, route)).toBe(true);
+    expect(mayDecide('TEAM', 'another-manager', route)).toBe(false);
   });
 
-  it('refuses a manager the requests that fall back to HR', () => {
+  it('does not let HR decide a request routed to a manager', () => {
+    /*
+     * HR and the administrators are told about every request and can read every one; the
+     * decision on a managed employee's leave is their manager's. Holding the whole
+     * capability does not make somebody everybody's manager, and a manager who is away is
+     * handled by naming another, not by HR reaching past them.
+     */
+    expect(mayDecide('ALL', HR_USER, routeLeaveApproval(REPORT, MANAGER))).toBe(false);
+  });
+
+  it('lets HR decide the requests that fall back to them', () => {
+    // Somebody with no manager named routes to HR, and would otherwise have nobody.
+    expect(mayDecide('ALL', HR_USER, routeLeaveApproval(REPORT, null))).toBe(true);
     expect(mayDecide('TEAM', MANAGER, routeLeaveApproval(REPORT, null))).toBe(false);
   });
 
@@ -47,15 +53,13 @@ describe('who may decide', () => {
   });
 
   it('does not let one self-managed person decide another’s', () => {
-    // Two people can each be their own manager without either gaining anything over the
-    // other; a `SELF` route belongs to exactly one person.
-    expect(mayDecide('TEAM', FOUNDER, routeLeaveApproval('other-founder', 'other-founder'))).toBe(
-      false,
-    );
+    expect(mayDecide('TEAM', MANAGER, routeLeaveApproval(FOUNDER, FOUNDER))).toBe(false);
+    expect(mayDecide('ALL', HR_USER, routeLeaveApproval(FOUNDER, FOUNDER))).toBe(false);
   });
 
   it('refuses everybody else outright', () => {
-    expect(mayDecide('NONE', REPORT, routeLeaveApproval(REPORT, MANAGER))).toBe(false);
+    expect(mayDecide('NONE', MANAGER, routeLeaveApproval(REPORT, MANAGER))).toBe(false);
+    expect(mayDecide('NONE', HR_USER, routeLeaveApproval(REPORT, null))).toBe(false);
   });
 });
 

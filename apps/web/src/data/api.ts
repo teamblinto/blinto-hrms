@@ -139,6 +139,8 @@ export interface LeaveHistoryFilters {
   page?: number;
   pageSize?: number;
   userId?: string | undefined;
+  /** Part of a first or last name. */
+  search?: string | undefined;
   leaveTypeId?: string | undefined;
   status?: ApiLeaveRequest['status'] | undefined;
   from?: string | undefined;
@@ -188,6 +190,7 @@ export const leaveApi = {
         page: filters.page ?? 1,
         pageSize: filters.pageSize ?? 20,
         userId: filters.userId,
+        search: filters.search,
         leaveTypeId: filters.leaveTypeId,
         status: filters.status,
         from: filters.from,
@@ -547,6 +550,7 @@ export const exportsApi = {
   leaveRequests: (options: LeaveHistoryFilters = {}): Promise<void> =>
     downloadFile('/leave/requests/export', {
       userId: options.userId,
+      search: options.search,
       status: options.status,
       leaveTypeId: options.leaveTypeId,
       from: options.from,

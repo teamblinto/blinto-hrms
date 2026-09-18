@@ -12,6 +12,7 @@ import {
   useLeaveTypes,
   useProposeLeaveChange,
   useRespondToLeaveProposal,
+  useReviewLeaveRequest,
   useSetLeaveHandover,
   useUpdateLeaveRequest,
 } from '@/data/queries';
@@ -67,6 +68,7 @@ export function LeaveRequestDialog({
   const propose = useProposeLeaveChange();
   const respond = useRespondToLeaveProposal();
   const cancelAsManager = useCancelLeaveAsManager();
+  const review = useReviewLeaveRequest();
   const toast = useToast();
 
   const isOwner = request.employeeId === user.id;
@@ -82,6 +84,14 @@ export function LeaveRequestDialog({
    * anybody else, and the server refuses a proposal to oneself.
    */
   const manages = isManager && !isOwner && approved;
+  /*
+   * A request waiting on this reader's decision.
+   *
+   * Only their own reports': HR and the administrators see a managed employee's pending
+   * request here as news, with the manager named, and the server would refuse them the
+   * buttons in any case.
+   */
+  const decides = isManager && !isOwner && request.status === 'pending';
   const proposalPending = request.proposal?.outcome === 'PENDING';
 
   const [leaveTypeId, setLeaveTypeId] = useState(request.leaveTypeId);
@@ -97,6 +107,8 @@ export function LeaveRequestDialog({
   const [showProposal, setShowProposal] = useState(false);
   const [managerReason, setManagerReason] = useState('');
   const [showManagerCancel, setShowManagerCancel] = useState(false);
+  const [declineReason, setDeclineReason] = useState('');
+  const [showDecline, setShowDecline] = useState(false);
 
   const busy =
     updateRequest.isPending ||
@@ -104,7 +116,8 @@ export function LeaveRequestDialog({
     setHandover.isPending ||
     propose.isPending ||
     respond.isPending ||
-    cancelAsManager.isPending;
+    cancelAsManager.isPending ||
+    review.isPending;
 
   function fail(fallback: string, title: string, cause: unknown): void {
     const message = cause instanceof ApiError ? cause.message : fallback;
@@ -219,6 +232,24 @@ export function LeaveRequestDialog({
     }
   }
 
+  async function handleDecide(decision: 'approve' | 'reject'): Promise<void> {
+    setError(null);
+
+    try {
+      await review.mutateAsync({
+        id: request.id,
+        decision,
+        ...(decision === 'reject' ? { comment: declineReason.trim() } : {}),
+      });
+      onClose();
+      toast.success(decision === 'approve' ? 'Leave approved' : 'Leave declined', {
+        description: `${request.employeeName} has been told.`,
+      });
+    } catch (cause) {
+      fail('Could not record the decision.', 'Not decided', cause);
+    }
+  }
+
   const description = editable
     ? 'Still awaiting a decision, so it can be corrected or withdrawn.'
     : isOwner && approved && proposalPending
@@ -229,9 +260,11 @@ export function LeaveRequestDialog({
           ? 'Approved. As their manager you can confirm the handover, suggest other dates, or call it off.'
           : isOwner
             ? 'Already decided, so it is shown as it stands.'
-            : request.status === 'pending'
-              ? 'Read-only. Approve or decline it from Team Operations.'
-              : 'Read-only, and already decided.';
+            : decides
+              ? 'Waiting on your decision.'
+              : request.status === 'pending'
+                ? `Waiting on ${request.manager ? request.manager.name : 'HR'} to decide. Shown here so you know it was asked for.`
+                : 'Read-only, and already decided.';
 
   return (
     <Modal
@@ -257,6 +290,19 @@ export function LeaveRequestDialog({
             </Button>
             <Button variant="danger" disabled={busy} onClick={() => void handleCancelOwn()}>
               {cancelRequest.isPending ? 'Cancelling…' : 'Cancel leave'}
+            </Button>
+          </>
+        ) : decides ? (
+          <>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => setShowDecline((current) => !current)}
+            >
+              Decline
+            </Button>
+            <Button disabled={busy} onClick={() => void handleDecide('approve')}>
+              {review.isPending ? 'Saving…' : 'Approve'}
             </Button>
           </>
         ) : (
@@ -346,6 +392,36 @@ export function LeaveRequestDialog({
         >
           {error}
         </p>
+      ) : null}
+
+      {/* A refusal needs a reason -- the server requires one -- so the field opens first. */}
+      {decides && showDecline ? (
+        <div className="mb-5 flex flex-col gap-3 rounded-xl bg-danger-50 p-4">
+          <Field label="Why it is declined" required>
+            {(props) => (
+              <Textarea
+                {...props}
+                required
+                rows={2}
+                maxLength={200}
+                placeholder="e.g. Two people are already away that week."
+                value={declineReason}
+                onChange={(event) => setDeclineReason(event.target.value)}
+              />
+            )}
+          </Field>
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              disabled={busy || !declineReason.trim()}
+              onClick={() => void handleDecide('reject')}
+            >
+              {review.isPending ? 'Declining…' : 'Decline request'}
+            </Button>
+          </div>
+        </div>
       ) : null}
 
       {editable ? (
