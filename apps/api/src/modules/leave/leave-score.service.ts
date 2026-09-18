@@ -12,6 +12,7 @@ import { OrganizationSettingsService } from '../settings/organization-settings.s
 import { toPersonSummary } from '../users/user.mapper';
 import { UsersService } from '../users/users.service';
 import { countLeaveMonth, leaveScore, type ScorableLeave } from './leave-score';
+import { hasDistinctManager } from './handover-state';
 
 /**
  * The leave score: how a month's leave was asked for and handed over, out of 100.
@@ -80,8 +81,12 @@ export class LeaveScoreService {
 
     const scorable: ScorableLeave[] = leaves.map((leave) => ({
       outOfPolicy: leave.policyVerdict === LeavePolicyVerdict.OUT_OF_POLICY,
+      // The same rule the request itself publishes: no question, and so no deduction, for
+      // a type that needs no handover, leave never approved, or somebody with no manager.
       handoverDone:
-        leave.status === LeaveRequestStatus.APPROVED && leave.leaveType.requiresHandover
+        leave.status === LeaveRequestStatus.APPROVED &&
+        leave.leaveType.requiresHandover &&
+        hasDistinctManager(leave)
           ? leave.handoverDone
           : null,
       takenWithoutApproval: taken.has(leave.id),
@@ -129,13 +134,14 @@ export class LeaveScoreService {
           LeaveRequestStatus.CANCELLED,
         ]),
       },
-      relations: { leaveType: true, days: true },
+      relations: { leaveType: true, days: true, user: true },
     });
 
     for (const row of rows) {
       // A cancelled draft was never filed, and the verdict says so; a cancelled request that
-      // had been filed late was still filed late.
-      if (row.appliedAt === null) {
+      // had been filed late was still filed late. Leave filed before the policy existed is
+      // outside the score altogether: nobody was told the rules it would be scored on.
+      if (row.appliedAt === null || row.policyExempt) {
         continue;
       }
 

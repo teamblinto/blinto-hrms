@@ -168,8 +168,10 @@ export function LeavePolicyDialog({ onClose, open }: LeavePolicyDialogProps): Re
           </PolicyPoint>
           <PolicyPoint>
             <strong>Record the handover.</strong> Every leave needs your work handed over, except
-            the types marked “No handover” above. Your manager marks Yes or No once the leave is
-            approved and can change it at any time. It starts as No.
+            the types marked “No handover” above. Only your named manager marks Yes or No, once the
+            leave is approved, and can change it at any time. It starts as No. HR and the
+            administrators can see it but cannot mark it, and if nobody is named as your manager the
+            question is not asked.
           </PolicyPoint>
         </PolicySection>
 
@@ -188,7 +190,8 @@ export function LeavePolicyDialog({ onClose, open }: LeavePolicyDialogProps): Re
           <p className="text-xs text-ink-400">
             Example: three days of approved leave, one late request and one missing handover is 100
             − 10 − 10 = <strong className="text-ink-700">80</strong>. The score never goes below 0,
-            and it resets to 100 each month.
+            and it resets to 100 each month. Leave filed before this policy was introduced is not
+            counted.
           </p>
         </PolicySection>
       </div>

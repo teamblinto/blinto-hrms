@@ -207,6 +207,22 @@ describe('the leave a manager oversees', () => {
     expect(
       within(dialog).queryByRole('button', { name: 'Suggest different dates' }),
     ).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
     expect(within(dialog).getByText('Not confirmed')).toBeInTheDocument();
+  });
+
+  it('gives HR no handover controls even for somebody with no manager named', async () => {
+    // Nobody to hand work over to: the server publishes no handover for them, and HR is not
+    // a stand-in for a manager. The decision on their request still falls to HR.
+    renderTeamOperations([buildLeaveRequest({ manager: null, handover: null })], buildUser('HR'));
+
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Manage' }));
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('button', { name: 'Cancel this leave' }),
+    ).not.toBeInTheDocument();
   });
 });
