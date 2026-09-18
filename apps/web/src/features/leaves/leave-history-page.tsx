@@ -15,6 +15,8 @@ import { toLeaveRequest } from '@/data/adapters';
 import { exportsApi, type LeaveHistoryFilters } from '@/data/api';
 import { useEmployees, useLeaveHistory, useLeaveTypes } from '@/data/queries';
 import type { LeaveRequest } from '@/data/types';
+import { can } from '@/features/auth/permissions';
+import { useCurrentUser } from '@/features/auth/session-context';
 import { formatLongDate } from '@/lib/format';
 import { useExport } from '@/lib/use-export';
 
@@ -32,12 +34,15 @@ const STATUSES: { label: string; value: string }[] = [
 ];
 
 /**
- * Every leave request in the organisation, for HR and administrators.
+ * Leave requests beyond your own: the organisation's for HR and administrators, your
+ * reports' for a manager.
  *
  * The counterpart to My Leaves, which shows the signed-in person their own. Both read the
  * same endpoint, and the scoping is the server's: without `leave:read:any` it narrows the
- * result to the caller whatever is asked for, so this screen cannot be used to widen
- * anybody's view by removing a filter.
+ * result to the people the caller oversees whatever is asked for, so this screen cannot be
+ * used to widen anybody's view by removing a filter. For a manager this is the only place
+ * their reports' leave is listed -- who took it, why, and when -- because a request that
+ * approved itself never passed through their queue.
  *
  * The four filters are the four questions somebody actually arrives with -- who, what kind,
  * when, and how it ended -- and they compose, because the real question is usually two of
@@ -57,12 +62,24 @@ export function LeaveHistoryPage(): React.JSX.Element {
    */
   const [openRequest, setOpenRequest] = useState<LeaveRequest | null>(null);
   const [userId, setUserId] = useState('');
+  const [search, setSearch] = useState('');
   const [leaveTypeId, setLeaveTypeId] = useState('');
   const [status, setStatus] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
 
-  const employees = useEmployees({ pageSize: 100 });
+  const user = useCurrentUser();
+  /*
+   * Whose leave this page shows, which the server decides and this only names.
+   *
+   * `leave:read:any` is the whole organisation; anything less is the people the reader
+   * oversees and themselves. The employee dropdown needs the workforce list, which a manager
+   * may not hold, so they get the name search instead -- the same filter, typed rather than
+   * picked.
+   */
+  const seesEveryone = can(user, 'leave:read:any');
+  const canPickEmployee = can(user, 'user:list');
+  const employees = useEmployees({ pageSize: 100 }, canPickEmployee);
   const leaveTypes = useLeaveTypes();
   const csv = useExport();
 
@@ -78,12 +95,13 @@ export function LeaveHistoryPage(): React.JSX.Element {
       page,
       pageSize: PAGE_SIZE,
       userId: userId || undefined,
+      search: search.trim() || undefined,
       leaveTypeId: leaveTypeId || undefined,
       status: (status || undefined) as LeaveHistoryFilters['status'],
       from: from || undefined,
       to: to || undefined,
     }),
-    [page, userId, leaveTypeId, status, from, to],
+    [page, userId, search, leaveTypeId, status, from, to],
   );
 
   const history = useLeaveHistory(filters);
@@ -97,33 +115,53 @@ export function LeaveHistoryPage(): React.JSX.Element {
     setPage(1);
   }
 
-  const filtered = Boolean(userId || leaveTypeId || status || from || to);
+  const filtered = Boolean(userId || search || leaveTypeId || status || from || to);
 
   return (
     <>
       <PageHeader
         title="Leave History"
-        description="Every leave request in the organisation. Narrow it by employee, type, date, or how it ended."
+        description={
+          seesEveryone
+            ? 'Every leave request in the organisation. Narrow it by employee, type, date, or how it ended.'
+            : 'Leave requests from the people who report to you -- who took leave, why, and when -- plus your own. Narrow it by name, type, date, or how it ended.'
+        }
       />
 
       <Card className="flex flex-col gap-5 p-5 sm:p-6">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-          <Field label="Employee">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
+          <Field label="Search by name">
             {(props) => (
-              <Select
+              <Input
                 {...props}
-                value={userId}
-                placeholder="Everyone"
-                options={(employees.data?.items ?? []).map((person) => ({
-                  label: person.fullName,
-                  value: person.id,
-                }))}
+                type="search"
+                placeholder="e.g. Mukta"
+                value={search}
                 onChange={(event) => {
-                  narrow(() => setUserId(event.target.value));
+                  narrow(() => setSearch(event.target.value));
                 }}
               />
             )}
           </Field>
+
+          {canPickEmployee ? (
+            <Field label="Employee">
+              {(props) => (
+                <Select
+                  {...props}
+                  value={userId}
+                  placeholder="Everyone"
+                  options={(employees.data?.items ?? []).map((person) => ({
+                    label: person.fullName,
+                    value: person.id,
+                  }))}
+                  onChange={(event) => {
+                    narrow(() => setUserId(event.target.value));
+                  }}
+                />
+              )}
+            </Field>
+          ) : null}
 
           <Field label="Leave type">
             {(props) => (
@@ -198,6 +236,7 @@ export function LeaveHistoryPage(): React.JSX.Element {
               onClick={() => {
                 narrow(() => {
                   setUserId('');
+                  setSearch('');
                   setLeaveTypeId('');
                   setStatus('');
                   setFrom('');

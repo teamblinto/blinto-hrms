@@ -12,11 +12,11 @@ import type {
   LeaveType,
   LeaveEntitlementBreakdown,
   LeaveRequest as LeaveRequestResponse,
-  Permission,
 } from '@repo/types';
-import { leaveApprovalScope } from '@repo/types';
+import { leaveApprovalScope, Permission } from '@repo/types';
 import {
   DataSource,
+  ILike,
   In,
   IsNull,
   LessThanOrEqual,
@@ -121,6 +121,16 @@ export interface CreateLeaveRequestInput {
 
 export interface ListLeaveRequestsOptions {
   userId?: string | undefined;
+  /**
+   * The people whose requests the caller may see at all, or undefined for everybody.
+   *
+   * Applied on top of `userId`, not instead of it: a manager asking for one report gets that
+   * report, and asking for somebody else's gets nothing rather than a refusal, which is the
+   * same shape the list has always had for an employee reading their own.
+   */
+  visibleUserIds?: readonly string[] | undefined;
+  /** A name fragment, matched case-insensitively against first and last names. */
+  search?: string | undefined;
   status?: LeaveRequestStatus | undefined;
   leaveTypeId?: string | undefined;
   /** Inclusive window, matched by overlap. Either end stands on its own. */
@@ -352,13 +362,41 @@ export class LeaveService {
   async list(
     options: ListLeaveRequestsOptions,
   ): Promise<{ items: LeaveRequestResponse[]; total: number }> {
-    const where: FindOptionsWhere<LeaveRequestEntity> = {
-      ...(options.userId ? { userId: options.userId } : {}),
+    const visible = options.visibleUserIds;
+
+    // A caller who may see nobody's requests gets an empty page, not an unfiltered one:
+    // `In([])` is read by some drivers as no constraint at all.
+    if (visible?.length === 0) {
+      return { items: [], total: 0 };
+    }
+
+    // A named person outside the visible set is nothing to show, not a way round the set.
+    if (visible && options.userId && !visible.includes(options.userId)) {
+      return { items: [], total: 0 };
+    }
+
+    const base: FindOptionsWhere<LeaveRequestEntity> = {
+      ...(options.userId
+        ? { userId: options.userId }
+        : visible
+          ? { userId: In([...visible]) }
+          : {}),
       ...(options.status ? { status: options.status } : {}),
       ...(options.leaveTypeId ? { leaveTypeId: options.leaveTypeId } : {}),
       ...(options.to ? { startDate: LessThanOrEqual(options.to) } : {}),
       ...(options.from ? { endDate: MoreThanOrEqual(options.from) } : {}),
     };
+
+    // A name search is an OR across two columns, which TypeORM expresses as two `where`
+    // objects sharing the rest of the filter.
+    const search = options.search?.trim();
+    const where: FindOptionsWhere<LeaveRequestEntity> | FindOptionsWhere<LeaveRequestEntity>[] =
+      search
+        ? [
+            { ...base, user: { firstName: ILike(`%${search}%`) } },
+            { ...base, user: { lastName: ILike(`%${search}%`) } },
+          ]
+        : base;
 
     const [items, total] = await this.requests.findAndCount({
       where,
@@ -438,12 +476,13 @@ export class LeaveService {
    * the leave rather than before it.
    */
   async overseen(actor: LeaveApprover, limit = 50): Promise<LeaveRequestResponse[]> {
-    const mine = await this.overseenScope(actor);
+    const people = await this.overseenIds(actor);
 
-    if (!mine) {
+    if (people.length === 0) {
       return [];
     }
 
+    const mine = { userId: In(people) };
     const timezone = await this.settings.timezone();
     // Thirty days back: long enough to answer last month's handover, short enough that the
     // list is this season's leave rather than a history.
@@ -459,6 +498,22 @@ export class LeaveService {
     return items.map(toLeaveRequestResponse);
   }
 
+  /**
+   * Whose requests this person may read on the history page, or null for everybody's.
+   *
+   * Null is `leave:read:any`: HR and the administrators see the whole organisation. Anybody
+   * else sees the people they oversee, plus themselves -- a manager's own history is theirs
+   * whatever else they hold. Somebody who oversees nobody gets an empty list, and the list
+   * endpoint turns that into an empty page rather than everybody's.
+   */
+  async visibleUserIds(actor: LeaveApprover): Promise<string[] | null> {
+    if (actor.permissions.includes(Permission.LEAVE_READ_ANY)) {
+      return null;
+    }
+
+    return [...new Set([actor.id, ...(await this.overseenIds(actor))])];
+  }
+
   /** Whether this actor oversees this employee's leave, for a read the guard cannot judge. */
   async oversees(actor: LeaveApprover, employeeId: string): Promise<boolean> {
     const route = await this.users.routeLeaveFor(employeeId);
@@ -467,27 +522,26 @@ export class LeaveService {
   }
 
   /**
-   * Which people's approved leave this actor oversees, or null when nobody's.
+   * The people whose leave this actor oversees.
    *
-   * The same shape as {@link queueScope} and null for the same reason: `In([])` is a filter
-   * some drivers read as no filter at all. The two differ in one way that matters -- for HR
-   * this is *not* everybody. Holding the whole approval queue does not make somebody
-   * everybody's manager, so HR oversees exactly the people whose leave routes to them: their
-   * own reports, if any, and anybody with no manager named.
+   * For a manager, their reports. For HR -- anybody holding the whole queue -- their own
+   * reports plus everybody with no manager named, whose leave falls to them. *Not* the whole
+   * organisation: holding the whole approval capability does not make somebody everybody's
+   * manager, and the list, the queue and the decision all read this one answer so they
+   * cannot disagree about who that is.
    */
-  private async overseenScope(
-    actor: LeaveApprover,
-  ): Promise<FindOptionsWhere<LeaveRequestEntity> | null> {
+  private async overseenIds(actor: LeaveApprover): Promise<string[]> {
     const scope = leaveApprovalScope(actor.permissions);
 
     if (scope === 'NONE') {
-      return null;
+      return [];
     }
 
     const reports = await this.users.reportIdsOf(actor.id);
-    const people = scope === 'ALL' ? [...reports, ...(await this.users.unmanagedIds())] : reports;
 
-    return people.length > 0 ? { userId: In(people) } : null;
+    return scope === 'ALL'
+      ? [...new Set([...reports, ...(await this.users.unmanagedIds())])]
+      : reports;
   }
 
   /**
@@ -2110,38 +2164,23 @@ export class LeaveService {
   /**
    * Which requests belong in this person's queue, or null when none do.
    *
-   * Null rather than an empty filter, and the difference matters: `In([])` is a filter that
-   * some drivers read as "no constraint" rather than "nothing matches", which would turn a
-   * lead of an empty team into somebody seeing the whole organisation. The callers return an
-   * empty page instead of asking the question.
+   * The same set as {@link overseenIds}, because deciding and overseeing are the same
+   * relationship: a manager's reports, and for HR the people whose leave falls to them
+   * because nobody manages them. HR no longer sees a managed employee's request here --
+   * they read it on the history page, where it is news rather than a task, since the
+   * decision is the manager's. Their own request is left out unless they are their own
+   * manager, which the self-review rule refuses anyway.
    */
   private async queueScope(
     actor: LeaveApprover,
   ): Promise<FindOptionsWhere<LeaveRequestEntity> | null> {
-    const scope = leaveApprovalScope(actor.permissions);
+    const own = await this.users.routeLeaveFor(actor.id);
+    const people = (await this.overseenIds(actor)).filter(
+      (id) => id !== actor.id || mayDecideOwn(own, actor.id),
+    );
 
-    if (scope === 'NONE') {
-      return null;
-    }
-
-    if (scope === 'ALL') {
-      /*
-       * Everybody's, except their own -- which the decision path refuses anyway, so offering
-       * it would be a row whose buttons cannot be pressed.
-       *
-       * Unless they are their own manager, in which case their request *is* theirs to decide
-       * and belongs in the one queue that will ever hold it.
-       */
-      const own = await this.users.routeLeaveFor(actor.id);
-
-      return mayDecideOwn(own, actor.id) ? {} : { userId: Not(actor.id) };
-    }
-
-    // Their reports, which includes themselves when they are their own manager: the query
-    // asks who reports to them, and a self-appointment is an answer to that.
-    const reports = await this.users.reportIdsOf(actor.id);
-
-    return reports.length > 0 ? { userId: In(reports) } : null;
+    // Null rather than `In([])`, which some drivers read as no constraint at all.
+    return people.length > 0 ? { userId: In(people) } : null;
   }
 
   /**

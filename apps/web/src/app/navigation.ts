@@ -142,10 +142,15 @@ const NAV_ITEMS: NavItem[] = [
    * does show everybody's would leave the two indistinguishable from the sidebar.
    */
   { category: 'LEAVE', icon: navLeaves, label: 'My Leaves', to: ROUTES.leaves },
+  /*
+   * The report-scoped capability rather than `leave:read:any`, which is what opens this to a
+   * manager. The page is scoped by the server: a manager sees their reports' leave, HR and
+   * the administrators see everybody's.
+   */
   {
     icon: navLeaveHistory,
     label: 'Leave History',
-    requires: 'leave:read:any',
+    requires: 'leave:approve:reports',
     to: ROUTES.leaveHistory,
   },
   { category: 'CALENDAR', icon: navCalendar, label: 'Calendar', to: ROUTES.calendar },

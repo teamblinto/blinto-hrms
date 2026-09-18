@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Input, Radio, Select, Textarea } from '@/components/ui/input';
 import { useAvailableLeaveTypes } from '@/data/queries';
+import { LeavePolicyLink } from './leave-policy-dialog';
 
 export interface RequestLeaveFormProps {
   /**
@@ -86,9 +87,14 @@ export function RequestLeaveForm({
 
   return (
     <Card className={className}>
-      <h2 className="border-b border-line-300 bg-surface-subtle px-6 py-5 font-display text-[22px] font-bold text-ink-800">
-        Request New Leave
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-300 bg-surface-subtle px-6 py-5">
+        <h2 className="font-display text-[22px] font-bold text-ink-800">Request New Leave</h2>
+        {/*
+          The rules, one click from the form they apply to. Somebody about to pick dates is
+          exactly the person who needs to know how much notice each kind of leave wants.
+        */}
+        <LeavePolicyLink />
+      </div>
 
       {noTypesConfigured ? (
         <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">

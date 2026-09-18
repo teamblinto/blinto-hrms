@@ -132,6 +132,13 @@ export class ListLeaveRequestsDto {
   @IsUUID()
   leaveTypeId?: string;
 
+  /** Part of a first or last name, matched without regard to case. */
+  @ApiPropertyOptional({ example: 'muk', maxLength: 100 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+
   /**
    * The window a request must touch, by overlap rather than by start date.
    *
