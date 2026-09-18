@@ -57,8 +57,11 @@ export function App(): React.JSX.Element {
             <Route element={<RequireRole requires={['attendance:read:any']} />}>
               <Route path={ROUTES.attendanceScores} element={<AttendanceScoresPage />} />
             </Route>
-            <Route element={<RequireRole requires={['leave:read:any']} />}>
+            {/* The history opens to a manager, scoped by the server to their reports. */}
+            <Route element={<RequireRole requires={['leave:approve:reports']} />}>
               <Route path={ROUTES.leaveHistory} element={<LeaveHistoryPage />} />
+            </Route>
+            <Route element={<RequireRole requires={['leave:read:any']} />}>
               <Route path={ROUTES.leaveScores} element={<LeaveScoresPage />} />
             </Route>
             <Route element={<RequireRole requires={['user:list']} />}>

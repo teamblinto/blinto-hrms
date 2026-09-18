@@ -106,18 +106,21 @@ export class LeaveController {
 
   @Get('requests')
   @Permissions(Permission.LEAVE_SELF)
-  @ApiOperation({ summary: 'List leave requests, narrowed to your own without permission' })
+  @ApiOperation({
+    summary: 'List leave requests, narrowed to what you may see',
+    description:
+      'Everybody’s with `leave:read:any`. Otherwise the people you oversee and yourself -- a manager reads their reports’ leave here, HR reads the organisation’s -- and a `userId` outside that set returns an empty page rather than widening it.',
+  })
   async list(
     @Query() query: ListLeaveRequestsDto,
     @CurrentUser() actor: RequestUser,
   ): Promise<PaginatedResponse<LeaveRequest>> {
-    const mayReadAny = hasPermission(actor, Permission.LEAVE_READ_ANY);
-    // Without the capability the filter is forced to the caller, so a crafted `userId`
-    // cannot widen the result set.
-    const userId = mayReadAny ? query.userId : actor.id;
-
     const { items, total } = await this.leave.list({
-      userId,
+      userId: query.userId,
+      // Null for whoever may read everybody's; otherwise the set the service resolves, which
+      // is what stops a crafted `userId` widening the result.
+      visibleUserIds: (await this.leave.visibleUserIds(actor)) ?? undefined,
+      search: query.search,
       status: query.status,
       leaveTypeId: query.leaveTypeId,
       from: query.from,
@@ -148,11 +151,10 @@ export class LeaveController {
     @CurrentUser() actor: RequestUser,
     @Res({ passthrough: true }) response: Response,
   ): Promise<string> {
-    const mayReadAny = hasPermission(actor, Permission.LEAVE_READ_ANY);
-    const userId = mayReadAny ? query.userId : actor.id;
-
     const { items } = await this.leave.list({
-      userId,
+      userId: query.userId,
+      visibleUserIds: (await this.leave.visibleUserIds(actor)) ?? undefined,
+      search: query.search,
       status: query.status,
       leaveTypeId: query.leaveTypeId,
       from: query.from,

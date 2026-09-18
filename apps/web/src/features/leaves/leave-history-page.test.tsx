@@ -3,10 +3,11 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SessionUser } from '@repo/types';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildUser, LEAVE_TYPES, mockApi } from '@/test/api-mock';
+import { buildUser, LEAVE_REQUEST_POLICY_DEFAULTS, LEAVE_TYPES, mockApi } from '@/test/api-mock';
 
 const MUKTA = {
   id: '66666666-6666-4666-8666-666666666666',
@@ -45,28 +46,35 @@ function request(
     reviewedBy: decision.reviewComment ? { ...MUKTA, fullName: 'Nadia Karim' } : null,
     reviewedAt: decision.reviewedAt ?? null,
     reviewComment: decision.reviewComment ?? null,
+    cancellation: null,
     days: [],
+    ...LEAVE_REQUEST_POLICY_DEFAULTS,
   };
 }
 
-function renderHistory(role: 'ADMIN' | 'HR' | 'EMPLOYEE' = 'HR'): void {
+function renderHistory(
+  role: 'ADMIN' | 'HR' | 'EMPLOYEE' | SessionUser = 'HR',
+  items: unknown[] = [
+    request('req-1', MUKTA, 'APPROVED'),
+    request('req-2', ANWAR, 'REJECTED', {
+      reviewComment: 'We already have two people away that week.',
+      reviewedAt: '2026-08-05T09:00:00.000Z',
+    }),
+  ],
+): void {
   mockApi({
-    user: buildUser(role),
+    user: typeof role === 'string' ? buildUser(role) : role,
     routes: {
       '/leave/requests': {
-        items: [
-          request('req-1', MUKTA, 'APPROVED'),
-          request('req-2', ANWAR, 'REJECTED', {
-            reviewComment: 'We already have two people away that week.',
-            reviewedAt: '2026-08-05T09:00:00.000Z',
-          }),
-        ],
-        total: 2,
+        items,
+        total: items.length,
         page: 1,
         pageSize: 20,
         totalPages: 1,
       },
       '/users': { items: [MUKTA, ANWAR], total: 2, page: 1, pageSize: 100, totalPages: 1 },
+      '/leave/requests/req-1/approve': request('req-1', MUKTA, 'APPROVED'),
+      '/leave/requests/req-1/reject': request('req-1', MUKTA, 'REJECTED'),
     },
   });
 
@@ -192,5 +200,83 @@ describe('the organisation’s leave history', () => {
 
     expect(await screen.findByRole('heading', { name: /today’s status/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /leave history/i })).not.toBeInTheDocument();
+  });
+});
+
+/** A manager: an employee somebody reports to. */
+const MANAGER = buildUser('EMPLOYEE', {
+  id: '99999999-9999-4999-8999-999999999999',
+  fullName: 'Farhana Karim',
+  permissions: [...buildUser('EMPLOYEE').permissions, 'leave:approve:reports'],
+});
+
+const MANAGER_SUMMARY = {
+  ...MUKTA,
+  id: MANAGER.id,
+  fullName: MANAGER.fullName,
+};
+
+describe('a manager’s view of their reports’ leave', () => {
+  it('opens to a manager, described as their reports’ leave, with a name search', async () => {
+    /*
+     * The page a manager did not have. A request that approved itself never passed through
+     * their queue, so without this the only trace of it was a bell notification -- and "who
+     * has taken leave, why, and when" is the question a manager is asked.
+     */
+    renderHistory(MANAGER);
+
+    expect(await screen.findByRole('heading', { name: 'Leave History' })).toBeInTheDocument();
+    expect(screen.getByText(/people who report to you/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Search by name')).toBeInTheDocument();
+    // The workforce dropdown needs `user:list`, which a manager does not hold.
+    expect(screen.queryByLabelText('Employee')).not.toBeInTheDocument();
+  });
+
+  it('sends the name search to the server', async () => {
+    renderHistory(MANAGER);
+
+    await screen.findByText('Mukta Rahman');
+    await userEvent.type(screen.getByLabelText('Search by name'), 'muk');
+
+    const last = leaveRequestUrls().at(-1) ?? '';
+
+    expect(new URL(last, 'http://localhost').searchParams.get('search')).toBe('muk');
+  });
+
+  it('lets the manager decide a pending request from the row', async () => {
+    renderHistory(MANAGER, [{ ...request('req-1', MUKTA, 'PENDING'), manager: MANAGER_SUMMARY }]);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: "View Mukta Rahman's Annual Leave request" }),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByText('Waiting on your decision.')).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+
+    expect(leaveRequestUrls().some((url) => url.endsWith('/leave/requests/req-1/approve'))).toBe(
+      true,
+    );
+  });
+
+  it('shows HR a managed employee’s pending request as news, not a task', async () => {
+    /*
+     * HR and the administrators are told about every request and can read every one; the
+     * decision on a managed employee's leave is their manager's, who is named so HR knows
+     * who to ask.
+     */
+    renderHistory('HR', [{ ...request('req-1', MUKTA, 'PENDING'), manager: MANAGER_SUMMARY }]);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: "View Mukta Rahman's Annual Leave request" }),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByText(/Waiting on Farhana Karim to decide/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Decline' })).not.toBeInTheDocument();
   });
 });
