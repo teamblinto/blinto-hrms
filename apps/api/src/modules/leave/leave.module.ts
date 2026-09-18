@@ -13,8 +13,10 @@ import {
   LeaveTypeEntity,
   UserEntity,
 } from '../../database/entities';
+import { AttendanceModule } from '../attendance/attendance.module';
 import { UsersModule } from '../users/users.module';
 import { LeaveEntitlementService } from './leave-entitlement.service';
+import { LeaveScoreService } from './leave-score.service';
 import { LeaveController } from './leave.controller';
 import { LeaveService } from './leave.service';
 
@@ -36,9 +38,11 @@ import { LeaveService } from './leave.service';
       AttendancePolicyVersionEntity,
     ]),
     UsersModule,
+    // The leave score asks the attendance series whether refused leave was taken anyway.
+    AttendanceModule,
   ],
   controllers: [LeaveController],
-  providers: [LeaveService, LeaveEntitlementService],
-  exports: [LeaveService, LeaveEntitlementService],
+  providers: [LeaveService, LeaveEntitlementService, LeaveScoreService],
+  exports: [LeaveService, LeaveEntitlementService, LeaveScoreService],
 })
 export class LeaveModule {}

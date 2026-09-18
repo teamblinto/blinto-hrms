@@ -48,19 +48,24 @@ export function excessLateCount(lateCount: number): number {
 }
 
 /**
- * The month's score.
+ * The floor.
  *
- * Deliberately not floored at zero. A month bad enough to pass 100 points of deductions is
- * worse than one that lands exactly on it, and flattening both to "0" would hide the
- * difference from the only people who need to see it.
+ * A score that stops at zero cannot say how much worse than nothing a month was, and that
+ * is the intended reading. "Minus forty" is not a figure anybody acts on differently from
+ * nought; it is a figure that makes the card look broken, and the people who need to know
+ * a month was catastrophic can read the counts beneath it.
  */
+export const MINIMUM_SCORE = 0;
+
+/** The month's score: 100 minus the deductions, and never below the floor. */
 export function attendanceScore(counts: ScoreCounts): number {
-  return (
+  const deducted =
     STARTING_SCORE -
     PENALTY.excessLate * excessLateCount(counts.lateCount) -
     PENALTY.unauthorizedAbsence * counts.unauthorizedAbsenceCount -
-    PENALTY.otherViolation * counts.otherViolationCount
-  );
+    PENALTY.otherViolation * counts.otherViolationCount;
+
+  return Math.max(MINIMUM_SCORE, deducted);
 }
 
 /**

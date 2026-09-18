@@ -1,3 +1,4 @@
+import type { LeavePolicyTier } from '@repo/types';
 import {
   Column,
   CreateDateColumn,
@@ -5,6 +6,8 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+
+import { LEAVE_AUTO_APPROVAL_VALUES, LeaveAutoApproval } from '../enums';
 
 /**
  * Configurable leave categories. Never hard-code a check against one of these.
@@ -83,6 +86,47 @@ export class LeaveTypeEntity {
    */
   @Column({ type: 'int', nullable: true })
   accrualWorkingDays!: number | null;
+
+  /**
+   * How a request of this type reaches a decision.
+   *
+   * `NEVER` is the default because it is what every type did before the notice policy
+   * existed: the request goes to a manager. A type opts into approving itself by being given
+   * `ALWAYS` -- sick leave, which cannot be planned around -- or `BY_NOTICE`, which measures
+   * each request against {@link policyTiers}.
+   *
+   * A column rather than a check on `code`, for the reason at the top of this file: "sick
+   * leave needs no notice" is a row an administrator can edit, not a branch in the service.
+   */
+  @Column({
+    type: 'enum',
+    enum: LEAVE_AUTO_APPROVAL_VALUES,
+    enumName: 'leave_auto_approval_enum',
+    default: LeaveAutoApproval.NEVER,
+  })
+  autoApproval!: LeaveAutoApproval;
+
+  /**
+   * Length bands and the notice each one requires. Only read for `BY_NOTICE`.
+   *
+   * JSON rather than a child table because a band has no identity of its own: nothing links
+   * to one, nothing is audited against one, and the whole policy is read and written as a
+   * unit every time. Casual leave is `[{"upToDays":1,"noticeDays":3},{"upToDays":3,
+   * "noticeDays":10}]`, which also says that four days at a time is past every band and so
+   * always needs a decision.
+   */
+  @Column({ type: 'jsonb', default: () => `'[]'::jsonb` })
+  policyTiers!: LeavePolicyTier[];
+
+  /**
+   * Whether leave of this type needs the employee's work handing over.
+   *
+   * False for sick leave, which nobody can prepare for. True everywhere else, which is what
+   * puts the manager's handover question on the approved leave and what makes an unanswered
+   * one cost ten points on the leave score.
+   */
+  @Column({ type: 'boolean', default: true })
+  requiresHandover!: boolean;
 
   @Column({ type: 'boolean', default: true })
   isActive!: boolean;

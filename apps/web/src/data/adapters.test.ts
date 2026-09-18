@@ -6,6 +6,8 @@ import type {
 } from '@repo/types';
 import { describe, expect, it } from 'vitest';
 
+import { LEAVE_REQUEST_POLICY_DEFAULTS } from '@/test/api-mock';
+
 import { toLeaveRequest, toWorkforceMembers } from './adapters';
 
 function member(
@@ -147,6 +149,7 @@ function buildRequest(status: ApiLeaveRequest['status']): ApiLeaveRequest {
     reviewedAt: null,
     reviewComment: null,
     days: [],
+    ...LEAVE_REQUEST_POLICY_DEFAULTS,
   };
 }
 

@@ -17,6 +17,9 @@ export const NotificationEvent = {
   LEAVE_CANCELLED: 'notify.leave.cancelled',
   LEAVE_CANCELLATION_REQUESTED: 'notify.leave.cancellation.requested',
   LEAVE_CANCELLATION_DECIDED: 'notify.leave.cancellation.decided',
+  LEAVE_AUTO_APPROVED: 'notify.leave.auto-approved',
+  LEAVE_CHANGE_PROPOSED: 'notify.leave.change.proposed',
+  LEAVE_CHANGE_ANSWERED: 'notify.leave.change.answered',
   ANNOUNCEMENT_PUBLISHED: 'notify.announcement.published',
   ANNOUNCEMENT_SCHEDULED: 'notify.announcement.scheduled',
   EVENT_CREATED: 'notify.event.created',
@@ -35,6 +38,47 @@ export interface LeaveRequestedEvent {
   startDate: string;
   endDate: string;
   requestedDays: number;
+}
+
+/**
+ * The notice policy approved a request on the spot.
+ *
+ * News rather than a task: nobody has to do anything, which is exactly why the people who
+ * would otherwise have decided it are told. Leave that needed nobody's agreement would be
+ * invisible until somebody failed to turn up.
+ */
+export interface LeaveAutoApprovedEvent {
+  requestId: string;
+  userId: string;
+  employeeName: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+  requestedDays: number;
+}
+
+/** A manager suggested different dates, and the employee has to answer. */
+export interface LeaveChangeProposedEvent {
+  requestId: string;
+  userId: string;
+  proposerId: string;
+  proposerName: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+  note: string | null;
+}
+
+/** The employee answered the manager's suggestion. */
+export interface LeaveChangeAnsweredEvent {
+  requestId: string;
+  userId: string;
+  employeeName: string;
+  proposerId: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+  accepted: boolean;
 }
 
 export interface LeaveDecidedEvent {

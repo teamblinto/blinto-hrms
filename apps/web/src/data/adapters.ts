@@ -282,6 +282,22 @@ export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {
           comment: request.cancellation.comment,
         }
       : null,
+    policyVerdict: request.policyVerdict,
+    outOfPolicyReason: request.outOfPolicyReason,
+    autoApproved: request.autoApproved,
+    handover: request.handover
+      ? { done: request.handover.done, markedBy: request.handover.markedBy?.fullName ?? null }
+      : null,
+    proposal: request.proposal
+      ? {
+          startDate: request.proposal.startDate,
+          endDate: request.proposal.endDate,
+          note: request.proposal.note,
+          proposedBy: request.proposal.proposedBy?.fullName ?? null,
+          outcome: request.proposal.outcome,
+        }
+      : null,
+    manager: request.manager ? { id: request.manager.id, name: request.manager.fullName } : null,
   };
 }
 

@@ -98,7 +98,7 @@ export function LeavesPage(): React.JSX.Element {
     setFormError(null);
 
     try {
-      await createRequest.mutateAsync({
+      const filed = await createRequest.mutateAsync({
         leaveTypeId: draft.leaveType,
         startDate: draft.startDate,
         endDate: draft.endDate,
@@ -106,12 +106,32 @@ export function LeavesPage(): React.JSX.Element {
         urgency: draft.urgency === 'emergency' ? 'EMERGENCY' : 'REGULAR',
       });
       setPage(1);
-      // The new request lands on page one of a list further down the screen, which on a phone
-      // is entirely out of view. Without this the form simply emptied itself, which reads as
-      // having lost the entry rather than filed it.
-      toast.success('Leave request submitted', {
-        description: 'HR has been notified. You will see the decision here and in your bell.',
-      });
+      /*
+       * The new request lands on page one of a list further down the screen, which on a phone
+       * is entirely out of view. Without this the form simply emptied itself, which reads as
+       * having lost the entry rather than filed it.
+       *
+       * Three outcomes and each is a different sentence. Approved by the policy: it is done,
+       * and the only thing left is the handover. Outside the policy: it is going to their
+       * manager, and *why* -- the rule they missed is what lets them file the next one
+       * differently, and the ten points it costs is the same arithmetic the score card shows.
+       */
+      if (filed.autoApproved) {
+        toast.success('Leave approved', {
+          description:
+            'Within the notice policy, so it needed nobody’s decision. Your manager and HR have been told.',
+        });
+      } else if (filed.policyVerdict === 'OUT_OF_POLICY') {
+        toast.info('Sent to your manager to decide', {
+          durationMs: 8000,
+          description: `${filed.outOfPolicyReason ?? 'Filed with less notice than the policy asks.'} It counts as a late request on your leave score.`,
+        });
+      } else {
+        toast.success('Leave request submitted', {
+          description:
+            'Your manager has been notified. You will see the decision here and in your bell.',
+        });
+      }
     } catch (error) {
       // The API refuses overlapping ranges and cross-year spans by design, so its
       // message is the useful one to show rather than a generic failure.

@@ -634,6 +634,9 @@ export function toLeaveType(row: LeaveTypeEntity): LeaveType {
     displayOrder: row.displayOrder,
     isActive: row.isActive,
     accrualWorkingDays: row.accrualWorkingDays,
+    autoApproval: row.autoApproval,
+    policyTiers: row.policyTiers ?? [],
+    requiresHandover: row.requiresHandover,
   };
 }
 

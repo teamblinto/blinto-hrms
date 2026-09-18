@@ -44,6 +44,22 @@ export const AuditAction = {
   LEAVE_APPROVED: 'LEAVE_APPROVED',
   LEAVE_REJECTED: 'LEAVE_REJECTED',
   LEAVE_CANCELLED: 'LEAVE_CANCELLED',
+  /**
+   * The notice policy approved a request without anybody deciding it.
+   *
+   * Recorded apart from an ordinary approval precisely because there is no reviewer to name:
+   * whoever reads this log afterwards needs to see that the rule granted the leave, not to
+   * find a blank where a person should be.
+   */
+  LEAVE_AUTO_APPROVED: 'LEAVE_AUTO_APPROVED',
+  /** A manager called off leave the policy had granted. */
+  LEAVE_CANCELLED_BY_MANAGER: 'LEAVE_CANCELLED_BY_MANAGER',
+  /** A manager suggested different dates for leave already granted. */
+  LEAVE_CHANGE_PROPOSED: 'LEAVE_CHANGE_PROPOSED',
+  LEAVE_CHANGE_ACCEPTED: 'LEAVE_CHANGE_ACCEPTED',
+  LEAVE_CHANGE_DECLINED: 'LEAVE_CHANGE_DECLINED',
+  /** A manager recorded whether the work was handed over. Ten points either way. */
+  LEAVE_HANDOVER_MARKED: 'LEAVE_HANDOVER_MARKED',
   /** An employee asked to cancel leave that had already been approved. */
   LEAVE_CANCELLATION_REQUESTED: 'LEAVE_CANCELLATION_REQUESTED',
   LEAVE_CANCELLATION_APPROVED: 'LEAVE_CANCELLATION_APPROVED',

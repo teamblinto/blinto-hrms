@@ -28,6 +28,7 @@ import {
 } from 'typeorm';
 
 import {
+  addDays,
   businessDate,
   datesBetween,
   isoWeekday,
@@ -44,6 +45,7 @@ import {
   LeaveTypeEntity,
 } from '../../database/entities';
 import {
+  LeavePolicyVerdict,
   LeaveRequestStatus,
   LeaveTransactionType,
   LeaveUrgency,
@@ -51,7 +53,7 @@ import {
 } from '../../database/enums';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { NotificationEvent } from '../notifications/notification-events';
-import { mayDecide, mayDecideOwn } from '../users/leave-approver';
+import { mayDecide, mayDecideOwn, mayManage } from '../users/leave-approver';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { toLeaveType } from '../configuration/configuration.service';
 import { toPersonSummary } from '../users/user.mapper';
@@ -61,11 +63,41 @@ import {
   isCancellationPending,
   publishedLeaveStatus,
 } from './cancellation-state';
+import {
+  approvesItself,
+  type LeaveTypePolicy,
+  noticeGiven,
+  outOfPolicyReason,
+  policyVerdict,
+} from './leave-policy';
+import { isProposalPending, proposalOutcome } from './proposal-state';
 import { leaveYearStart } from './working-calendar';
 import { UsersService } from '../users/users.service';
 
 /** Statuses that hold or consume balance, and so block an overlapping request. */
 const ACTIVE_STATUSES = [LeaveRequestStatus.PENDING, LeaveRequestStatus.APPROVED];
+
+/**
+ * The notice policy a leave type carries, as the pure rules want it.
+ *
+ * A two-line adapter rather than passing the whole entity into `leave-policy.ts`, so the
+ * arithmetic stays testable against three plain numbers and knows nothing about TypeORM.
+ */
+function policyOf(leaveType: LeaveTypeEntity): LeaveTypePolicy {
+  return { autoApproval: leaveType.autoApproval, policyTiers: leaveType.policyTiers ?? [] };
+}
+
+/** Where a request stands against the policy, and why, in the one shape both callers store. */
+interface PolicyAssessment {
+  verdict: LeavePolicyVerdict;
+  reason: string | null;
+}
+
+/** A draft, which has been filed with nobody and so has nothing to be measured against yet. */
+const NOT_ASSESSED: PolicyAssessment = {
+  verdict: LeavePolicyVerdict.NOT_ASSESSED,
+  reason: null,
+};
 
 /** Fields an owner may change while a request is still a draft or pending. */
 export interface UpdateLeaveRequestInput {
@@ -99,10 +131,13 @@ export interface ListLeaveRequestsOptions {
 }
 
 const REQUEST_RELATIONS = {
-  user: { department: true, designation: true },
+  // The manager rides along so a screen can say who oversees the leave without asking again.
+  user: { department: true, designation: true, manager: { department: true, designation: true } },
   leaveType: true,
   reviewedBy: { department: true, designation: true },
   cancellationReviewedBy: { department: true, designation: true },
+  handoverMarkedBy: { department: true, designation: true },
+  proposedBy: { department: true, designation: true },
   days: true,
 } as const;
 
@@ -393,6 +428,69 @@ export class LeaveService {
   }
 
   /**
+   * Approved leave this person oversees: their reports', and, for HR, that of anybody with no
+   * manager named.
+   *
+   * The list a manager works from. Leave that approved itself never passed through their
+   * queue, so without this it would exist only as a bell notification and a row on somebody
+   * else's Leaves page -- and the handover question, which is theirs to answer, would have
+   * nowhere to be asked. Recent past included, because a handover is often confirmed after
+   * the leave rather than before it.
+   */
+  async overseen(actor: LeaveApprover, limit = 50): Promise<LeaveRequestResponse[]> {
+    const mine = await this.overseenScope(actor);
+
+    if (!mine) {
+      return [];
+    }
+
+    const timezone = await this.settings.timezone();
+    // Thirty days back: long enough to answer last month's handover, short enough that the
+    // list is this season's leave rather than a history.
+    const since = addDays(businessDate(timezone), -30);
+
+    const items = await this.requests.find({
+      where: { status: LeaveRequestStatus.APPROVED, endDate: MoreThanOrEqual(since), ...mine },
+      relations: REQUEST_RELATIONS,
+      order: { startDate: 'ASC' },
+      take: limit,
+    });
+
+    return items.map(toLeaveRequestResponse);
+  }
+
+  /** Whether this actor oversees this employee's leave, for a read the guard cannot judge. */
+  async oversees(actor: LeaveApprover, employeeId: string): Promise<boolean> {
+    const route = await this.users.routeLeaveFor(employeeId);
+
+    return mayManage(leaveApprovalScope(actor.permissions), actor.id, route);
+  }
+
+  /**
+   * Which people's approved leave this actor oversees, or null when nobody's.
+   *
+   * The same shape as {@link queueScope} and null for the same reason: `In([])` is a filter
+   * some drivers read as no filter at all. The two differ in one way that matters -- for HR
+   * this is *not* everybody. Holding the whole approval queue does not make somebody
+   * everybody's manager, so HR oversees exactly the people whose leave routes to them: their
+   * own reports, if any, and anybody with no manager named.
+   */
+  private async overseenScope(
+    actor: LeaveApprover,
+  ): Promise<FindOptionsWhere<LeaveRequestEntity> | null> {
+    const scope = leaveApprovalScope(actor.permissions);
+
+    if (scope === 'NONE') {
+      return null;
+    }
+
+    const reports = await this.users.reportIdsOf(actor.id);
+    const people = scope === 'ALL' ? [...reports, ...(await this.users.unmanagedIds())] : reports;
+
+    return people.length > 0 ? { userId: In(people) } : null;
+  }
+
+  /**
    * How many requests this reviewer can actually act on.
    *
    * Counted the same way the queue is filtered, so the metric above the table and the rows in
@@ -489,8 +587,22 @@ export class LeaveService {
       );
     }
 
+    /*
+     * Where the request stands against its type's notice policy, and therefore whether it
+     * needs anybody's decision at all.
+     *
+     * Assessed at submission rather than at creation, because a draft has not been filed:
+     * notice is counted from the day somebody actually asks, and a draft written a month
+     * early and sent the day before gave one day's notice, not thirty.
+     */
+    const assessment = input.submit
+      ? this.assess(leaveType, requestedDays, today, input.startDate)
+      : NOT_ASSESSED;
+    const autoApproved = approvesItself(assessment.verdict);
+
     const id = await this.dataSource.transaction(async (manager) => {
       const requests = manager.getRepository(LeaveRequestEntity);
+      const appliedAt = new Date();
       const request = await requests.save(
         requests.create({
           userId: input.userId,
@@ -501,8 +613,23 @@ export class LeaveService {
           requestedDays: requestedDays.toFixed(2),
           urgency: input.urgency ?? LeaveUrgency.REGULAR,
           reason: input.reason,
-          status: input.submit ? LeaveRequestStatus.PENDING : LeaveRequestStatus.DRAFT,
-          appliedAt: input.submit ? new Date() : null,
+          status: autoApproved
+            ? LeaveRequestStatus.APPROVED
+            : input.submit
+              ? LeaveRequestStatus.PENDING
+              : LeaveRequestStatus.DRAFT,
+          appliedAt: input.submit ? appliedAt : null,
+          policyVerdict: assessment.verdict,
+          outOfPolicyReason: assessment.reason,
+          autoApproved,
+          /*
+           * Decided, with no reviewer.
+           *
+           * `reviewedAt` set beside a null `reviewedById` is exactly the state to store: the
+           * request was decided, and the policy decided it. Naming the employee as their own
+           * reviewer would be a lie the audit trail would then have to carry.
+           */
+          reviewedAt: autoApproved ? appliedAt : null,
         }),
       );
 
@@ -519,14 +646,31 @@ export class LeaveService {
       );
 
       if (input.submit) {
-        await this.writeLedger(manager, request, LeaveTransactionType.RESERVED, -requestedDays);
+        /*
+         * One ledger entry either way, describing what actually happened.
+         *
+         * A request awaiting a decision holds its days (`RESERVED`); one the policy approved
+         * on the spot has spent them (`USED`). Writing a reservation and immediately
+         * reversing it would put two rows in the ledger for a hold that never existed.
+         */
+        await this.writeLedger(
+          manager,
+          request,
+          autoApproved ? LeaveTransactionType.USED : LeaveTransactionType.RESERVED,
+          -requestedDays,
+        );
         await this.audit.record(
           {
             actorUserId: input.userId,
-            action: AuditAction.LEAVE_SUBMITTED,
+            action: autoApproved ? AuditAction.LEAVE_AUTO_APPROVED : AuditAction.LEAVE_SUBMITTED,
             entityType: 'leave_request',
             entityId: request.id,
-            newValues: { requestedDays, startDate: input.startDate, endDate: input.endDate },
+            newValues: {
+              requestedDays,
+              startDate: input.startDate,
+              endDate: input.endDate,
+              policyVerdict: assessment.verdict,
+            },
           },
           manager,
         );
@@ -539,7 +683,7 @@ export class LeaveService {
 
     if (input.submit) {
       // A draft holds nothing and has been shown to nobody, so there is nothing to announce.
-      this.emitRequested(response);
+      this.announceSubmission(response, autoApproved);
     }
 
     return response;
@@ -650,6 +794,27 @@ export class LeaveService {
         );
       }
 
+      /*
+       * The verdict follows the dates, but the approval path does not.
+       *
+       * Re-measured so that a request corrected from the 20th to the 22nd is scored on the
+       * notice it finally gave rather than on a slip the employee put right -- but never
+       * re-routed: a pending request stays pending whatever the new dates say. Editing your
+       * way out of a manager's queue would make the queue optional, and the employee still
+       * gets the decision they are waiting for either way.
+       *
+       * Notice is counted from when they first applied, not from today, or an edit would
+       * shrink the warning they actually gave.
+       */
+      const reassessed = wasPending
+        ? this.assess(
+            leaveType,
+            requestedDays,
+            businessDate(settings.timezone, request.appliedAt ?? new Date()),
+            startDate,
+          )
+        : NOT_ASSESSED;
+
       await manager.getRepository(LeaveRequestEntity).update(
         { id },
         {
@@ -658,6 +823,8 @@ export class LeaveService {
           startDate,
           endDate,
           requestedDays: requestedDays.toFixed(2),
+          policyVerdict: reassessed.verdict,
+          outOfPolicyReason: reassessed.reason,
           ...(input.reason === undefined ? {} : { reason: input.reason }),
           ...(input.urgency === undefined ? {} : { urgency: input.urgency }),
         },
@@ -692,8 +859,16 @@ export class LeaveService {
     return this.findOne(id);
   }
 
-  /** Moves a draft to pending and reserves its days. */
+  /**
+   * Moves a draft to pending, or straight to approved when the policy allows it.
+   *
+   * Notice is counted from today rather than from the day the draft was written, which is the
+   * only honest reading: a draft saved a month ago and sent this afternoon told nobody
+   * anything until this afternoon.
+   */
   async submit(id: string, actorUserId: string): Promise<LeaveRequestResponse> {
+    let autoApproved = false;
+
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.DRAFT]);
 
@@ -701,9 +876,11 @@ export class LeaveService {
         throw new ForbiddenException('You may only submit your own request.');
       }
 
+      const today = businessDate(await this.settings.timezone());
+
       // A draft can sit unsent until its start date has passed, so the same rule that
       // blocks filing backdated leave has to be re-checked at the moment it is submitted.
-      if (request.startDate < businessDate(await this.settings.timezone())) {
+      if (request.startDate < today) {
         throw new BadRequestException({
           code: 'LEAVE_START_IN_PAST',
           message: 'This draft starts in the past. Update the dates before submitting it.',
@@ -720,29 +897,51 @@ export class LeaveService {
         true,
       );
 
-      await manager
-        .getRepository(LeaveRequestEntity)
-        .update({ id }, { status: LeaveRequestStatus.PENDING, appliedAt: new Date() });
+      const leaveType = await manager
+        .getRepository(LeaveTypeEntity)
+        .findOneOrFail({ where: { id: request.leaveTypeId } });
+      const assessment = this.assess(
+        leaveType,
+        Number(request.requestedDays),
+        today,
+        request.startDate,
+      );
+      autoApproved = approvesItself(assessment.verdict);
+
+      const appliedAt = new Date();
+
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          status: autoApproved ? LeaveRequestStatus.APPROVED : LeaveRequestStatus.PENDING,
+          appliedAt,
+          policyVerdict: assessment.verdict,
+          outOfPolicyReason: assessment.reason,
+          autoApproved,
+          reviewedAt: autoApproved ? appliedAt : null,
+        },
+      );
 
       await this.writeLedger(
         manager,
         request,
-        LeaveTransactionType.RESERVED,
+        autoApproved ? LeaveTransactionType.USED : LeaveTransactionType.RESERVED,
         -Number(request.requestedDays),
       );
       await this.audit.record(
         {
           actorUserId,
-          action: AuditAction.LEAVE_SUBMITTED,
+          action: autoApproved ? AuditAction.LEAVE_AUTO_APPROVED : AuditAction.LEAVE_SUBMITTED,
           entityType: 'leave_request',
           entityId: id,
+          newValues: { policyVerdict: assessment.verdict },
         },
         manager,
       );
     });
 
     const response = await this.findOne(id);
-    this.emitRequested(response);
+    this.announceSubmission(response, autoApproved);
 
     return response;
   }
@@ -850,30 +1049,48 @@ export class LeaveService {
   }
 
   /**
-   * Withdraws a request nobody has decided yet, and returns whatever it was holding.
+   * Takes back your own leave, at any stage, and returns whatever it was holding.
    *
-   * Deliberately no longer covers approved leave. An employee could withdraw leave HR had
-   * already granted -- on their own, at any point, including a day they had already taken --
-   * and the days went straight back onto the balance with nobody asked. Approved leave goes
-   * through {@link requestCancellation} instead.
+   * Approved leave included, and no longer a request somebody has to rule on. Giving days
+   * back is not a favour that needs granting: the employee is the one person whose interests
+   * a refusal would be protecting, and making them wait on a decision to *not* take time off
+   * produced a queue item that was approved every time. The manager is told rather than
+   * asked, which is the same relationship this whole path has -- they oversee the leave, and
+   * cancelling it is the one action that belongs to the employee alone.
    *
-   * A draft or a pending request is different in kind: nobody has agreed to anything, so
-   * taking it back needs no permission. That is a withdrawal, and it stays immediate.
+   * A draft, a pending request and approved leave are all one operation here, because the
+   * difference between them is only what has to be given back to the balance.
    */
   async cancel(id: string, actorUserId: string): Promise<LeaveRequestResponse> {
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [
         LeaveRequestStatus.DRAFT,
         LeaveRequestStatus.PENDING,
+        LeaveRequestStatus.APPROVED,
       ]);
 
       if (request.userId !== actorUserId) {
         throw new ForbiddenException('You may only cancel your own request.');
       }
 
-      await manager
-        .getRepository(LeaveRequestEntity)
-        .update({ id }, { status: LeaveRequestStatus.CANCELLED, cancelledAt: new Date() });
+      const cancelledAt = new Date();
+
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          status: LeaveRequestStatus.CANCELLED,
+          cancelledAt,
+          /*
+           * A proposed change dies with the leave.
+           *
+           * Leaving it open would put "your manager suggested different dates" on a leave
+           * that no longer exists, and the accept button would try to move a cancellation.
+           */
+          ...(isProposalPending(request)
+            ? { proposalDecidedAt: cancelledAt, proposalAccepted: false }
+            : {}),
+        },
+      );
 
       // A draft never held anything, so there is nothing to give back.
       if (request.status !== LeaveRequestStatus.DRAFT) {
@@ -911,6 +1128,386 @@ export class LeaveService {
         endDate: response.endDate,
       });
     }
+
+    return response;
+  }
+
+  /**
+   * Records whether the work was handed over. The manager's question, and only theirs.
+   *
+   * Asked of the manager rather than the employee because it is the manager who knows whether
+   * the work was actually covered -- an employee marking their own handover complete would be
+   * a box that is always ticked and therefore says nothing.
+   *
+   * Changeable at any time, including long after the leave has finished. The answer starts as
+   * "no" and costs ten points on the leave score while it stands, so a manager who was slow
+   * to answer must be able to put it right rather than leave somebody carrying a deduction
+   * for a handover they did perform.
+   */
+  async setHandover(
+    id: string,
+    actor: LeaveApprover,
+    done: boolean,
+  ): Promise<LeaveRequestResponse> {
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
+      await this.assertMayManage(request, actor);
+
+      const leaveType = await manager
+        .getRepository(LeaveTypeEntity)
+        .findOneOrFail({ where: { id: request.leaveTypeId } });
+
+      if (!leaveType.requiresHandover) {
+        throw new BadRequestException({
+          code: 'LEAVE_HANDOVER_NOT_REQUIRED',
+          message: `${leaveType.name} needs no handover, so there is nothing to record.`,
+        });
+      }
+
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          handoverDone: done,
+          handoverMarkedById: actor.id,
+          handoverMarkedAt: new Date(),
+        },
+      );
+
+      await this.audit.record(
+        {
+          actorUserId: actor.id,
+          action: AuditAction.LEAVE_HANDOVER_MARKED,
+          entityType: 'leave_request',
+          entityId: id,
+          oldValues: { handoverDone: request.handoverDone },
+          newValues: { handoverDone: done },
+        },
+        manager,
+      );
+    });
+
+    return this.findOne(id);
+  }
+
+  /**
+   * Proposes different dates for leave that has already been granted.
+   *
+   * A question rather than an edit, and that is the whole design. The manager can see what
+   * the absence costs the work in a way the notice policy cannot, so they need a way to say
+   * "not that week" -- but moving somebody's days off without asking is not a decision a
+   * calendar should make on their behalf. Nothing changes until the employee answers.
+   *
+   * The days stay spent against the original dates while the question is open, because that
+   * is still the approved leave. They move only when the answer is yes.
+   */
+  async proposeChange(
+    id: string,
+    actor: LeaveApprover,
+    input: { startDate: string; endDate: string; note?: string },
+  ): Promise<LeaveRequestResponse> {
+    if (input.endDate < input.startDate) {
+      throw new BadRequestException('The end date cannot fall before the start date.');
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
+      await this.assertMayManage(request, actor);
+
+      if (actor.id === request.userId) {
+        throw new ForbiddenException(
+          'This is your own leave. Cancel it and file it again for the dates you want.',
+        );
+      }
+
+      if (input.startDate === request.startDate && input.endDate === request.endDate) {
+        throw new BadRequestException({
+          code: 'LEAVE_PROPOSAL_UNCHANGED',
+          message: 'Those are the dates already approved. Suggest different ones.',
+        });
+      }
+
+      const settings = await this.settings.get();
+
+      if (input.startDate < businessDate(settings.timezone)) {
+        throw new BadRequestException({
+          code: 'LEAVE_START_IN_PAST',
+          message: 'Leave cannot be moved into the past. Choose today or a later date.',
+        });
+      }
+
+      if (leaveYearOf(input.endDate, settings.leaveYearStartMonth) !== request.leaveYear) {
+        throw new BadRequestException(
+          'A request cannot be moved into another leave year. Cancel it and file it again.',
+        );
+      }
+
+      // Checked now as well as on acceptance, so a manager is told immediately rather than
+      // the employee discovering the clash when they say yes.
+      await this.assertNoOverlap(request.userId, input.startDate, input.endDate, manager, id);
+
+      /*
+       * A fresh proposal clears the last answer.
+       *
+       * A manager turned down once may ask again with different dates, and leaving the old
+       * "declined" attached would show a refusal against a question just re-asked. The audit
+       * trail keeps every attempt; the row keeps the current one.
+       */
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          proposedStartDate: input.startDate,
+          proposedEndDate: input.endDate,
+          proposedNote: input.note?.trim() ? input.note.trim() : null,
+          proposedById: actor.id,
+          proposedAt: new Date(),
+          proposalDecidedAt: null,
+          proposalAccepted: null,
+        },
+      );
+
+      await this.audit.record(
+        {
+          actorUserId: actor.id,
+          action: AuditAction.LEAVE_CHANGE_PROPOSED,
+          entityType: 'leave_request',
+          entityId: id,
+          oldValues: { startDate: request.startDate, endDate: request.endDate },
+          newValues: { startDate: input.startDate, endDate: input.endDate },
+        },
+        manager,
+      );
+    });
+
+    const response = await this.findOne(id);
+
+    this.events.emit(NotificationEvent.LEAVE_CHANGE_PROPOSED, {
+      requestId: response.id,
+      userId: response.employee.id,
+      proposerId: actor.id,
+      proposerName: response.proposal?.proposedBy?.fullName ?? '',
+      leaveTypeName: response.leaveTypeName,
+      startDate: response.proposal?.startDate ?? response.startDate,
+      endDate: response.proposal?.endDate ?? response.endDate,
+      note: response.proposal?.note ?? null,
+    });
+
+    return response;
+  }
+
+  /**
+   * The employee's answer to a proposed change.
+   *
+   * Accepting rewrites the dates, the day rows and the ledger in one transaction, at the new
+   * working-day count -- a leave moved onto a week with a public holiday in it costs a day
+   * less, and the balance has to say so. Declining leaves the approved leave exactly as it
+   * was, and records that they were asked.
+   *
+   * The policy verdict is not re-assessed. The employee gave the notice they gave; being
+   * asked to move afterwards is not something they did, and charging them for their manager's
+   * suggestion would be the wrong way round.
+   */
+  async respondToProposal(
+    id: string,
+    actorUserId: string,
+    accepted: boolean,
+  ): Promise<LeaveRequestResponse> {
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
+
+      if (request.userId !== actorUserId) {
+        throw new ForbiddenException('Only the employee whose leave it is may answer this.');
+      }
+
+      if (!isProposalPending(request)) {
+        throw new ConflictException({
+          code: 'LEAVE_PROPOSAL_NOT_PENDING',
+          message: 'There is no proposed change waiting for your answer on this leave.',
+        });
+      }
+
+      const decidedAt = new Date();
+      const requests = manager.getRepository(LeaveRequestEntity);
+
+      if (!accepted) {
+        await requests.update({ id }, { proposalDecidedAt: decidedAt, proposalAccepted: false });
+
+        await this.audit.record(
+          {
+            actorUserId,
+            action: AuditAction.LEAVE_CHANGE_DECLINED,
+            entityType: 'leave_request',
+            entityId: id,
+          },
+          manager,
+        );
+
+        return;
+      }
+
+      const startDate = request.proposedStartDate ?? request.startDate;
+      const endDate = request.proposedEndDate ?? request.endDate;
+
+      await this.assertNoOverlap(request.userId, startDate, endDate, manager, id);
+
+      const days = await this.expandDays(request.userId, startDate, endDate);
+      const requestedDays = days.reduce((total, day) => total + day.dayFraction, 0);
+
+      if (requestedDays <= 0) {
+        throw new BadRequestException(
+          'Those dates contain no working days. Ask your manager to suggest different ones.',
+        );
+      }
+
+      /*
+       * The days already spent come back, and the new count is charged.
+       *
+       * The reversal is written first so the balance check that follows sees the days this
+       * leave was itself holding: a leave that used the whole allowance must be movable
+       * without appearing to exceed it. `countPending` is false for the same reason it is on
+       * approval -- this leave is approved, so approved leave is what it competes with.
+       */
+      await this.writeLedger(
+        manager,
+        request,
+        LeaveTransactionType.REVERSAL,
+        Number(request.requestedDays),
+      );
+      await this.assertSufficientBalance(
+        request.userId,
+        request.leaveTypeId,
+        request.leaveYear,
+        requestedDays,
+        false,
+      );
+
+      const dayRepository = manager.getRepository(LeaveRequestDayEntity);
+      await dayRepository.delete({ leaveRequestId: id });
+      await dayRepository.save(
+        days.map((day) =>
+          dayRepository.create({
+            leaveRequestId: id,
+            leaveDate: day.leaveDate,
+            dayFraction: day.dayFraction.toFixed(2),
+            nonWorkingReason: day.nonWorkingReason,
+          }),
+        ),
+      );
+
+      await requests.update(
+        { id },
+        {
+          startDate,
+          endDate,
+          requestedDays: requestedDays.toFixed(2),
+          proposalDecidedAt: decidedAt,
+          proposalAccepted: true,
+        },
+      );
+
+      await this.writeLedger(manager, request, LeaveTransactionType.USED, -requestedDays);
+
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.LEAVE_CHANGE_ACCEPTED,
+          entityType: 'leave_request',
+          entityId: id,
+          oldValues: {
+            startDate: request.startDate,
+            endDate: request.endDate,
+            requestedDays: Number(request.requestedDays),
+          },
+          newValues: { startDate, endDate, requestedDays },
+        },
+        manager,
+      );
+    });
+
+    const response = await this.findOne(id);
+
+    this.events.emit(NotificationEvent.LEAVE_CHANGE_ANSWERED, {
+      requestId: response.id,
+      userId: response.employee.id,
+      employeeName: response.employee.fullName,
+      proposerId: response.proposal?.proposedBy?.id ?? '',
+      leaveTypeName: response.leaveTypeName,
+      startDate: response.startDate,
+      endDate: response.endDate,
+      accepted,
+    });
+
+    return response;
+  }
+
+  /**
+   * The manager calls off leave that had approved itself.
+   *
+   * The counterpart to the employee's own cancellation, and the one thing on this path that
+   * happens without the other side agreeing: leave the policy granted can be taken back by
+   * the person responsible for the work, which is what stops "in policy" meaning
+   * "unanswerable". A reason is required, because somebody is losing days off they had
+   * already been told they were having.
+   */
+  async cancelAsManager(
+    id: string,
+    actor: LeaveApprover,
+    reason: string,
+  ): Promise<LeaveRequestResponse> {
+    if (!reason.trim()) {
+      throw new BadRequestException('A reason is required when cancelling somebody else’s leave.');
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
+      await this.assertMayManage(request, actor);
+
+      if (request.userId === actor.id) {
+        throw new ForbiddenException('Cancel your own leave from your Leaves page.');
+      }
+
+      const decidedAt = new Date();
+
+      /*
+       * Written through the cancellation columns, not around them.
+       *
+       * The employee is shown "cancelled by your manager, because ..." from the same fields
+       * that carry a cancellation they asked for themselves, so every screen that already
+       * renders a cancellation renders this one without knowing it exists.
+       */
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          status: LeaveRequestStatus.CANCELLED,
+          cancelledAt: decidedAt,
+          cancellationRequestedAt: decidedAt,
+          cancellationReason: reason.trim(),
+          cancellationReviewedById: actor.id,
+          cancellationReviewedAt: decidedAt,
+          cancellationReviewComment: reason.trim(),
+        },
+      );
+
+      await this.writeLedger(
+        manager,
+        request,
+        LeaveTransactionType.REVERSAL,
+        Number(request.requestedDays),
+      );
+
+      await this.audit.record(
+        {
+          actorUserId: actor.id,
+          action: AuditAction.LEAVE_CANCELLED_BY_MANAGER,
+          entityType: 'leave_request',
+          entityId: id,
+          newValues: { reason: reason.trim(), days: Number(request.requestedDays) },
+        },
+        manager,
+      );
+    });
+
+    const response = await this.findOne(id);
+    this.emitCancellationDecided(response, actor.id, true, reason);
 
     return response;
   }
@@ -1435,22 +2032,6 @@ export class LeaveService {
     }
 
     if (!allowed.includes(request.status)) {
-      /*
-       * Approved leave gets its own answer, because "already processed" would be misleading:
-       * there *is* something the employee can do, it just needs a decision. A client that
-       * still calls the old withdraw path is told where to go.
-       */
-      if (
-        request.status === LeaveRequestStatus.APPROVED &&
-        !allowed.includes(LeaveRequestStatus.APPROVED)
-      ) {
-        throw new ConflictException({
-          code: 'LEAVE_CANCELLATION_NEEDS_APPROVAL',
-          message:
-            'This leave has been approved, so it cannot be withdrawn directly. Ask to cancel it and HR will decide.',
-        });
-      }
-
       throw new ConflictException({
         code: 'LEAVE_REQUEST_ALREADY_PROCESSED',
         message: `This request is ${request.status.toLowerCase()} and can no longer be changed.`,
@@ -1587,6 +2168,73 @@ export class LeaveService {
     if (!mayDecide(leaveApprovalScope(actor.permissions), actor.id, route)) {
       throw new ForbiddenException('That request is decided by somebody else.');
     }
+  }
+
+  /**
+   * Measures a request against its leave type's notice policy.
+   *
+   * The whole rule, in one place, so the two paths that file a request -- creating it
+   * submitted and submitting a draft -- cannot come to different answers about the same
+   * dates. The arithmetic itself is in `leave-policy.ts` and knows nothing about the
+   * database.
+   */
+  private assess(
+    leaveType: LeaveTypeEntity,
+    requestedDays: number,
+    appliedOn: string,
+    startDate: string,
+  ): PolicyAssessment {
+    const policy = policyOf(leaveType);
+    const notice = noticeGiven(appliedOn, startDate);
+    const verdict = policyVerdict(policy, requestedDays, notice);
+
+    return {
+      verdict,
+      reason: outOfPolicyReason(policy, requestedDays, notice)?.slice(0, 200) ?? null,
+    };
+  }
+
+  /**
+   * Whether this actor may oversee this leave: propose a change, cancel it, record a handover.
+   *
+   * A narrower question than deciding it, and asked separately for that reason. Leave that
+   * approved itself is announced to HR and to the administrators so they know it happened;
+   * only the employee's own manager acts on it. Holding the whole approval queue does not
+   * make somebody everybody's manager.
+   */
+  private async assertMayManage(request: LeaveRequestEntity, actor: LeaveApprover): Promise<void> {
+    const route = await this.users.routeLeaveFor(request.userId);
+
+    if (!mayManage(leaveApprovalScope(actor.permissions), actor.id, route)) {
+      throw new ForbiddenException('Only this employee’s manager can act on their leave.');
+    }
+  }
+
+  /**
+   * Announces a request that has just been filed, to whoever it concerns.
+   *
+   * Two different announcements because they ask for two different things. A request awaiting
+   * a decision goes to whoever decides it, and it is a task. One the policy approved goes to
+   * the manager *and* to HR and the administrators, and it is news -- nobody has to do
+   * anything, which is exactly why they have to be told: leave that needed nobody's agreement
+   * would otherwise be invisible until somebody failed to turn up.
+   */
+  private announceSubmission(request: LeaveRequestResponse, autoApproved: boolean): void {
+    if (!autoApproved) {
+      this.emitRequested(request);
+
+      return;
+    }
+
+    this.events.emit(NotificationEvent.LEAVE_AUTO_APPROVED, {
+      requestId: request.id,
+      userId: request.employee.id,
+      employeeName: request.employee.fullName,
+      leaveTypeName: request.leaveTypeName,
+      startDate: request.startDate,
+      endDate: request.endDate,
+      requestedDays: request.requestedDays,
+    });
   }
 
   /** Refuses a range that collides with a request already holding or consuming balance. */
@@ -1734,6 +2382,51 @@ function toCancellation(request: LeaveRequestEntity): LeaveRequestResponse['canc
   };
 }
 
+/**
+ * The handover question, or null when there is nothing to ask.
+ *
+ * Null for a type that needs none -- sick leave -- and for leave nobody has approved, where
+ * there is no absence yet to cover. Anything else carries the manager's current answer, which
+ * starts as "not confirmed" rather than as an absence of one: the score reads a `false` the
+ * same way whether a manager said no or has not yet said anything, and that is deliberate,
+ * because both mean nobody has confirmed the work was covered.
+ */
+function toHandover(request: LeaveRequestEntity): LeaveRequestResponse['handover'] {
+  if (!request.leaveType.requiresHandover || request.status !== LeaveRequestStatus.APPROVED) {
+    return null;
+  }
+
+  return {
+    done: request.handoverDone,
+    markedBy: request.handoverMarkedBy ? toPersonSummary(request.handoverMarkedBy) : null,
+    markedAt: request.handoverMarkedAt?.toISOString() ?? null,
+  };
+}
+
+/**
+ * The manager's proposed change, if anybody has made one.
+ *
+ * Kept after the answer either way, so a manager can see they were turned down and an
+ * employee can see which dates they agreed to.
+ */
+function toProposal(request: LeaveRequestEntity): LeaveRequestResponse['proposal'] {
+  const outcome = proposalOutcome(request);
+
+  if (!outcome || !request.proposedAt || !request.proposedStartDate || !request.proposedEndDate) {
+    return null;
+  }
+
+  return {
+    startDate: request.proposedStartDate,
+    endDate: request.proposedEndDate,
+    note: request.proposedNote,
+    proposedBy: request.proposedBy ? toPersonSummary(request.proposedBy) : null,
+    proposedAt: request.proposedAt.toISOString(),
+    outcome,
+    decidedAt: request.proposalDecidedAt?.toISOString() ?? null,
+  };
+}
+
 function toLeaveRequestResponse(request: LeaveRequestEntity): LeaveRequestResponse {
   return {
     id: request.id,
@@ -1755,6 +2448,12 @@ function toLeaveRequestResponse(request: LeaveRequestEntity): LeaveRequestRespon
     reviewedAt: request.reviewedAt?.toISOString() ?? null,
     reviewComment: request.reviewComment,
     cancellation: toCancellation(request),
+    policyVerdict: request.policyVerdict,
+    outOfPolicyReason: request.outOfPolicyReason,
+    autoApproved: request.autoApproved,
+    handover: toHandover(request),
+    proposal: toProposal(request),
+    manager: request.user.manager ? toPersonSummary(request.user.manager) : null,
     days: [...(request.days ?? [])]
       .sort((a, b) => a.leaveDate.localeCompare(b.leaveDate))
       .map((day) => ({

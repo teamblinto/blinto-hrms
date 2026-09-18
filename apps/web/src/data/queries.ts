@@ -18,6 +18,8 @@ import type {
   OrganizationSettings,
   PermissionChange,
   AttendanceScore,
+  LeaveRequest,
+  LeaveScore,
   PersonSummary,
   Role,
   TeamDashboard,
@@ -38,6 +40,7 @@ import {
   employeesApi,
   holidaysApi,
   leaveApi,
+  leaveScoresApi,
   notificationsApi,
   pollsApi,
   scoresApi,
@@ -449,6 +452,110 @@ export function useRequestLeaveCancellation() {
       await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
       await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
     },
+  });
+}
+
+/**
+ * The manager's controls over approved leave, and the employee's answer to one of them.
+ *
+ * All four invalidate leave and both dashboards: the handover and the score cards read the
+ * same rows, and a handover ticked on the Leaves page that left the dashboard card at
+ * minus ten would be the two disagreeing about one fact.
+ */
+export function useSetLeaveHandover() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ done, id }: { id: string; done: boolean }) => leaveApi.setHandover(id, done),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
+export function useProposeLeaveChange() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      body,
+      id,
+    }: {
+      id: string;
+      body: { startDate: string; endDate: string; note?: string };
+    }) => leaveApi.proposeChange(id, body),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
+export function useRespondToLeaveProposal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ accepted, id }: { id: string; accepted: boolean }) =>
+      leaveApi.respondToProposal(id, accepted),
+    onSuccess: async () => {
+      // Accepting moves the dates, so the calendar and the balances move with it.
+      await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.calendar });
+    },
+  });
+}
+
+export function useCancelLeaveAsManager() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      leaveApi.cancelAsManager(id, reason),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.calendar });
+    },
+  });
+}
+
+/** Approved leave the signed-in person oversees, for the handover and the manager's controls. */
+export function useOverseenLeave(enabled = true): UseQueryResult<LeaveRequest[]> {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'overseen'],
+    queryFn: () => leaveApi.overseen(),
+    enabled,
+  });
+}
+
+/** Your own leave score for a month. */
+export function useMyLeaveScore(month?: string): UseQueryResult<LeaveScore> {
+  return useLeaveScore(undefined, month);
+}
+
+/** One person's leave score: your own with no employee, or a colleague's with one. */
+export function useLeaveScore(
+  employee?: string,
+  month?: string,
+  enabled = true,
+): UseQueryResult<LeaveScore> {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'score', employee ?? 'me', month ?? 'current'],
+    queryFn: () => leaveScoresApi.one(employee, month),
+    staleTime: 5 * 60_000,
+    enabled,
+  });
+}
+
+/** Everybody's, for whoever may read everybody's leave. */
+export function useLeaveScores(month?: string, enabled = true): UseQueryResult<LeaveScore[]> {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'scores', month ?? 'current'],
+    queryFn: () => leaveScoresApi.everyone(month),
+    staleTime: 5 * 60_000,
+    enabled,
   });
 }
 

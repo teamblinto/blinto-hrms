@@ -6,7 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildTeamDashboard, buildUser, LEAVE_TYPES, mockApi } from '@/test/api-mock';
+import {
+  buildTeamDashboard,
+  buildUser,
+  LEAVE_TYPES,
+  mockApi,
+  LEAVE_REQUEST_POLICY_DEFAULTS,
+} from '@/test/api-mock';
 
 /**
  * Deliberately nobody who appears in another fixture on this page.
@@ -51,6 +57,7 @@ function buildPending(): LeaveRequest {
     reviewComment: null,
     cancellation: null,
     days: [],
+    ...LEAVE_REQUEST_POLICY_DEFAULTS,
   };
 }
 

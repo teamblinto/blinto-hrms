@@ -1,4 +1,4 @@
-import { mayDecide, mayDecideOwn, routeLeaveApproval } from './leave-approver';
+import { mayDecide, mayDecideOwn, mayManage, routeLeaveApproval } from './leave-approver';
 
 const MANAGER = 'manager-1';
 const REPORT = 'report-1';
@@ -75,5 +75,36 @@ describe('deciding your own request', () => {
     expect(mayDecideOwn(routeLeaveApproval(REPORT, MANAGER), REPORT)).toBe(false);
     // And a manager cannot reach it by claiming somebody else's self-route.
     expect(mayDecideOwn(routeLeaveApproval(FOUNDER, FOUNDER), MANAGER)).toBe(false);
+  });
+});
+
+describe('who may oversee leave that approved itself', () => {
+  it('is the employee’s own manager, and nobody else with the same capability', () => {
+    const route = routeLeaveApproval(REPORT, MANAGER);
+
+    expect(mayManage('TEAM', MANAGER, route)).toBe(true);
+    expect(mayManage('TEAM', 'another-manager', route)).toBe(false);
+  });
+
+  it('is not HR, even though HR could have decided it', () => {
+    /*
+     * The narrowing this function exists for. HR and the administrators are told that the
+     * leave happened; the handover question and the power to move or call it off belong to
+     * the one person responsible for the work. Holding the whole approval queue does not make
+     * somebody everybody's manager.
+     */
+    expect(mayManage('ALL', HR_USER, routeLeaveApproval(REPORT, MANAGER))).toBe(false);
+  });
+
+  it('falls back to HR for somebody with no manager named', () => {
+    // Their leave routes to HR, so HR is their manager for this purpose. Leaving it to nobody
+    // would mean a leave with a handover question nobody could answer.
+    expect(mayManage('ALL', HR_USER, routeLeaveApproval(REPORT, null))).toBe(true);
+    expect(mayManage('TEAM', MANAGER, routeLeaveApproval(REPORT, null))).toBe(false);
+  });
+
+  it('lets somebody who is their own manager oversee their own leave', () => {
+    expect(mayManage('TEAM', FOUNDER, routeLeaveApproval(FOUNDER, FOUNDER))).toBe(true);
+    expect(mayManage('ALL', HR_USER, routeLeaveApproval(FOUNDER, FOUNDER))).toBe(false);
   });
 });

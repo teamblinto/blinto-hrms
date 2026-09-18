@@ -95,6 +95,35 @@ export type LeaveUrgency = (typeof LeaveUrgency)[keyof typeof LeaveUrgency];
 export const LEAVE_URGENCY_VALUES = Object.values(LeaveUrgency);
 
 /**
+ * How a leave type reaches a decision.
+ *
+ * A stable application state rather than a table, because each value changes what the code
+ * does: `ALWAYS` skips the queue, `BY_NOTICE` measures the request against the type's own
+ * bands, and `NEVER` is the original behaviour of sending everything to a manager. The bands
+ * themselves *are* configuration and live in a column HR can edit.
+ */
+export const LeaveAutoApproval = {
+  ALWAYS: 'ALWAYS',
+  BY_NOTICE: 'BY_NOTICE',
+  NEVER: 'NEVER',
+} as const;
+
+export type LeaveAutoApproval = (typeof LeaveAutoApproval)[keyof typeof LeaveAutoApproval];
+
+export const LEAVE_AUTO_APPROVAL_VALUES = Object.values(LeaveAutoApproval);
+
+/** Where a request stood against its type's notice policy when it was filed. */
+export const LeavePolicyVerdict = {
+  IN_POLICY: 'IN_POLICY',
+  OUT_OF_POLICY: 'OUT_OF_POLICY',
+  NOT_ASSESSED: 'NOT_ASSESSED',
+} as const;
+
+export type LeavePolicyVerdict = (typeof LeavePolicyVerdict)[keyof typeof LeavePolicyVerdict];
+
+export const LEAVE_POLICY_VERDICT_VALUES = Object.values(LeavePolicyVerdict);
+
+/**
  * Ledger entry kinds. A balance is the sum of its transactions, which is what makes an
  * incorrect balance traceable to the operation that caused it.
  *

@@ -893,6 +893,22 @@ export class UsersService {
   }
 
   /**
+   * Everybody whose leave falls to HR: active people with no manager named.
+   *
+   * The counterpart to {@link reportIdsOf} for the fallback route, so HR's oversight list can
+   * hold exactly the people whose leave routes to them and nobody a manager is responsible
+   * for.
+   */
+  async unmanagedIds(): Promise<string[]> {
+    const people = await this.users.find({
+      where: { managerUserId: IsNull(), status: UserStatus.ACTIVE },
+      select: { id: true },
+    });
+
+    return people.map((person) => person.id);
+  }
+
+  /**
    * Names somebody's manager, or clears it.
    *
    * Refuses a chain that would loop -- A reporting to B who reports back to A -- because a
