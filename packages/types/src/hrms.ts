@@ -71,7 +71,57 @@ export interface LeaveType extends NamedOption {
    * `code` to decide how it behaves.
    */
   accrualWorkingDays: number | null;
+  /**
+   * How a request of this type reaches a decision.
+   *
+   * `ALWAYS` approves every request the moment it is filed, however late -- sick leave, which
+   * is an emergency and cannot be planned around. `NEVER` sends every request to a manager,
+   * which is how leave behaved before any of this existed and remains right for the types
+   * nobody wrote a notice rule for. `BY_NOTICE` measures the request against
+   * {@link policyTiers}: inside them it approves itself, outside them it goes to the manager
+   * and costs the employee ten points on their leave score.
+   */
+  autoApproval: LeaveAutoApproval;
+  /**
+   * The length bands and the notice each one needs. Only read when `BY_NOTICE`.
+   *
+   * Casual leave is two bands -- one day at three days' notice, up to three days at ten --
+   * and a four-day request falls past both, which is how "no more than three at a time" is
+   * expressed without a separate maximum. Annual leave is one band of five days at
+   * twenty-one days' notice.
+   */
+  policyTiers: LeavePolicyTier[];
+  /**
+   * Whether leave of this type needs the employee's work handing over.
+   *
+   * False for sick leave, which nobody can prepare for. True everywhere else, which is what
+   * puts the manager's handover question on the approved leave.
+   */
+  requiresHandover: boolean;
 }
+
+/** How a leave type reaches a decision. */
+export type LeaveAutoApproval = 'ALWAYS' | 'BY_NOTICE' | 'NEVER';
+
+/** One length band of a notice policy: leave this long needs this much warning. */
+export interface LeavePolicyTier {
+  /** The longest request, in working days, this band covers. */
+  upToDays: number;
+  /** Calendar days between applying and the first day of leave. */
+  noticeDays: number;
+}
+
+/**
+ * Where a request stood against its type's notice policy when it was filed.
+ *
+ * Frozen at submission rather than recomputed, because it is a statement about what the
+ * employee did with the rules that were in force -- editing the policy in March must not
+ * retroactively make February's requests late.
+ *
+ * `NOT_ASSESSED` is a type with no notice rule. It goes to a manager like every request
+ * always has, and it is not a departure from anything, so it costs nothing on the score.
+ */
+export type LeavePolicyVerdict = 'IN_POLICY' | 'OUT_OF_POLICY' | 'NOT_ASSESSED';
 
 export interface Holiday {
   id: string;
@@ -495,6 +545,81 @@ export interface LeaveRequest {
    */
   cancellation: LeaveCancellation | null;
   days: LeaveRequestDay[];
+  /** Where it stood against its type's notice policy when it was filed. */
+  policyVerdict: LeavePolicyVerdict;
+  /** Why it fell outside, in a sentence. Null unless `policyVerdict` is `OUT_OF_POLICY`. */
+  outOfPolicyReason: string | null;
+  /** Whether it was approved by the policy itself rather than by a person. */
+  autoApproved: boolean;
+  /**
+   * The manager's handover question. Null when the type needs no handover, or the leave is
+   * not approved and so there is nothing yet to hand over.
+   */
+  handover: LeaveHandover | null;
+  /** The manager's proposed change, once they have made one. Null when they have not. */
+  proposal: LeaveChangeProposal | null;
+  /**
+   * Who oversees this leave: the employee's manager, or null when that falls to HR.
+   *
+   * Published so a screen can say who may move or cancel it without a second call, and so
+   * it can decide whether the reader is that person. Themselves, for somebody named as their
+   * own manager.
+   */
+  manager: PersonSummary | null;
+}
+
+/**
+ * Whether the work was handed over, as the manager recorded it.
+ *
+ * `done` starts false and is the manager's to set, so it reads as "not yet confirmed" until
+ * somebody confirms it -- and it costs ten points on the leave score for as long as it does.
+ * Changeable at any time, which is what makes that recoverable.
+ */
+export interface LeaveHandover {
+  done: boolean;
+  markedBy: PersonSummary | null;
+  markedAt: string | null;
+}
+
+/**
+ * A change the manager has suggested to approved leave.
+ *
+ * It does not take effect on its own. The manager has a view of the work that the policy
+ * cannot, but moving somebody's days off without asking them is not a decision a calendar
+ * should make -- so this is a question, and the employee's answer is what changes the dates.
+ */
+export interface LeaveChangeProposal {
+  startDate: string;
+  endDate: string;
+  /** Why the manager is asking. Optional. */
+  note: string | null;
+  proposedBy: PersonSummary | null;
+  proposedAt: string;
+  outcome: 'PENDING' | 'ACCEPTED' | 'DECLINED';
+  decidedAt: string | null;
+}
+
+/**
+ * One person's leave score for a month, out of 100.
+ *
+ * The same shape as {@link AttendanceScore} on purpose: the two cards sit side by side, and
+ * a reader comparing them should not have to work out that one runs to 100 and the other
+ * does not.
+ */
+export interface LeaveScore {
+  employee: PersonSummary;
+  /** `YYYY-MM`, in the organisation's timezone. */
+  month: string;
+  /** 100 minus the deductions, floored at zero. */
+  score: number;
+  /** Requests filed outside the notice policy. Ten points each. */
+  outOfPolicyRequestCount: number;
+  /** Approved leave the manager recorded as having no handover. Ten points each. */
+  missingHandoverCount: number;
+  /** Refused leave that was taken regardless. Twenty points each. */
+  unapprovedLeaveCount: number;
+  /** Days of approved leave in the month. Costs nothing -- shown so the card can say so. */
+  approvedDays: number;
 }
 
 /** Where a request to cancel approved leave stands. */
@@ -940,7 +1065,7 @@ export interface AttendanceScore {
   employee: PersonSummary;
   /** `YYYY-MM`, in the organisation's timezone. */
   month: string;
-  /** 100 minus the deductions. May fall below zero in a bad enough month. */
+  /** 100 minus the deductions, floored at zero. */
   score: number;
   /** Every late arrival, allowance included. */
   lateCount: number;

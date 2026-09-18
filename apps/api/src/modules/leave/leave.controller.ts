@@ -21,7 +21,13 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
-import type { LeaveBalance, LeaveRequest, LeaveType, PaginatedResponse } from '@repo/types';
+import type {
+  LeaveBalance,
+  LeaveRequest,
+  LeaveScore,
+  LeaveType,
+  PaginatedResponse,
+} from '@repo/types';
 import type { Response } from 'express';
 
 import { csvFilename, EXPORT_ROW_LIMIT, setCsvHeaders, toCsv, todayIso } from '../../common/csv';
@@ -33,14 +39,20 @@ import {
   AdjustLeaveBalanceDto,
   CreateLeaveRequestDto,
   UpdateLeaveRequestDto,
+  LeaveScoreQueryDto,
   LeaveYearDto,
   ListLeaveRequestsDto,
+  ManagerCancelLeaveDto,
+  ProposeLeaveChangeDto,
   RequestLeaveCancellationDto,
+  RespondToProposalDto,
+  SetHandoverDto,
   SetLeaveAllocationDto,
   SetOpeningUsedDto,
   ReviewLeaveRequestDto,
 } from './dto/leave.dto';
 import { LeaveEntitlementService, type EntitlementRunSummary } from './leave-entitlement.service';
+import { LeaveScoreService } from './leave-score.service';
 import { LeaveService } from './leave.service';
 
 /**
@@ -56,6 +68,7 @@ export class LeaveController {
   constructor(
     private readonly leave: LeaveService,
     private readonly entitlements: LeaveEntitlementService,
+    private readonly leaveScores: LeaveScoreService,
   ) {}
 
   @Get('balances/me')
@@ -186,6 +199,38 @@ export class LeaveController {
     return csv;
   }
 
+  /**
+   * One person's leave score for a month: your own, or somebody else's.
+   *
+   * The same two rules as the attendance score. Your own is open to every employee on the
+   * capability that already covers your own leave; a colleague's needs `leave:read:any`, which
+   * is the rule the history endpoint applies, and it is expressed here rather than as a
+   * decorator because it depends on the id that was asked for.
+   */
+  @Get('score')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiOperation({
+    summary: 'A leave score for a month; anyone may read their own',
+    description:
+      'Defaults to the caller and the current month. Reading a colleague’s needs the capability to read anyone’s leave.',
+  })
+  score(
+    @Query() query: LeaveScoreQueryDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<LeaveScore> {
+    const userId = query.employee ?? actor.id;
+    this.assertMayRead(actor, userId);
+
+    return this.leaveScores.scoreFor(userId, query.month);
+  }
+
+  @Get('scores')
+  @Permissions(Permission.LEAVE_READ_ANY)
+  @ApiOperation({ summary: 'Every employee’s leave score for a month (HR and Admin)' })
+  scores(@Query() query: LeaveScoreQueryDto): Promise<LeaveScore[]> {
+    return this.leaveScores.scoresFor(query.month);
+  }
+
   @Get('requests/pending')
   @Permissions(Permission.LEAVE_APPROVE_REPORTS)
   @ApiOperation({
@@ -197,6 +242,17 @@ export class LeaveController {
     return this.leave.pending(actor);
   }
 
+  @Get('requests/overseen')
+  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @ApiOperation({
+    summary: 'Approved leave you oversee, soonest first',
+    description:
+      'Your reports’ approved leave -- and, for HR and administrators, that of anybody with no manager named. This is where the handover is answered and where leave that approved itself can be moved or called off. Includes the last thirty days, since a handover is often confirmed afterwards.',
+  })
+  overseen(@CurrentUser() actor: RequestUser): Promise<LeaveRequest[]> {
+    return this.leave.overseen(actor);
+  }
+
   @Get('requests/:id')
   @ApiOperation({ summary: 'One request' })
   async findOne(
@@ -204,7 +260,16 @@ export class LeaveController {
     @CurrentUser() actor: RequestUser,
   ): Promise<LeaveRequest> {
     const request = await this.leave.findOne(id);
-    this.assertMayRead(actor, request.employee.id);
+
+    // A manager may read the leave they oversee, without the organisation-wide capability:
+    // it is the request they are asked to answer the handover on.
+    if (
+      request.employee.id !== actor.id &&
+      !hasPermission(actor, Permission.LEAVE_READ_ANY) &&
+      !(await this.leave.oversees(actor, request.employee.id))
+    ) {
+      throw new ForbiddenException('You may only view your own leave.');
+    }
 
     return request;
   }
@@ -292,15 +357,89 @@ export class LeaveController {
   @Permissions(Permission.LEAVE_SELF)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Withdraw your own request that nobody has decided yet',
+    summary: 'Cancel your own request or leave, at any stage',
     description:
-      'Drafts and pending requests only. Approved leave has been granted, so undoing it needs a decision -- see `request-cancellation`.',
+      'A draft, a pending request or approved leave: all three cancel immediately and whatever they held comes back. Nobody has to agree to somebody giving days back. The manager is told.',
   })
   cancel(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,
   ): Promise<LeaveRequest> {
     return this.leave.cancel(id, userId);
+  }
+
+  /*
+   * The manager's controls over approved leave.
+   *
+   * All three sit behind the report-scoped capability rather than the broad one, and the
+   * service then narrows further to the employee's own manager: HR and the administrators
+   * are told about leave that approved itself, but the actions on it belong to the one
+   * person responsible for the work.
+   */
+
+  @Put('requests/:id/handover')
+  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @ApiOperation({
+    summary: 'Record whether the work was handed over (the employee’s manager)',
+    description:
+      'Approved leave only, and only for a type that needs a handover. Starts as "no" and costs the employee ten points on their leave score until it is "yes"; changeable at any time, including after the leave.',
+  })
+  setHandover(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetHandoverDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<LeaveRequest> {
+    return this.leave.setHandover(id, actor, dto.done);
+  }
+
+  @Post('requests/:id/propose-change')
+  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Suggest different dates for approved leave (the employee’s manager)',
+    description:
+      'Nothing moves until the employee accepts. The leave stays approved on its original dates while the question is open.',
+  })
+  @ApiConflictResponse({ description: 'The suggested dates overlap other leave.' })
+  proposeChange(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ProposeLeaveChangeDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<LeaveRequest> {
+    return this.leave.proposeChange(id, actor, dto);
+  }
+
+  @Post('requests/:id/proposal/respond')
+  @Permissions(Permission.LEAVE_SELF)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Accept or decline your manager’s suggested dates',
+    description:
+      'Accepting moves the leave and recharges the balance at the new working-day count. Declining keeps it exactly as approved.',
+  })
+  @ApiConflictResponse({ description: 'No proposal is waiting for an answer.' })
+  respondToProposal(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RespondToProposalDto,
+    @CurrentUser('id') userId: string,
+  ): Promise<LeaveRequest> {
+    return this.leave.respondToProposal(id, userId, dto.accepted);
+  }
+
+  @Post('requests/:id/manager-cancel')
+  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Call off approved leave (the employee’s manager); a reason is required',
+    description:
+      'The days come back to the employee and they are told why. This is the one action on this path that needs no agreement from the other side.',
+  })
+  cancelAsManager(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ManagerCancelLeaveDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<LeaveRequest> {
+    return this.leave.cancelAsManager(id, actor, dto.reason);
   }
 
   @Post('requests/:id/request-cancellation')

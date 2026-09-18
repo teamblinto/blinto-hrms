@@ -30,6 +30,7 @@ import { formatShortDate } from '@/lib/format';
 import { useExport } from '@/lib/use-export';
 
 import { LateReportCard } from './late-report-card';
+import { OverseenLeaveCard } from './overseen-leave-card';
 import { RejectLeaveDialog } from './reject-leave-dialog';
 import { UpcomingEventsCard } from './upcoming-events-card';
 
@@ -311,9 +312,15 @@ export function TeamOperationsPage(): React.JSX.Element {
       </Card>
 
       {/*
-        Below the approval queue: the queue is what this page is for, while a monthly report
-        is something somebody comes looking for. It carries its own card, so it is not nested
-        inside the panel beneath it.
+        Directly under the queue, because it is the other half of it: what needed deciding
+        above, what was decided -- by a person or by the policy -- and now needs overseeing
+        here. The handover lives in this table, which is why it cannot be further down.
+      */}
+      <OverseenLeaveCard />
+
+      {/*
+        Below both: a monthly report is something somebody comes looking for. It carries its
+        own card, so it is not nested inside the panel beneath it.
       */}
       <LateReportCard />
 

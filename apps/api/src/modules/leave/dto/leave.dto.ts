@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -261,4 +262,59 @@ export class AdjustLeaveBalanceDto {
   @MinLength(1)
   @MaxLength(200)
   description!: string;
+}
+
+/** The manager's answer to whether the work was handed over. */
+export class SetHandoverDto {
+  @ApiProperty({ description: 'True once the manager confirms the work was covered.' })
+  @IsBoolean()
+  done!: boolean;
+}
+
+/** Different dates the manager is suggesting for approved leave. */
+export class ProposeLeaveChangeDto {
+  @ApiProperty({ format: 'date', example: '2026-07-08' })
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  startDate!: string;
+
+  @ApiProperty({ format: 'date', example: '2026-07-10' })
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  endDate!: string;
+
+  /** Why the manager is asking. Shown to the employee, which is the only reason to collect it. */
+  @ApiPropertyOptional({ example: 'The release is that week. Could you take the week after?' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  note?: string;
+}
+
+/** The employee's answer to a proposed change. */
+export class RespondToProposalDto {
+  @ApiProperty({ description: 'True moves the leave to the proposed dates; false keeps it.' })
+  @IsBoolean()
+  accepted!: boolean;
+}
+
+/** A manager calling off leave. A reason is required: somebody is losing days off. */
+export class ManagerCancelLeaveDto {
+  @ApiProperty({ example: 'We need you for the audit that week.', maxLength: 200 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  reason!: string;
+}
+
+export class LeaveScoreQueryDto {
+  /** Whose score. Omitted means the caller's own, which needs no extra capability. */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  employee?: string;
+
+  /** Which month, as `YYYY-MM`. Omitted means the current one. */
+  @ApiPropertyOptional({ example: '2026-09', pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' })
+  @IsOptional()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month must look like 2026-09.' })
+  month?: string;
 }

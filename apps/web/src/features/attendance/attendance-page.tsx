@@ -13,9 +13,15 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { exportsApi } from '@/data/api';
 import { toClockTime } from '@/data/adapters';
-import { useAttendanceScore, useEmployeeAttendance, useEmployees } from '@/data/queries';
+import {
+  useAttendanceScore,
+  useEmployeeAttendance,
+  useEmployees,
+  useLeaveScore,
+} from '@/data/queries';
 import { can } from '@/features/auth/permissions';
 import { AttendanceScoreCard } from '@/features/dashboard/attendance-score-card';
+import { LeaveScoreCard } from '@/features/dashboard/leave-score-card';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { cn } from '@/lib/cn';
 import { formatDurationFromSeconds } from '@/lib/format';
@@ -144,6 +150,18 @@ export function AttendancePage(): React.JSX.Element {
     employeeId === user.id ? undefined : employeeId,
     scoreMonth,
     range !== null,
+  );
+  /*
+   * The leave score beside it, for the same person and month.
+   *
+   * A colleague's needs `leave:read:any`, which is not the capability that opened this page,
+   * so it is asked for only when the server would answer: your own always, somebody else's
+   * for whoever may read everybody's leave.
+   */
+  const leaveScore = useLeaveScore(
+    employeeId === user.id ? undefined : employeeId,
+    scoreMonth,
+    range !== null && (employeeId === user.id || can(user, 'leave:read:any')),
   );
 
   const days = history.data ?? [];
@@ -315,7 +333,12 @@ export function AttendancePage(): React.JSX.Element {
         actually looking at an employee's attendance: a figure and the days behind it belong on
         one screen, or checking the first means going to find the second.
       */}
-      {score.data ? <AttendanceScoreCard score={score.data} seesEveryone={false} /> : null}
+      {score.data || leaveScore.data ? (
+        <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
+          {score.data ? <AttendanceScoreCard score={score.data} seesEveryone={false} /> : null}
+          {leaveScore.data ? <LeaveScoreCard score={leaveScore.data} seesEveryone={false} /> : null}
+        </div>
+      ) : null}
 
       {range === null ? (
         <Card>

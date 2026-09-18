@@ -36,6 +36,8 @@ export const ROUTES = {
   leaves: '/leaves',
   /** The organisation's leave history, for HR and administrators. */
   leaveHistory: '/leave-history',
+  /** Everybody's leave score for a month, for HR and administrators. Reached from the card. */
+  leaveScores: '/leave-scores',
   login: '/login',
   /**
    * Who reports to whom, one row per employee.

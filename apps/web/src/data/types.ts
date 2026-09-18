@@ -244,6 +244,27 @@ export interface LeaveRequest {
     comment: string | null;
   } | null;
   reviewedAt: string | null;
+  /**
+   * Where it stood against the notice policy when filed, and whether the policy approved it.
+   *
+   * `outOfPolicyReason` is the sentence to show: which rule was missed, so the employee can
+   * file the next one differently rather than be told "late" and left to guess.
+   */
+  policyVerdict: 'IN_POLICY' | 'OUT_OF_POLICY' | 'NOT_ASSESSED';
+  outOfPolicyReason: string | null;
+  autoApproved: boolean;
+  /** The manager's handover answer. Null when the type needs none or the leave is not approved. */
+  handover: { done: boolean; markedBy: string | null } | null;
+  /** The manager's suggested dates, once they have suggested any. */
+  proposal: {
+    startDate: string;
+    endDate: string;
+    note: string | null;
+    proposedBy: string | null;
+    outcome: 'PENDING' | 'ACCEPTED' | 'DECLINED';
+  } | null;
+  /** Who oversees this leave, by id and name. Null when that falls to HR. */
+  manager: { id: string; name: string } | null;
 }
 
 export interface TeamLeaveRequest {

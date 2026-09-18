@@ -1,17 +1,22 @@
 import { type FormEvent, useState } from 'react';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast-context';
 import {
+  useCancelLeaveAsManager,
   useCancelLeaveRequest,
   useLeaveTypes,
-  useRequestLeaveCancellation,
+  useProposeLeaveChange,
+  useRespondToLeaveProposal,
+  useSetLeaveHandover,
   useUpdateLeaveRequest,
 } from '@/data/queries';
 import type { LeaveRequest } from '@/data/types';
+import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
 import { formatLongDate } from '@/lib/format';
@@ -31,39 +36,53 @@ function today(): string {
   return `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+function describeDates(startDate: string, endDate: string): string {
+  return startDate === endDate
+    ? formatLongDate(startDate)
+    : `${formatLongDate(startDate)} – ${formatLongDate(endDate)}`;
+}
+
 /**
- * One leave request, editable only by the person who filed it and only while it is still
- * awaiting a decision.
+ * One leave request, and what the reader may do about it.
  *
- * Two separate conditions, and both matter. An approved or rejected request is read-only
- * because changing the dates after HR has ruled on it would silently alter what was
- * decided, and the balance has already moved. Somebody else's request is read-only because
- * amending a colleague's application is not a manager's job -- approving or declining it is,
- * and that happens on Team Operations. The API enforces the same rule, so this only stops
- * the interface offering a form that would be refused.
+ * Three readers, three sets of controls. The person who filed it may edit or withdraw it
+ * while it waits, cancel it outright once approved, and answer their manager's suggestion.
+ * Their manager may record the handover, suggest different dates, or call the leave off.
+ * Everybody else reads it. The server enforces every one of these; this only stops the
+ * interface offering a button that would be refused.
+ *
+ * "Their manager" is decided from the request itself, which names who oversees it. HR sees
+ * leave that approved itself but does not get the manager's controls on it, unless the
+ * employee has no manager and it fell to them.
  */
 export function LeaveRequestDialog({
   onClose,
   request,
 }: LeaveRequestDialogProps): React.JSX.Element {
+  const user = useCurrentUser();
   const leaveTypes = useLeaveTypes();
   const updateRequest = useUpdateLeaveRequest();
   const cancelRequest = useCancelLeaveRequest();
-  const askToCancel = useRequestLeaveCancellation();
+  const setHandover = useSetLeaveHandover();
+  const propose = useProposeLeaveChange();
+  const respond = useRespondToLeaveProposal();
+  const cancelAsManager = useCancelLeaveAsManager();
+  const toast = useToast();
 
-  const isOwner = request.employeeId === useCurrentUser().id;
+  const isOwner = request.employeeId === user.id;
+  const isManager = request.manager ? request.manager.id === user.id : can(user, 'leave:approve');
+  const approved = request.status === 'approved';
+
   const editable = request.status === 'pending' && isOwner;
-
+  const canCancelOwn = isOwner && (request.status === 'pending' || approved);
   /*
-   * Approved leave can be given back at any time, but not by the person giving it back.
+   * The manager's controls, and only the manager's.
    *
-   * The days have been granted, so releasing them is a decision -- which is why this asks
-   * rather than does, and why the button says so. A refusal does not close the door: they may
-   * ask again, because the reason they are asking can change.
+   * Not on their own leave: somebody who is their own manager cancels or refiles it like
+   * anybody else, and the server refuses a proposal to oneself.
    */
-  const canAskToCancel = isOwner && request.status === 'approved';
-  const awaitingCancellation = request.status === 'cancellation-requested';
-  const refusedCancellation = request.cancellation?.outcome === 'REFUSED';
+  const manages = isManager && !isOwner && approved;
+  const proposalPending = request.proposal?.outcome === 'PENDING';
 
   const [leaveTypeId, setLeaveTypeId] = useState(request.leaveTypeId);
   const [startDate, setStartDate] = useState(request.startDate);
@@ -72,9 +91,26 @@ export function LeaveRequestDialog({
   const [urgency, setUrgency] = useState(request.urgency);
   const [error, setError] = useState<string | null>(null);
 
-  const [cancellationReason, setCancellationReason] = useState('');
-  const toast = useToast();
-  const busy = updateRequest.isPending || cancelRequest.isPending || askToCancel.isPending;
+  const [proposedStart, setProposedStart] = useState(request.startDate);
+  const [proposedEnd, setProposedEnd] = useState(request.endDate);
+  const [proposalNote, setProposalNote] = useState('');
+  const [showProposal, setShowProposal] = useState(false);
+  const [managerReason, setManagerReason] = useState('');
+  const [showManagerCancel, setShowManagerCancel] = useState(false);
+
+  const busy =
+    updateRequest.isPending ||
+    cancelRequest.isPending ||
+    setHandover.isPending ||
+    propose.isPending ||
+    respond.isPending ||
+    cancelAsManager.isPending;
+
+  function fail(fallback: string, title: string, cause: unknown): void {
+    const message = cause instanceof ApiError ? cause.message : fallback;
+    setError(message);
+    toast.error(title, { description: message });
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -93,97 +129,134 @@ export function LeaveRequestDialog({
       });
       onClose();
       toast.success('Leave request updated', {
-        description: 'The dates and reason HR will see are the ones you just saved.',
+        description: 'The dates and reason your manager will see are the ones you just saved.',
       });
     } catch (cause) {
-      const message = cause instanceof ApiError ? cause.message : 'Could not save the request.';
-      setError(message);
-      toast.error('Changes not saved', { description: message });
+      fail('Could not save the request.', 'Changes not saved', cause);
     }
   }
 
-  async function handleCancel(): Promise<void> {
+  async function handleCancelOwn(): Promise<void> {
     setError(null);
 
     try {
       await cancelRequest.mutateAsync(request.id);
       onClose();
-      toast.success('Leave request withdrawn', {
-        description: 'The days are back on your balance and HR no longer sees it.',
+      toast.success(approved ? 'Leave cancelled' : 'Leave request withdrawn', {
+        description: approved
+          ? 'The days are back on your balance and your manager has been told.'
+          : 'The days are back on your balance and it is out of the queue.',
       });
     } catch (cause) {
-      const message = cause instanceof ApiError ? cause.message : 'Could not withdraw the request.';
-      setError(message);
-      toast.error('Not withdrawn', { description: message });
+      fail('Could not cancel this leave.', 'Not cancelled', cause);
     }
   }
 
-  async function handleAskToCancel(): Promise<void> {
+  async function handleHandover(done: boolean): Promise<void> {
     setError(null);
 
     try {
-      await askToCancel.mutateAsync({
-        id: request.id,
-        ...(cancellationReason.trim() ? { reason: cancellationReason.trim() } : {}),
-      });
-      onClose();
-      toast.success('Cancellation requested', {
-        description:
-          'HR has been asked to cancel this leave. The days stay booked until they decide.',
+      await setHandover.mutateAsync({ id: request.id, done });
+      toast.success(done ? 'Handover confirmed' : 'Handover marked as missing', {
+        description: done
+          ? 'The ten points come back on their leave score.'
+          : 'It costs ten points on their leave score until it is confirmed.',
       });
     } catch (cause) {
-      const message =
-        cause instanceof ApiError ? cause.message : 'Could not ask to cancel this leave.';
-      setError(message);
-      toast.error('Not requested', { description: message });
+      fail('Could not record the handover.', 'Not recorded', cause);
     }
   }
+
+  async function handlePropose(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setError(null);
+
+    try {
+      await propose.mutateAsync({
+        id: request.id,
+        body: {
+          startDate: proposedStart,
+          endDate: proposedEnd,
+          ...(proposalNote.trim() ? { note: proposalNote.trim() } : {}),
+        },
+      });
+      onClose();
+      toast.success('New dates suggested', {
+        description: `${request.employeeName} has been asked. Nothing moves until they accept.`,
+      });
+    } catch (cause) {
+      fail('Could not suggest new dates.', 'Not suggested', cause);
+    }
+  }
+
+  async function handleRespond(accepted: boolean): Promise<void> {
+    setError(null);
+
+    try {
+      await respond.mutateAsync({ id: request.id, accepted });
+      onClose();
+      toast.success(accepted ? 'Leave moved' : 'Suggestion declined', {
+        description: accepted
+          ? 'Your leave is on the new dates and your balance has been recalculated.'
+          : 'Your leave stays exactly as it was approved.',
+      });
+    } catch (cause) {
+      fail('Could not answer the suggestion.', 'Not answered', cause);
+    }
+  }
+
+  async function handleManagerCancel(): Promise<void> {
+    setError(null);
+
+    try {
+      await cancelAsManager.mutateAsync({ id: request.id, reason: managerReason.trim() });
+      onClose();
+      toast.success('Leave cancelled', {
+        description: `${request.employeeName} has been told, and their days are back on their balance.`,
+      });
+    } catch (cause) {
+      fail('Could not cancel this leave.', 'Not cancelled', cause);
+    }
+  }
+
+  const description = editable
+    ? 'Still awaiting a decision, so it can be corrected or withdrawn.'
+    : isOwner && approved && proposalPending
+      ? 'Approved — and your manager has suggested different dates.'
+      : isOwner && approved
+        ? 'Approved. You can cancel it at any time; the days come straight back.'
+        : manages
+          ? 'Approved. As their manager you can confirm the handover, suggest other dates, or call it off.'
+          : isOwner
+            ? 'Already decided, so it is shown as it stands.'
+            : request.status === 'pending'
+              ? 'Read-only. Approve or decline it from Team Operations.'
+              : 'Read-only, and already decided.';
 
   return (
     <Modal
       open
       onClose={onClose}
       title={editable ? 'Edit Leave Request' : 'Leave Request'}
-      /*
-       * What the reader can do about it, which is not the same sentence for everybody.
-       *
-       * The four cases are real: your own pending request can be edited or withdrawn; your
-       * own decided one cannot; somebody else's pending request is decided in Team
-       * Operations; and somebody else's decided one is simply a record. That last case is
-       * the one the leave history opens, and it used to be told to go and approve something
-       * that had already been approved.
-       */
-      description={
-        editable
-          ? 'Still awaiting a decision, so it can be corrected or withdrawn.'
-          : awaitingCancellation
-            ? 'Approved, and waiting on a decision about cancelling it.'
-            : canAskToCancel
-              ? 'Approved. You can ask HR to cancel it — the days stay booked until they decide.'
-              : isOwner
-                ? 'Already decided, so it is shown as it stands.'
-                : request.status === 'pending'
-                  ? 'Read-only. Approve or decline it from Team Operations.'
-                  : 'Read-only, and already decided.'
-      }
+      description={description}
       size="md"
       footer={
         editable ? (
           <>
-            <Button variant="secondary" disabled={busy} onClick={() => void handleCancel()}>
+            <Button variant="secondary" disabled={busy} onClick={() => void handleCancelOwn()}>
               Withdraw Request
             </Button>
             <Button type="submit" form="leave-request-form" disabled={busy}>
               {updateRequest.isPending ? 'Saving…' : 'Save Changes'}
             </Button>
           </>
-        ) : canAskToCancel ? (
+        ) : canCancelOwn && approved ? (
           <>
             <Button variant="secondary" onClick={onClose} disabled={busy}>
               Close
             </Button>
-            <Button disabled={busy} onClick={() => void handleAskToCancel()}>
-              {askToCancel.isPending ? 'Asking…' : 'Request cancellation'}
+            <Button variant="danger" disabled={busy} onClick={() => void handleCancelOwn()}>
+              {cancelRequest.isPending ? 'Cancelling…' : 'Cancel leave'}
             </Button>
           </>
         ) : (
@@ -192,38 +265,77 @@ export function LeaveRequestDialog({
       }
     >
       {/*
-        Everything about cancelling this leave, in one place.
+        The manager's suggestion, for the person it was made to.
 
-        Three states and each needs saying out loud. Asked and waiting: their days are still
-        booked, which is the part people assume is not true. Refused: they are still expected
-        to take the leave, with the reason given. Neither yet: the field to ask with.
+        Above everything else because it is the one thing on this screen waiting on them. Both
+        answers are offered as plainly as the buttons on a request, and declining is not
+        rude -- the leave was already approved, and staying put is the default.
       */}
-      {awaitingCancellation ? (
-        <div className="mb-5 rounded-xl border border-warning-100 bg-warning-50 px-4 py-3.5">
-          <p className="text-sm font-semibold text-warning-900">Cancellation requested</p>
-          <p className="mt-1 text-sm text-warning-900/80">
-            {isOwner
-              ? 'HR has been asked to cancel this leave and has not decided yet. Until they do, the days stay booked and you are still expected to be away.'
-              : 'This employee has asked to cancel it. Approve or refuse from Team Operations.'}
+      {isOwner && proposalPending && request.proposal ? (
+        <div className="mb-5 rounded-xl border border-brand-100 bg-brand-50 px-4 py-3.5">
+          <p className="text-sm font-semibold text-brand-650">
+            {`${request.proposal.proposedBy ?? 'Your manager'} suggested moving this to ${describeDates(request.proposal.startDate, request.proposal.endDate)}`}
           </p>
-          {request.cancellation?.reason ? (
-            <p className="mt-2 text-sm text-warning-900/80">
-              <span className="font-semibold">Their reason: </span>
-              {request.cancellation.reason}
-            </p>
+          {request.proposal.note ? (
+            <p className="mt-1 text-sm text-ink-700">{request.proposal.note}</p>
           ) : null}
+          <p className="mt-1 text-xs text-ink-500">
+            Your leave stays on its current dates until you accept.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy} onClick={() => void handleRespond(true)}>
+              Accept new dates
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void handleRespond(false)}
+            >
+              Keep my dates
+            </Button>
+          </div>
         </div>
       ) : null}
 
-      {refusedCancellation ? (
+      {/* What became of a suggestion, for whoever made it. */}
+      {request.proposal && request.proposal.outcome !== 'PENDING' ? (
         <div className="mb-5 rounded-xl border border-line-300 bg-surface-subtle px-4 py-3.5">
           <p className="text-sm font-semibold text-ink-800">
-            {`Cancellation declined${request.cancellation?.reviewedBy ? ` by ${request.cancellation.reviewedBy}` : ''}`}
+            {request.proposal.outcome === 'ACCEPTED'
+              ? `Moved to ${describeDates(request.proposal.startDate, request.proposal.endDate)} at ${request.proposal.proposedBy ?? 'the manager'}’s suggestion`
+              : `${isOwner ? 'You' : request.employeeName} declined moving it to ${describeDates(request.proposal.startDate, request.proposal.endDate)}`}
           </p>
-          <p className="mt-1 text-sm text-ink-500">
-            {request.cancellation?.comment ??
-              'The leave still stands and the days remain deducted.'}
+        </div>
+      ) : null}
+
+      {/* A suggestion still waiting, for the manager who made it. */}
+      {!isOwner && proposalPending && request.proposal ? (
+        <div className="mb-5 rounded-xl border border-warning-100 bg-warning-50 px-4 py-3.5">
+          <p className="text-sm font-semibold text-warning-900">
+            {`Waiting on ${request.employeeName}: you suggested ${describeDates(request.proposal.startDate, request.proposal.endDate)}`}
           </p>
+        </div>
+      ) : null}
+
+      {request.status === 'cancellation-requested' ? (
+        <div className="mb-5 rounded-xl border border-warning-100 bg-warning-50 px-4 py-3.5">
+          <p className="text-sm font-semibold text-warning-900">Cancellation requested</p>
+          <p className="mt-1 text-sm text-warning-900/80">
+            Asked before cancellations became immediate, and still waiting on a decision from Team
+            Operations.
+          </p>
+        </div>
+      ) : null}
+
+      {request.status === 'withdrawn' && request.cancellation?.reviewedBy ? (
+        <div className="mb-5 rounded-xl border border-line-300 bg-surface-subtle px-4 py-3.5">
+          <p className="text-sm font-semibold text-ink-800">
+            {`Cancelled by ${request.cancellation.reviewedBy}`}
+          </p>
+          {request.cancellation.comment ? (
+            <p className="mt-1 text-sm text-ink-500">{request.cancellation.comment}</p>
+          ) : null}
         </div>
       ) : null}
 
@@ -310,6 +422,12 @@ export function LeaveRequestDialog({
             )}
           </Field>
 
+          {request.outOfPolicyReason ? (
+            <p className="rounded-lg bg-warning-50 px-3 py-2 text-sm text-warning-900">
+              {`Filed outside the notice policy: ${request.outOfPolicyReason} It goes to your manager to decide.`}
+            </p>
+          ) : null}
+
           <p className="text-sm text-ink-400">
             The days held against your balance are recalculated when you save; weekends and holidays
             inside the range are not charged.
@@ -317,20 +435,15 @@ export function LeaveRequestDialog({
         </form>
       ) : (
         <dl className="flex flex-col gap-4">
-          {/*
-            Whose leave this is, for anybody but them.
-            Omitted on your own, where a row reading your own name back at you is noise.
-          */}
           {isOwner ? null : <Row term="Employee">{request.employeeName}</Row>}
           <Row term="Status">
-            <LeaveStatusBadge status={request.status} />
+            <span className="flex flex-wrap items-center gap-2">
+              <LeaveStatusBadge status={request.status} />
+              {request.autoApproved ? <Badge tone="brand">Approved by policy</Badge> : null}
+            </span>
           </Row>
           <Row term="Leave type">{request.label}</Row>
-          <Row term="Dates">
-            {request.startDate === request.endDate
-              ? formatLongDate(request.startDate)
-              : `${formatLongDate(request.startDate)} – ${formatLongDate(request.endDate)}`}
-          </Row>
+          <Row term="Dates">{describeDates(request.startDate, request.endDate)}</Row>
           <Row term="Days charged">
             {`${String(request.durationDays)} ${request.durationDays === 1 ? 'day' : 'days'}`}
           </Row>
@@ -338,16 +451,32 @@ export function LeaveRequestDialog({
           <Row term="Reason">{request.reason}</Row>
 
           {/*
-            The decision, in the reviewer's own words.
+            Which rule the request missed, in a sentence.
 
-            This is the half of the exchange that was missing. The server requires a comment
-            to decline a request -- so there is always something to read -- and the client
-            was discarding it, which left somebody looking at the word Rejected with no way
-            to find out what to do about it. Shown for an approval too when one was written,
-            since a condition attached to a yes matters as much as a reason for a no.
+            Shown to the employee and to the manager alike, because it is the answer to both
+            of their questions: why this one needs a decision, and what to do differently
+            next time. It also names the ten points it costs, which is not a threat but the
+            same arithmetic the score card shows.
           */}
+          {request.policyVerdict === 'OUT_OF_POLICY' ? (
+            <Row term="Notice policy">
+              <span className="block rounded-lg bg-warning-50 px-3 py-2 text-warning-900">
+                {request.outOfPolicyReason ?? 'Filed with less notice than the policy asks.'}
+                {' Counts as a late request on the leave score.'}
+              </span>
+            </Row>
+          ) : null}
+
+          {isOwner && request.manager ? (
+            <Row term="Your manager">{request.manager.name}</Row>
+          ) : null}
+
           {request.reviewComment ? (
-            <Row term={request.status === 'rejected' ? 'Why it was declined' : 'Note from HR'}>
+            <Row
+              term={
+                request.status === 'rejected' ? 'Why it was declined' : 'Note from the reviewer'
+              }
+            >
               <span
                 className={
                   request.status === 'rejected'
@@ -360,32 +489,190 @@ export function LeaveRequestDialog({
             </Row>
           ) : null}
 
-          {request.reviewedBy || request.reviewedAt ? (
+          {request.reviewedBy || (request.reviewedAt && !request.autoApproved) ? (
             <Row term="Decided by">
               {[request.reviewedBy, request.reviewedAt ? formatLongDate(request.reviewedAt) : null]
                 .filter(Boolean)
                 .join(' · ')}
             </Row>
           ) : null}
+
+          {/*
+            The handover, as a fact for the employee and a question for the manager.
+
+            Read-only for the employee: it is the manager's to answer, and the card that
+            deducts for it says whose answer it is. For the manager it is two radio buttons
+            rather than a checkbox, because "No" is an answer and an unticked box is not.
+          */}
+          {request.handover ? (
+            <Row term="Work handed over">
+              {manages ? (
+                <fieldset className="flex flex-wrap gap-4" disabled={busy}>
+                  <legend className="sr-only">Was the work handed over?</legend>
+                  <label className="flex items-center gap-2 text-base text-ink-800">
+                    <input
+                      type="radio"
+                      name="handover"
+                      className="size-4 accent-brand-500"
+                      checked={request.handover.done}
+                      onChange={() => void handleHandover(true)}
+                    />
+                    Yes
+                  </label>
+                  <label className="flex items-center gap-2 text-base text-ink-800">
+                    <input
+                      type="radio"
+                      name="handover"
+                      className="size-4 accent-brand-500"
+                      checked={!request.handover.done}
+                      onChange={() => void handleHandover(false)}
+                    />
+                    No
+                  </label>
+                  <span className="basis-full text-xs text-ink-400">
+                    “No” costs them ten points on their leave score until you confirm it.
+                  </span>
+                </fieldset>
+              ) : (
+                <span className="flex flex-wrap items-center gap-2">
+                  <Badge tone={request.handover.done ? 'success' : 'warning'}>
+                    {request.handover.done ? 'Confirmed' : 'Not confirmed'}
+                  </Badge>
+                  <span className="text-sm text-ink-400">
+                    {request.handover.done && request.handover.markedBy
+                      ? `by ${request.handover.markedBy}`
+                      : request.handover.done
+                        ? null
+                        : `${request.manager?.name ?? 'Your manager'} marks this`}
+                  </span>
+                </span>
+              )}
+            </Row>
+          ) : null}
         </dl>
       )}
-      {canAskToCancel ? (
-        <Field
-          className="mt-5"
-          label="Why do you want to cancel it?"
-          hint="Optional, and read by whoever decides. Giving days back rarely needs a reason, but a line here saves them asking."
-        >
-          {(props) => (
-            <Textarea
-              {...props}
-              rows={2}
-              maxLength={200}
-              placeholder="e.g. Trip cancelled, I will be at work after all."
-              value={cancellationReason}
-              onChange={(event) => setCancellationReason(event.target.value)}
-            />
+
+      {/* The manager's two other powers, each behind a button so the dialog is not a wall. */}
+      {manages ? (
+        <div className="mt-5 flex flex-col gap-4 border-t border-line-300 pt-5">
+          {showProposal ? (
+            <form
+              onSubmit={(event) => void handlePropose(event)}
+              className="flex flex-col gap-4 rounded-xl bg-surface-subtle p-4"
+            >
+              <p className="text-sm font-semibold text-ink-800">Suggest different dates</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Start Date">
+                  {(props) => (
+                    <Input
+                      {...props}
+                      type="date"
+                      required
+                      min={today()}
+                      value={proposedStart}
+                      onChange={(event) => setProposedStart(event.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field label="End Date">
+                  {(props) => (
+                    <Input
+                      {...props}
+                      type="date"
+                      required
+                      min={proposedStart || today()}
+                      value={proposedEnd}
+                      onChange={(event) => setProposedEnd(event.target.value)}
+                    />
+                  )}
+                </Field>
+              </div>
+              <Field label="Why" hint="Optional. Shown to them with the suggestion.">
+                {(props) => (
+                  <Textarea
+                    {...props}
+                    rows={2}
+                    maxLength={200}
+                    value={proposalNote}
+                    onChange={(event) => setProposalNote(event.target.value)}
+                  />
+                )}
+              </Field>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setShowProposal(false)}
+                >
+                  Never mind
+                </Button>
+                <Button type="submit" size="sm" disabled={busy}>
+                  {propose.isPending ? 'Sending…' : 'Send suggestion'}
+                </Button>
+              </div>
+            </form>
+          ) : showManagerCancel ? (
+            <div className="flex flex-col gap-4 rounded-xl bg-danger-50 p-4">
+              <p className="text-sm font-semibold text-danger-700">Call off this leave</p>
+              <Field label="Tell them why" required>
+                {(props) => (
+                  <Textarea
+                    {...props}
+                    required
+                    rows={2}
+                    maxLength={200}
+                    placeholder="e.g. We need you for the audit that week."
+                    value={managerReason}
+                    onChange={(event) => setManagerReason(event.target.value)}
+                  />
+                )}
+              </Field>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setShowManagerCancel(false)}
+                >
+                  Keep it
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  disabled={busy || !managerReason.trim()}
+                  onClick={() => void handleManagerCancel()}
+                >
+                  {cancelAsManager.isPending ? 'Cancelling…' : 'Cancel their leave'}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={busy || proposalPending}
+                onClick={() => setShowProposal(true)}
+              >
+                Suggest different dates
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => setShowManagerCancel(true)}
+              >
+                Cancel this leave
+              </Button>
+            </div>
           )}
-        </Field>
+        </div>
       ) : null}
     </Modal>
   );

@@ -9,6 +9,7 @@ import { LoginPage } from '@/features/auth/login-page';
 import { CalendarPage } from '@/features/calendar/calendar-page';
 import { DashboardPage } from '@/features/dashboard/dashboard-page';
 import { LeaveHistoryPage } from '@/features/leaves/leave-history-page';
+import { LeaveScoresPage } from '@/features/leaves/leave-scores-page';
 import { LeavesPage } from '@/features/leaves/leaves-page';
 import { PermissionEditorPage } from '@/features/permissions/permission-editor-page';
 import { PermissionsPage } from '@/features/permissions/permissions-page';
@@ -58,6 +59,7 @@ export function App(): React.JSX.Element {
             </Route>
             <Route element={<RequireRole requires={['leave:read:any']} />}>
               <Route path={ROUTES.leaveHistory} element={<LeaveHistoryPage />} />
+              <Route path={ROUTES.leaveScores} element={<LeaveScoresPage />} />
             </Route>
             <Route element={<RequireRole requires={['user:list']} />}>
               <Route path={ROUTES.workforce} element={<WorkforcePage />} />

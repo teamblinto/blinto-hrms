@@ -7,6 +7,7 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
+  IsEnum,
   IsHexColor,
   IsInt,
   IsNumber,
@@ -20,6 +21,8 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+
+import { LEAVE_AUTO_APPROVAL_VALUES, LeaveAutoApproval } from '../../../database/enums';
 
 /** `HH:MM` or `HH:MM:SS`, which is what a PostgreSQL `time` column accepts. */
 const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
@@ -59,6 +62,39 @@ export class UpdateNamedDto {
   @IsBoolean()
   isActive?: boolean;
 }
+
+/** One band of a notice policy: leave up to this long needs this many days' warning. */
+export class LeavePolicyTierDto {
+  @ApiProperty({
+    example: 3,
+    description: 'The longest request, in working days, this band covers.',
+  })
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  upToDays!: number;
+
+  @ApiProperty({ example: 10, description: 'Calendar days of notice this band requires.' })
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  noticeDays!: number;
+}
+
+/**
+ * The notice policy fields, shared by create and update.
+ *
+ * A mixin rather than two copies, so the two DTOs cannot drift: a validator added to one and
+ * forgotten on the other is a policy that can be set on creation and not corrected later.
+ */
+const POLICY_FIELDS_DESCRIPTION = {
+  autoApproval:
+    'ALWAYS approves every request on the spot (sick leave). BY_NOTICE measures each request against policyTiers. NEVER sends every request to a manager, which is the default.',
+  policyTiers:
+    'Length bands, shortest first, read only for BY_NOTICE. A request longer than every band always needs a decision.',
+  requiresHandover:
+    'Whether approved leave of this type carries the manager’s handover question. False for sick leave.',
+} as const;
 
 export class CreateLeaveTypeDto {
   @ApiProperty({ example: 'STUDY', maxLength: 40 })
@@ -127,6 +163,31 @@ export class CreateLeaveTypeDto {
   @Type(() => Number)
   @IsInt()
   displayOrder?: number;
+
+  @ApiPropertyOptional({
+    enum: LEAVE_AUTO_APPROVAL_VALUES,
+    default: LeaveAutoApproval.NEVER,
+    description: POLICY_FIELDS_DESCRIPTION.autoApproval,
+  })
+  @IsOptional()
+  @IsEnum(LeaveAutoApproval)
+  autoApproval?: LeaveAutoApproval;
+
+  @ApiPropertyOptional({
+    type: [LeavePolicyTierDto],
+    description: POLICY_FIELDS_DESCRIPTION.policyTiers,
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => LeavePolicyTierDto)
+  policyTiers?: LeavePolicyTierDto[];
+
+  @ApiPropertyOptional({ default: true, description: POLICY_FIELDS_DESCRIPTION.requiresHandover })
+  @IsOptional()
+  @IsBoolean()
+  requiresHandover?: boolean;
 }
 
 export class UpdateLeaveTypeDto {
@@ -195,6 +256,30 @@ export class UpdateLeaveTypeDto {
   @Min(1)
   @Max(365)
   accrualWorkingDays?: number | null;
+
+  @ApiPropertyOptional({
+    enum: LEAVE_AUTO_APPROVAL_VALUES,
+    description: POLICY_FIELDS_DESCRIPTION.autoApproval,
+  })
+  @IsOptional()
+  @IsEnum(LeaveAutoApproval)
+  autoApproval?: LeaveAutoApproval;
+
+  @ApiPropertyOptional({
+    type: [LeavePolicyTierDto],
+    description: POLICY_FIELDS_DESCRIPTION.policyTiers,
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => LeavePolicyTierDto)
+  policyTiers?: LeavePolicyTierDto[];
+
+  @ApiPropertyOptional({ description: POLICY_FIELDS_DESCRIPTION.requiresHandover })
+  @IsOptional()
+  @IsBoolean()
+  requiresHandover?: boolean;
 }
 
 export class CreateHolidayDto {

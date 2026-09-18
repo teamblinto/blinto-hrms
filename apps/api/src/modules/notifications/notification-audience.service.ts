@@ -62,6 +62,25 @@ export class NotificationAudienceService {
   }
 
   /**
+   * Whoever should know that one person's leave approved itself.
+   *
+   * Wider than {@link leaveApprovers} on purpose, and for the opposite reason that one is
+   * narrow. A request awaiting a decision is a task, and a task pinged to five people is a
+   * task nobody does. Leave that needed no decision is news, and the people who would have
+   * decided it -- the manager, HR, the administrators -- are exactly the ones who would
+   * otherwise find out when somebody failed to appear. Nobody here is asked to do anything;
+   * the manager alone gets the controls, and the endpoints enforce that, not the audience.
+   */
+  async leaveOverseers(requesterId: string): Promise<string[]> {
+    const [approvers, holders] = await Promise.all([
+      this.leaveApprovers(requesterId),
+      this.holders(Permission.LEAVE_APPROVE, requesterId),
+    ]);
+
+    return [...new Set([...approvers, ...holders])].filter((id) => id !== requesterId);
+  }
+
+  /**
    * Everyone who may act on the thing being announced: the holders of one capability.
    *
    * Once "HR and administrators". That was right while a role decided everything, and wrong
