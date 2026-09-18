@@ -4,6 +4,7 @@ import type { LeaveScore } from '@repo/types';
 
 import { ROUTES } from '@/app/navigation';
 import { Card } from '@/components/ui/card';
+import { LeavePolicyLink } from '@/features/leaves/leave-policy-dialog';
 import { cn } from '@/lib/cn';
 import { formatMonth } from '@/lib/format';
 
@@ -119,14 +120,18 @@ export function LeaveScoreCard({
         ))}
       </ul>
 
-      {seesEveryone ? (
-        <Link
-          to={ROUTES.leaveScores}
-          className="self-start rounded-lg border border-line-200 bg-white px-2.5 py-1.5 text-sm font-medium text-ink-500 shadow-card transition-all duration-200 ease-out hover:border-brand-200 hover:text-brand-600"
-        >
-          See everyone’s scores
-        </Link>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-4">
+        {seesEveryone ? (
+          <Link
+            to={ROUTES.leaveScores}
+            className="rounded-lg border border-line-200 bg-white px-2.5 py-1.5 text-sm font-medium text-ink-500 shadow-card transition-all duration-200 ease-out hover:border-brand-200 hover:text-brand-600"
+          >
+            See everyone’s scores
+          </Link>
+        ) : null}
+        {/* The rules behind the number, for whoever is about to dispute it. */}
+        <LeavePolicyLink />
+      </div>
     </Card>
   );
 }
