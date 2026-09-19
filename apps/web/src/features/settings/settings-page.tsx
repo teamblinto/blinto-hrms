@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { can } from '@/features/auth/permissions';
 import { useSession } from '@/features/auth/session-context';
 
+import { ApiKeysSection } from './api-keys-section';
 import { HolidaysSection } from './holidays-section';
 import { LeaveTypesSection } from './leave-types-section';
 import { OrganizationSection } from './organization-section';
@@ -48,6 +49,10 @@ export function SettingsPage(): React.JSX.Element {
     { id: 'reminders', label: 'Reminders' },
     { id: 'holidays', label: 'Holidays' },
     { id: 'organization', label: 'Organisation' },
+    // The one tab that is hidden rather than read-only: the list names what each outside
+    // system can read, the server refuses it to anybody without the capability, and a tab
+    // whose only content is an error would be worse than no tab.
+    ...(held('api-key:manage') ? [{ id: 'integrations', label: 'Integrations' }] : []),
     { id: 'account', label: 'Account' },
   ];
 
@@ -84,6 +89,7 @@ export function SettingsPage(): React.JSX.Element {
             canEditStructure={held('config:organization')}
           />
         ) : null}
+        {active === 'integrations' && held('api-key:manage') ? <ApiKeysSection /> : null}
         {active === 'account' ? (
           <AccountSection
             email={user?.email ?? '—'}

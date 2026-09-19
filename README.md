@@ -88,6 +88,9 @@ descended from that login.
 | GET    | `/users/:id`        | Self, or `ADMIN`/`HR`      |
 | PATCH  | `/users/:id/role`   | `ADMIN`                    |
 | PATCH  | `/users/:id/status` | `ADMIN`                    |
+| GET    | `/api-keys`         | `api-key:manage`           |
+| POST   | `/api-keys`         | `api-key:manage`           |
+| DELETE | `/api-keys/:id`     | `api-key:manage`           |
 
 **Every route is protected by default.** Authentication and the two authorization guards
 are registered globally, so a new endpoint requires a valid session unless it is
@@ -108,6 +111,39 @@ The design and its trade-offs are recorded in
 [`docs/superpowers/specs/2026-08-17-auth-rbac-design.md`](docs/superpowers/specs/2026-08-17-auth-rbac-design.md).
 That document predates the move from Prisma to TypeORM; its authorization reasoning still
 holds, but the persistence snippets no longer match the code.
+
+## API keys for other systems
+
+Another system that needs to read from HRMS -- a performance system pulling the monthly
+attendance and leave scores, say -- gets an **API key** rather than an employee's password.
+An administrator mints one under **Settings -> Integrations**, names the system, and ticks
+what it may read; the key is shown once and the server keeps only its SHA-256.
+
+The other system sends it on every request as a bearer token:
+
+```bash
+curl 'https://hrms.blinto.co/api/v1/attendance/scores?month=2026-09' \
+  -H 'Authorization: Bearer hrms_ak_...'
+```
+
+Four rules keep a key narrower than a session, and all four are enforced on the server:
+
+- **Read-only.** A key may carry only the capabilities in `API_KEY_PERMISSIONS`
+  (`packages/types/src/permissions.ts`): attendance history, the late report, the workforce
+  board, leave history, the directory, profiles, and the audit log. Nothing that writes,
+  because a key has no person behind it to be named on an audit line.
+- **Never wider than its maker.** Whoever mints a key can only give it capabilities they hold
+  themselves, so somebody delegated the "manage API keys" switch and nothing else cannot mint
+  their way to the audit log.
+- **Explicit routes only.** A key is refused (`API_KEY_OUT_OF_SCOPE`) on any endpoint that
+  does not name a capability -- the announcement feed, the bell, `/auth/me`. Those are open to
+  "any signed-in person", and a key is not one.
+- **No key can manage keys.** `api-key:manage` is outside the allowlist, so a leaked key cannot
+  mint a replacement or revoke its siblings.
+
+Revoking takes effect on the next request. The row is kept, marked revoked, so the audit
+trail (`API_KEY_CREATED`, `API_KEY_REVOKED`) can still point at it. `last_used_at` is written
+at most once a minute, so a polling integration does not turn every read into a write.
 
 ## Shift reminders and clock-in alerts
 

@@ -7,9 +7,12 @@ import {
 } from '@tanstack/react-query';
 
 import type {
+  ApiKey,
   ApproveSignupInput,
   AuthenticatedUser,
   Poll,
+  CreateApiKeyInput,
+  CreatedApiKey,
   CreateEmployeeInput,
   EmployeeDashboard,
   Notification,
@@ -31,6 +34,7 @@ import { toAnnouncement, toCalendarEvent, toUpcomingEvent } from './adapters';
 import {
   absencesApi,
   announcementsApi,
+  apiKeysApi,
   attendanceApi,
   calendarApi,
   configurationApi,
@@ -77,6 +81,7 @@ export const queryKeys = {
   announcements: ['announcements'] as const,
   polls: ['polls'] as const,
   notifications: ['notifications'] as const,
+  apiKeys: ['api-keys'] as const,
 };
 
 export function useEmployeeDashboard(): UseQueryResult<EmployeeDashboard> {
@@ -1036,6 +1041,45 @@ export function useCastVote() {
       pollsApi.vote(pollId, optionId),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.polls });
+    },
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * API keys
+ * ------------------------------------------------------------------ */
+
+/** Every key, for the Integrations tab. Only fetched by somebody who may manage them. */
+export function useApiKeys(enabled = true): UseQueryResult<ApiKey[]> {
+  return useQuery({
+    queryKey: queryKeys.apiKeys,
+    queryFn: () => apiKeysApi.list(),
+    enabled,
+  });
+}
+
+/**
+ * Minting a key. The result carries the secret exactly once; the list is refetched so the
+ * new row appears, and the caller is responsible for showing the secret before it is gone.
+ */
+export function useCreateApiKey(): UseMutationResult<CreatedApiKey, Error, CreateApiKeyInput> {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: CreateApiKeyInput) => apiKeysApi.create(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys });
+    },
+  });
+}
+
+export function useRevokeApiKey(): UseMutationResult<ApiKey, Error, string> {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => apiKeysApi.revoke(id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys });
     },
   });
 }

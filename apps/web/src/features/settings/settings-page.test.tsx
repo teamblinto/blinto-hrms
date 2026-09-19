@@ -1,4 +1,4 @@
-import type { AttendancePolicy, AttendancePolicyRules } from '@repo/types';
+import type { ApiKey, AttendancePolicy, AttendancePolicyRules } from '@repo/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -599,5 +599,55 @@ describe('settings screen', () => {
 
     expect(await screen.findByLabelText(/timezone/i)).toBeEnabled();
     expect(screen.queryByText(/only somebody who may edit/i)).not.toBeInTheDocument();
+  });
+  describe('integrations', () => {
+    const KEY: ApiKey = {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      name: 'Performance System',
+      prefix: 'hrms_ak_Ab3dE9fG',
+      permissions: ['attendance:read:any', 'leave:read:any'],
+      createdBy: null,
+      createdAt: '2026-09-19T04:00:00.000Z',
+      lastUsedAt: null,
+      expiresAt: null,
+      revokedAt: null,
+    };
+
+    it('shows an administrator the keys and what each may read', async () => {
+      const user = userEvent.setup();
+      renderSettings('ADMIN', { ...SETTINGS_ROUTES, '/api-keys': [KEY] });
+
+      await user.click(await screen.findByRole('tab', { name: /integrations/i }));
+
+      expect(await screen.findByText('Performance System')).toBeInTheDocument();
+      // The prefix is what identifies a key; the secret is never on the list.
+      expect(screen.getByText(/hrms_ak_Ab3dE9fG/)).toBeInTheDocument();
+      expect(screen.getByText(/attendance history and scores/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^revoke$/i })).toBeInTheDocument();
+    });
+
+    it('offers only the read-only capabilities the administrator holds when creating one', async () => {
+      const user = userEvent.setup();
+      renderSettings('ADMIN', { ...SETTINGS_ROUTES, '/api-keys': [] });
+
+      await user.click(await screen.findByRole('tab', { name: /integrations/i }));
+      await user.click(await screen.findByRole('button', { name: /create key/i }));
+
+      const dialog = await screen.findByRole('dialog');
+      expect(
+        within(dialog).getByRole('switch', { name: /leave requests, balances/i }),
+      ).toBeEnabled();
+      // Nothing that writes is on offer at all: the list is the read-only allowlist.
+      expect(within(dialog).queryByRole('switch', { name: /approve/i })).not.toBeInTheDocument();
+      // Until a name and a capability are chosen there is nothing to create.
+      expect(within(dialog).getByRole('button', { name: /create key/i })).toBeDisabled();
+    });
+
+    it('hides the tab from somebody who cannot manage keys', async () => {
+      renderSettings('HR');
+
+      expect(await screen.findByRole('tab', { name: /leave types/i })).toBeInTheDocument();
+      expect(screen.queryByRole('tab', { name: /integrations/i })).not.toBeInTheDocument();
+    });
   });
 });
