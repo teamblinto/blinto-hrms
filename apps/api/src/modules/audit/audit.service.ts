@@ -87,6 +87,9 @@ export const AuditAction = {
    */
   TEAM_LEAD_CHANGED: 'TEAM_LEAD_CHANGED',
   TEAM_MEMBERS_CHANGED: 'TEAM_MEMBERS_CHANGED',
+  /** A credential for another system was minted or cut off. The secret is never logged. */
+  API_KEY_CREATED: 'API_KEY_CREATED',
+  API_KEY_REVOKED: 'API_KEY_REVOKED',
 } as const;
 
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];

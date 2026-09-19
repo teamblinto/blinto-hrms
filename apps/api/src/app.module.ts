@@ -14,6 +14,7 @@ import { PasswordChangeGuard } from './common/guards/password-change.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { DatabaseModule } from './database/database.module';
+import { ApiKeysModule } from './modules/api-keys/api-keys.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
 import { AuditModule } from './modules/audit/audit.module';
@@ -88,6 +89,7 @@ import { UsersModule } from './modules/users/users.module';
     AuditModule,
     MailModule,
     TokenModule,
+    ApiKeysModule,
     AuthModule,
     UsersModule,
     ConfigurationModule,

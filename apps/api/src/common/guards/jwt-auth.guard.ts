@@ -8,6 +8,8 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 
+import { looksLikeApiKey } from '../../modules/api-keys/api-key-format';
+import { ApiKeyService } from '../../modules/api-keys/api-key.service';
 import { ACCESS_TOKEN_COOKIE, AuthErrorCode } from '../../modules/auth/auth.constants';
 import { TokenService } from '../../modules/auth/token.service';
 import { effectivePermissionsFor } from '../../modules/rbac/role-permissions';
@@ -21,12 +23,18 @@ const BEARER_PREFIX = 'Bearer ';
  *
  * Registered globally, so the default for a new endpoint is "protected". Adding a route
  * cannot accidentally expose data; it can only accidentally require a login.
+ *
+ * Two kinds of credential arrive here. A session's access token comes in the cookie or as a
+ * bearer; an API key comes as a bearer only, and is told apart by its prefix before either
+ * verifier sees it. The name of the guard predates the second kind and is kept because every
+ * module and test refers to it.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly tokens: TokenService,
+    private readonly apiKeys: ApiKeyService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -47,6 +55,15 @@ export class JwtAuthGuard implements CanActivate {
         code: AuthErrorCode.MISSING_ACCESS_TOKEN,
         message: 'Authentication required.',
       });
+    }
+
+    // Told apart by shape, before either verifier runs. A key arriving in the cookie is
+    // treated the same as one in the header: it names a row or it does not, and the channel
+    // it came by changes nothing about what it may do.
+    if (looksLikeApiKey(token)) {
+      request.user = await this.apiKeys.authenticate(token);
+
+      return true;
     }
 
     const claims = await this.tokens.verifyAccessToken(token);

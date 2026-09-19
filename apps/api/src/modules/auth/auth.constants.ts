@@ -52,6 +52,15 @@ export const AuthErrorCode = {
   PASSWORD_CHANGE_REQUIRED: 'PASSWORD_CHANGE_REQUIRED',
   /** A password sign-in was attempted against a Google-only account. */
   PASSWORD_NOT_SET: 'PASSWORD_NOT_SET',
+  /** A bearer credential shaped like an API key was unknown, revoked, or expired. */
+  INVALID_API_KEY: 'INVALID_API_KEY',
+  /**
+   * An API key called a route that names no capability.
+   *
+   * Keys hold an explicit list and nothing else, so a route open to any signed-in person is
+   * not open to a key: there is no person behind it to be "any signed-in person".
+   */
+  API_KEY_OUT_OF_SCOPE: 'API_KEY_OUT_OF_SCOPE',
 } as const;
 
 export type AuthErrorCode = (typeof AuthErrorCode)[keyof typeof AuthErrorCode];

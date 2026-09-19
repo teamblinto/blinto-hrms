@@ -23,6 +23,16 @@ export type RequestUser = Omit<UserEntity, 'passwordHash' | 'sessions'> & {
    * ask the database what a role means.
    */
   permissions: readonly Permission[];
+  /**
+   * Set when the request was authenticated with an API key rather than a session.
+   *
+   * The rest of the principal is then a stand-in built by the key service -- a name, a
+   * placeholder address, the lowest role -- and `id` is the key's own id, which no `users`
+   * row backs. Anything that would write that id somewhere must not run for a key, which is
+   * why keys carry only read capabilities and why `PermissionsGuard` refuses a key on any
+   * route that does not name one.
+   */
+  apiKeyId?: string;
 };
 
 declare global {

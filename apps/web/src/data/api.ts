@@ -2,6 +2,7 @@ import type {
   EmployeeType,
   EntitlementRunSummary,
   Announcement,
+  ApiKey,
   ApproveSignupInput,
   CreateEmployeeInput,
   AttendanceDay,
@@ -11,6 +12,8 @@ import type {
   AuthSessionResponse,
   CalendarEntry,
   CompanyEvent,
+  CreateApiKeyInput,
+  CreatedApiKey,
   EmployeeDashboard,
   GoogleSignInResponse,
   Holiday,
@@ -884,6 +887,20 @@ export const holidaysApi = {
       method: 'POST',
       body: { name, holidayDate, description },
     }),
+};
+
+export const apiKeysApi = {
+  /** Every key, live ones first. Never carries a secret. */
+  list: (): Promise<ApiKey[]> => apiRequest('/api-keys'),
+
+  /**
+   * Mints a key. The response is the only time the secret is readable, so the caller shows
+   * it once and forgets it; the server keeps only its hash.
+   */
+  create: (input: CreateApiKeyInput): Promise<CreatedApiKey> =>
+    apiRequest('/api-keys', { method: 'POST', body: input }),
+
+  revoke: (id: string): Promise<ApiKey> => apiRequest(`/api-keys/${id}`, { method: 'DELETE' }),
 };
 
 export interface NotificationFilters {

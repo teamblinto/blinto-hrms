@@ -16,6 +16,11 @@ import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
  * Enforces `@Permissions(...)` against the caller's effective permissions -- the list
  * {@link JwtAuthGuard} resolved from their role and their overrides. Requires all listed
  * permissions.
+ *
+ * For an API key the rule is one step stricter: a route that names no capability is closed
+ * to it. Such routes are open to "any signed-in person" -- the announcement feed, the bell,
+ * your own profile -- and a key is not a person. It holds an explicit list, and the only
+ * routes it may reach are the ones that ask for something on that list.
  */
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -26,12 +31,18 @@ export class PermissionsGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
+    const user = context.switchToHttp().getRequest<Request>().user;
 
     if (!required || required.length === 0) {
+      if (user?.apiKeyId) {
+        throw new ForbiddenException({
+          code: AuthErrorCode.API_KEY_OUT_OF_SCOPE,
+          message: 'This endpoint is not available to API keys.',
+        });
+      }
+
       return true;
     }
-
-    const user = context.switchToHttp().getRequest<Request>().user;
 
     if (!user) {
       throw new UnauthorizedException({

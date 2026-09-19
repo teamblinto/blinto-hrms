@@ -163,6 +163,40 @@ describe('PermissionsGuard', () => {
     expect(() => guard.canActivate(buildContext(buildUser(Role.HR)))).toThrow(ForbiddenException);
     expect(guard.canActivate(buildContext(buildUser(Role.ADMIN)))).toBe(true);
   });
+
+  describe('for an API key', () => {
+    /** A key's principal: the lowest role, an explicit list, and the marker the guard reads. */
+    const keyWith = (permissions: Permission[]): RequestUser => ({
+      ...buildUser(Role.EMPLOYEE),
+      permissions,
+      apiKeyId: '33333333-3333-4333-8333-333333333333',
+    });
+
+    it('passes a route naming a capability the key holds', () => {
+      vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue([Permission.ATTENDANCE_READ_ANY]);
+
+      expect(guard.canActivate(buildContext(keyWith([Permission.ATTENDANCE_READ_ANY])))).toBe(true);
+    });
+
+    it('refuses a route naming a capability the key lacks', () => {
+      vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue([Permission.LEAVE_READ_ANY]);
+
+      expect(() =>
+        guard.canActivate(buildContext(keyWith([Permission.ATTENDANCE_READ_ANY]))),
+      ).toThrow(ForbiddenException);
+    });
+
+    it('refuses a route that names no capability, which a person would be allowed', () => {
+      // The announcement feed, the bell, `/auth/me`: open to any signed-in person, and a
+      // key is not one. The same route lets an ordinary employee through.
+      vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue(undefined);
+
+      expect(guard.canActivate(buildContext(buildUser(Role.EMPLOYEE)))).toBe(true);
+      expect(() =>
+        guard.canActivate(buildContext(keyWith([Permission.ATTENDANCE_READ_ANY]))),
+      ).toThrow(ForbiddenException);
+    });
+  });
 });
 
 describe('PasswordChangeGuard', () => {

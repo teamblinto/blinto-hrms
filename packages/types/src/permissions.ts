@@ -176,6 +176,16 @@ export const Permission = {
   AUDIT_READ: 'audit:read',
 
   /**
+   * Create and revoke API keys for other systems.
+   *
+   * A key is a standing credential that calls the API as no particular person, so minting one
+   * is closer to granting access than to changing a setting. Administrators by default. The
+   * capabilities a key may carry are bounded twice over: by {@link API_KEY_PERMISSIONS}, which
+   * is read-only, and by what the person minting it holds themselves.
+   */
+  API_KEY_MANAGE: 'api-key:manage',
+
+  /**
    * Grant and revoke other people's permissions.
    *
    * Administrators only, and never delegable: the editor refuses to hand it out, because a
@@ -191,6 +201,33 @@ export const ALL_PERMISSIONS: readonly Permission[] = Object.values(Permission);
 
 export function isPermission(value: string): value is Permission {
   return (ALL_PERMISSIONS as readonly string[]).includes(value);
+}
+
+/**
+ * The capabilities an API key may carry: every read-only one, and nothing else.
+ *
+ * A key authenticates a system rather than a person, and the difference matters the moment
+ * something is written: an audit line, a notification, an approval all name the person who
+ * acted, and a key has no such person. Keeping keys to reads means no row is ever written by
+ * a principal that no `users` row backs, and the allowlist is the mechanism -- a capability
+ * missing from this list cannot reach a key however the request is shaped.
+ *
+ * Deliberately a hand-written list rather than "everything ending in `:read`": the board and
+ * the late report are reads without that suffix, and `attendance:self` is not a read a system
+ * has any use for. Adding a capability here is a review, which is the point.
+ */
+export const API_KEY_PERMISSIONS: readonly Permission[] = [
+  Permission.ATTENDANCE_READ_ANY,
+  Permission.ATTENDANCE_LATE_REPORT,
+  Permission.ATTENDANCE_BOARD,
+  Permission.LEAVE_READ_ANY,
+  Permission.USER_LIST,
+  Permission.USER_READ_ANY,
+  Permission.AUDIT_READ,
+];
+
+export function isApiKeyPermission(value: string): value is Permission {
+  return (API_KEY_PERMISSIONS as readonly string[]).includes(value);
 }
 
 /** Held by every role: acting on your own record. */
@@ -509,6 +546,20 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
         description:
           'Replace the bot token, and connect or disconnect the attendance and leave groups.',
         permissions: [Permission.CONFIG_TELEGRAM],
+      },
+    ],
+  },
+  {
+    id: 'integrations',
+    label: 'Integrations',
+    description: 'Other systems that read from HRMS.',
+    switches: [
+      {
+        id: 'api-keys',
+        label: 'Manage API keys',
+        description:
+          'Create and revoke read-only keys for other systems. A key can only carry capabilities the holder has themselves.',
+        permissions: [Permission.API_KEY_MANAGE],
       },
     ],
   },
