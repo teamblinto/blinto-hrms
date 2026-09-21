@@ -255,10 +255,12 @@ export interface LeaveRequest {
   autoApproved: boolean;
   /** The manager's handover answer. Null when the type needs none or the leave is not approved. */
   handover: { done: boolean; markedBy: string | null } | null;
-  /** The manager's suggested dates, once they have suggested any. */
+  /** What the manager asked for -- other dates, or cancelling -- once they have asked. */
   proposal: {
-    startDate: string;
-    endDate: string;
+    kind: 'CHANGE' | 'CANCEL';
+    /** Null on a cancellation, which suggests no dates. */
+    startDate: string | null;
+    endDate: string | null;
     note: string | null;
     proposedBy: string | null;
     outcome: 'PENDING' | 'ACCEPTED' | 'DECLINED';

@@ -16,6 +16,7 @@ import {
   LEAVE_REQUEST_STATUS_VALUES,
   LEAVE_URGENCY_VALUES,
   LeavePolicyVerdict,
+  LeaveProposalKind,
   LeaveRequestStatus,
   LeaveUrgency,
 } from '../enums';
@@ -208,14 +209,21 @@ export class LeaveRequestEntity {
   @Column({ type: 'timestamptz', nullable: true })
   handoverMarkedAt!: Date | null;
 
-  /** The dates the manager suggested instead. Null when nobody has suggested any. */
+  /**
+   * What the manager asked for: `CHANGE` (the dates below) or `CANCEL` (no dates; the note
+   * is the reason). Null when nobody has asked for anything.
+   */
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  proposalKind!: LeaveProposalKind | null;
+
+  /** The dates the manager suggested instead. Null on a cancellation, or when nobody has asked. */
   @Column({ type: 'date', nullable: true })
   proposedStartDate!: string | null;
 
   @Column({ type: 'date', nullable: true })
   proposedEndDate!: string | null;
 
-  /** Why the manager is asking. Optional. */
+  /** Why the manager is asking. Optional for a change of dates, required for a cancellation. */
   @Column({ type: 'varchar', length: 200, nullable: true })
   proposedNote!: string | null;
 

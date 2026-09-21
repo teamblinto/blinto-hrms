@@ -108,51 +108,40 @@ describe('filling an attendance history', () => {
     expect(absent?.firstClockInAt).toBeNull();
   });
 
-  it('leaves a gap unconfirmed: an absence, but not one that counts', () => {
-    // A missing clock-in is as often a forgotten badge as a day off, so on its own it
-    // condemns nobody.
+  it('counts a gap with no leave asked for as an unauthorised absence', () => {
+    // Expected in, asked for nothing, did not come: that is the absence the score charges.
     const [monday] = fillAttendanceSeries(build({ from: '2026-08-03', to: '2026-08-03' }));
 
     expect(monday?.attendanceStatus).toBe(AttendanceStatus.ABSENT);
-    expect(monday?.unauthorizedAbsence).toBeNull();
-  });
-
-  it('counts a gap covered by a refused leave request as unauthorised', () => {
-    const [monday] = fillAttendanceSeries(
-      build({
-        from: '2026-08-03',
-        to: '2026-08-03',
-        refusedLeaveDates: new Set(['2026-08-03']),
-      }),
-    );
-
     expect(monday?.unauthorizedAbsence).toEqual({
-      source: 'REFUSED_LEAVE',
+      source: 'NO_REQUEST',
       markedBy: null,
       note: null,
     });
   });
 
-  it('does not condemn somebody who was refused leave and came in anyway', () => {
+  it('does not charge a gap that a leave request covers, waiting or refused', () => {
+    // The day was asked for. A refusal taken anyway is the leave score's to charge, and
+    // charging it here as well would be the same day paid for twice.
     const [monday] = fillAttendanceSeries(
       build({
         from: '2026-08-03',
         to: '2026-08-03',
-        records: [recorded('2026-08-03', AttendanceStatus.ON_TIME)],
-        refusedLeaveDates: new Set(['2026-08-03']),
+        requestedLeaveDates: new Set(['2026-08-03']),
       }),
     );
 
+    expect(monday?.attendanceStatus).toBe(AttendanceStatus.ABSENT);
     expect(monday?.unauthorizedAbsence).toBeNull();
   });
 
-  it('carries the manager’s mark, with who and why, and lets it win over a refused leave', () => {
+  it('carries the manager’s mark, with who and why, over a day that was asked for', () => {
     const mark = { source: 'MANAGER' as const, markedBy: null, note: 'No word all day.' };
     const [monday] = fillAttendanceSeries(
       build({
         from: '2026-08-03',
         to: '2026-08-03',
-        refusedLeaveDates: new Set(['2026-08-03']),
+        requestedLeaveDates: new Set(['2026-08-03']),
         markedAbsences: new Map([['2026-08-03', mark]]),
       }),
     );

@@ -70,8 +70,6 @@ describe('an employee’s own score', () => {
      */
     expect(within(rowFor(panel, '4 Late arrivals')).getByText('−20')).toBeInTheDocument();
     expect(within(rowFor(panel, '1 Unexplained absence')).getByText('−20')).toBeInTheDocument();
-    // Nothing recorded, so nothing deducted -- and a dash rather than a misleading "−0".
-    expect(within(rowFor(panel, '0 Other violations')).getByText('—')).toBeInTheDocument();
   });
 
   it('says the month it covers, and that it resets', async () => {

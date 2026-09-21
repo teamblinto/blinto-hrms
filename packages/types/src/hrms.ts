@@ -318,18 +318,18 @@ export interface AttendanceDay {
   /**
    * Why this day counts as an unauthorised absence, or null when it does not.
    *
-   * A day with no clock-in is only an *unconfirmed* absence: it costs nothing on its own,
-   * because a missing badge is as often a forgotten one. It becomes unauthorised -- and costs
-   * twenty points -- when a refused leave request covered it, or when the employee's manager
-   * looked at it and said so. This carries which.
+   * A working day with nothing recorded and no leave request over it is one on its own: the
+   * person was expected, asked for nothing, and did not come. A day covered by a request that
+   * is still waiting, or was refused, is not -- the refusal is the leave score's business, not
+   * this one's -- unless the employee's manager looked at it and marked it. This carries which.
    */
   unauthorizedAbsence: UnauthorizedAbsence | null;
 }
 
 export interface UnauthorizedAbsence {
-  /** `REFUSED_LEAVE`: a rejected request covered the day. `MANAGER`: the manager marked it. */
-  source: 'REFUSED_LEAVE' | 'MANAGER';
-  /** Who marked it, for a manager's mark. Null for a refused leave. */
+  /** `NO_REQUEST`: absent with no leave asked for. `MANAGER`: the manager marked it. */
+  source: 'NO_REQUEST' | 'MANAGER';
+  /** Who marked it, for a manager's mark. Null when the day counted on its own. */
   markedBy: PersonSummary | null;
   note: string | null;
 }
@@ -599,16 +599,20 @@ export interface LeaveHandover {
 }
 
 /**
- * A change the manager has suggested to approved leave.
+ * A change the manager has asked for on approved leave: other dates, or none at all.
  *
  * It does not take effect on its own. The manager has a view of the work that the policy
- * cannot, but moving somebody's days off without asking them is not a decision a calendar
- * should make -- so this is a question, and the employee's answer is what changes the dates.
+ * cannot, but moving or cancelling somebody's days off without asking them is not a decision
+ * a calendar should make -- so this is a question, and the employee's answer is what changes
+ * the dates or cancels the leave. The employee's own cancellation needs nobody's agreement.
  */
 export interface LeaveChangeProposal {
-  startDate: string;
-  endDate: string;
-  /** Why the manager is asking. Optional. */
+  /** `CHANGE`: different dates. `CANCEL`: call the leave off altogether. */
+  kind: 'CHANGE' | 'CANCEL';
+  /** The suggested dates. Null on a cancellation, which suggests none. */
+  startDate: string | null;
+  endDate: string | null;
+  /** Why the manager is asking. Optional for a change, required for a cancellation. */
   note: string | null;
   proposedBy: PersonSummary | null;
   proposedAt: string;
@@ -1088,9 +1092,8 @@ export interface AttendanceScore {
   lateCount: number;
   /** The ones past the allowance, which are the ones that cost anything. */
   excessLateCount: number;
-  /** Working days missed with no approved leave to excuse them. */
+  /** Working days missed with no leave asked for, or marked by the manager. Twenty each. */
   unauthorizedAbsenceCount: number;
-  otherViolationCount: number;
   /** How many late arrivals the policy forgives, so the card can say so. */
   freeLateAllowance: number;
 }

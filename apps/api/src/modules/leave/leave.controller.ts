@@ -42,7 +42,7 @@ import {
   LeaveScoreQueryDto,
   LeaveYearDto,
   ListLeaveRequestsDto,
-  ManagerCancelLeaveDto,
+  ProposeLeaveCancellationDto,
   ProposeLeaveChangeDto,
   RequestLeaveCancellationDto,
   RespondToProposalDto,
@@ -415,9 +415,9 @@ export class LeaveController {
   @Permissions(Permission.LEAVE_SELF)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Accept or decline your manager’s suggested dates',
+    summary: 'Accept or decline what your manager asked: other dates, or cancelling',
     description:
-      'Accepting moves the leave and recharges the balance at the new working-day count. Declining keeps it exactly as approved.',
+      'Accepting new dates moves the leave and recharges the balance at the new working-day count; accepting a cancellation calls the leave off and returns the days. Declining keeps it exactly as approved.',
   })
   @ApiConflictResponse({ description: 'No proposal is waiting for an answer.' })
   respondToProposal(
@@ -428,20 +428,20 @@ export class LeaveController {
     return this.leave.respondToProposal(id, userId, dto.accepted);
   }
 
-  @Post('requests/:id/manager-cancel')
+  @Post('requests/:id/propose-cancel')
   @Permissions(Permission.LEAVE_APPROVE_REPORTS)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Call off approved leave (the employee’s manager); a reason is required',
+    summary: 'Ask the employee to cancel approved leave (their manager); a reason is required',
     description:
-      'The days come back to the employee and they are told why. This is the one action on this path that needs no agreement from the other side.',
+      'The leave stays approved until the employee agrees. Answered through the same endpoint as a suggested change of dates; agreeing cancels the leave and returns the days.',
   })
-  cancelAsManager(
+  proposeCancellation(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ManagerCancelLeaveDto,
+    @Body() dto: ProposeLeaveCancellationDto,
     @CurrentUser() actor: RequestUser,
   ): Promise<LeaveRequest> {
-    return this.leave.cancelAsManager(id, actor, dto.reason);
+    return this.leave.proposeCancellation(id, actor, dto.reason);
   }
 
   @Post('requests/:id/request-cancellation')

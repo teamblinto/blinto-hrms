@@ -372,15 +372,20 @@ export class AttendanceService {
       this.records.find({ where: { userId, attendanceDate: Between(from, to) } }),
       this.holidays.find({ where: { holidayDate: Between(from, to), isActive: true } }),
       /*
-       * Approved leave, to excuse a day; refused leave, to condemn one. Both come from the
-       * same rows and the same query, and the status on the request says which.
+       * Approved leave, to excuse a day; leave still waiting or refused, to show the day was
+       * at least asked for. Both come from the same rows and the same query, and the status
+       * on the request says which. A cancelled or draft request asked for nothing.
        */
       this.leaveDays.find({
         where: {
           leaveDate: Between(from, to),
           leaveRequest: {
             userId,
-            status: In([LeaveRequestStatus.APPROVED, LeaveRequestStatus.REJECTED]),
+            status: In([
+              LeaveRequestStatus.APPROVED,
+              LeaveRequestStatus.PENDING,
+              LeaveRequestStatus.REJECTED,
+            ]),
           },
         },
         relations: { leaveRequest: { leaveType: true } },
@@ -406,9 +411,9 @@ export class AttendanceService {
           .filter((day) => day.leaveRequest.status === LeaveRequestStatus.APPROVED)
           .map((day) => [day.leaveDate, day.leaveRequest.leaveType.name]),
       ),
-      refusedLeaveDates: new Set(
+      requestedLeaveDates: new Set(
         chargeable
-          .filter((day) => day.leaveRequest.status === LeaveRequestStatus.REJECTED)
+          .filter((day) => day.leaveRequest.status !== LeaveRequestStatus.APPROVED)
           .map((day) => day.leaveDate),
       ),
       markedAbsences: new Map(
@@ -1354,7 +1359,7 @@ function toAttendanceDay(record: AttendanceRecordEntity): AttendanceDay {
     totalWorkSeconds: record.totalWorkSeconds,
     requiresReview: record.requiresReview,
     note: record.note,
-    // Attached by the series, which knows about marks and refused leave; a bare record does not.
+    // Attached by the series, which knows about marks and leave requests; a bare record does not.
     unauthorizedAbsence: null,
   };
 }
@@ -1399,14 +1404,6 @@ function toScore(
   month: string,
   days: AttendanceDay[],
 ): AttendanceScore {
-  /*
-   * Other violations are zero until something records one.
-   *
-   * The term is in the formula and in the response so the card can show the row and the
-   * arithmetic reads whole; nothing in the system decides that a day was a violation of any
-   * other kind, and inventing one from, say, a missed clock-out would deduct twenty points
-   * for forgetfulness the review queue already handles.
-   */
   const counts = countMonth(days);
 
   return {
@@ -1416,7 +1413,6 @@ function toScore(
     lateCount: counts.lateCount,
     excessLateCount: excessLateCount(counts.lateCount),
     unauthorizedAbsenceCount: counts.unauthorizedAbsenceCount,
-    otherViolationCount: counts.otherViolationCount,
     freeLateAllowance: FREE_LATE_ARRIVALS,
   };
 }

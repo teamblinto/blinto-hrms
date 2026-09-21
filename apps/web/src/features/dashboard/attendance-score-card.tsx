@@ -65,17 +65,10 @@ export function AttendanceScoreCard({
     },
     {
       count: score.unauthorizedAbsenceCount,
-      detail: 'working days with no leave',
+      detail: 'days missed with no leave requested, or marked by your manager',
       key: 'absence',
       label: score.unauthorizedAbsenceCount === 1 ? 'Unexplained absence' : 'Unexplained absences',
       penalty: score.unauthorizedAbsenceCount * 20,
-    },
-    {
-      count: score.otherViolationCount,
-      detail: 'recorded by HR',
-      key: 'other',
-      label: 'Other violations',
-      penalty: score.otherViolationCount * 10,
     },
   ];
 

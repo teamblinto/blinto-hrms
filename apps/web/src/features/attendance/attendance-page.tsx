@@ -473,19 +473,19 @@ export function AttendancePage(): React.JSX.Element {
                         <span className="text-ink-400">—</span>
                       )}
                       {/*
-                        Whether a gap actually counts. A day with no clock-in is unconfirmed
-                        and costs nothing until a refused leave covered it or the manager
-                        said so -- and the reader is told which, or that neither has.
+                        Whether a gap actually counts. A day missed with no leave asked for
+                        does, on its own; one under a request still waiting or refused does
+                        not, unless the manager marked it -- and the reader is told which.
                       */}
                       {day.unauthorizedAbsence ? (
                         <span className="mt-1 block text-xs font-semibold text-danger-500">
-                          {day.unauthorizedAbsence.source === 'REFUSED_LEAVE'
-                            ? 'Unauthorised · leave was refused'
+                          {day.unauthorizedAbsence.source === 'NO_REQUEST'
+                            ? 'Unauthorised · no leave requested'
                             : `Unauthorised · marked by ${day.unauthorizedAbsence.markedBy?.fullName ?? 'their manager'}`}
                         </span>
                       ) : day.attendanceStatus === 'ABSENT' ? (
                         <span className="mt-1 block text-xs text-ink-400">
-                          Unconfirmed · not counted
+                          Leave requested · not counted here
                         </span>
                       ) : null}
                     </Td>
@@ -504,9 +504,12 @@ export function AttendancePage(): React.JSX.Element {
                       {/*
                         The manager's call, on their own reports' days. One button that reads
                         as what it will do, because "mark" and "unmark" on a toggle is a coin
-                        flip somebody has to check the result of.
+                        flip somebody has to check the result of. Not offered on a day that
+                        already counts on its own: there is nothing a mark would add.
                       */}
-                      {marksAbsences && day.attendanceDate < today ? (
+                      {marksAbsences &&
+                      day.attendanceDate < today &&
+                      day.unauthorizedAbsence?.source !== 'NO_REQUEST' ? (
                         <button
                           type="button"
                           disabled={markAbsence.isPending}

@@ -22,19 +22,15 @@ export const FREE_LATE_ARRIVALS = 2;
 export const PENALTY = {
   /** Per late arrival beyond the monthly allowance. */
   excessLate: 10,
-  /** Per day confirmed as an unauthorised absence: refused leave, or the manager's mark. */
+  /** Per unauthorised absence: a day missed with no leave asked for, or the manager's mark. */
   unauthorizedAbsence: 20,
-  /** Per violation recorded against the person by hand. */
-  otherViolation: 10,
 } as const;
 
 export interface ScoreCounts {
   /** Every late arrival in the month, allowance included. */
   lateCount: number;
-  /** Days confirmed as unauthorised absences. An unconfirmed gap is not one. */
+  /** Days that count as unauthorised absences. */
   unauthorizedAbsenceCount: number;
-  /** Anything else recorded against them. Zero until something records one. */
-  otherViolationCount: number;
 }
 
 /**
@@ -62,8 +58,7 @@ export function attendanceScore(counts: ScoreCounts): number {
   const deducted =
     STARTING_SCORE -
     PENALTY.excessLate * excessLateCount(counts.lateCount) -
-    PENALTY.unauthorizedAbsence * counts.unauthorizedAbsenceCount -
-    PENALTY.otherViolation * counts.otherViolationCount;
+    PENALTY.unauthorizedAbsence * counts.unauthorizedAbsenceCount;
 
   return Math.max(MINIMUM_SCORE, deducted);
 }
@@ -72,16 +67,16 @@ export function attendanceScore(counts: ScoreCounts): number {
  * Counts one person's month from the days themselves.
  *
  * Read from the filled series rather than from the stored records, so a day nobody came in
- * is a line that can be judged rather than a row that does not exist. But a gap is not, on
- * its own, an absence that costs anything: a missing clock-in is as often a forgotten badge
- * as a day off. What counts is a day the series marks as *unauthorised* -- covered by a
- * refused leave request, or marked by the employee's manager -- and nothing else.
+ * is a line that can be judged rather than a row that does not exist. What counts is a day
+ * the series marks as *unauthorised* -- a working day missed with no leave asked for, or one
+ * the employee's manager marked -- and nothing else. A gap under a leave request that is
+ * still waiting, or was refused, is not one: a refusal taken anyway is charged on the leave
+ * score, and charging it here as well would be the same day paid for twice.
  */
-export function countMonth(days: readonly AttendanceDay[], otherViolationCount = 0): ScoreCounts {
+export function countMonth(days: readonly AttendanceDay[]): ScoreCounts {
   return {
     lateCount: days.filter((day) => day.attendanceStatus === 'LATE').length,
     unauthorizedAbsenceCount: days.filter((day) => day.unauthorizedAbsence !== null).length,
-    otherViolationCount,
   };
 }
 

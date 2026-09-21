@@ -182,8 +182,8 @@ describe('the attendance page', () => {
 
   it('labels a gap as unconfirmed, and says why a counted absence counts', async () => {
     /*
-     * A day with no clock-in costs nothing on its own -- a missing badge is as often a
-     * forgotten one -- so the page says so, and says what would make it count.
+     * A day missed with no leave asked for counts on its own; one under a leave request that
+     * was refused does not -- the leave score charges that -- and the page says which.
      */
     mockApi({
       user: ME,
@@ -192,15 +192,15 @@ describe('the attendance page', () => {
           day('2026-09-08', 'ABSENT'),
           {
             ...day('2026-09-07', 'ABSENT'),
-            unauthorizedAbsence: { source: 'REFUSED_LEAVE', markedBy: null, note: null },
+            unauthorizedAbsence: { source: 'NO_REQUEST', markedBy: null, note: null },
           },
         ],
       },
     });
     renderAt('/attendance');
 
-    expect(await screen.findByText('Unconfirmed · not counted')).toBeInTheDocument();
-    expect(screen.getByText('Unauthorised · leave was refused')).toBeInTheDocument();
+    expect(await screen.findByText('Leave requested · not counted here')).toBeInTheDocument();
+    expect(screen.getByText('Unauthorised · no leave requested')).toBeInTheDocument();
     // An employee reading their own days gets no mark button.
     expect(
       screen.queryByRole('button', { name: /Mark unauthorised absence/ }),
@@ -286,7 +286,7 @@ describe('the attendance page', () => {
     });
     renderAt(`/attendance?employee=${report.id}`);
 
-    expect(await screen.findByText('Unconfirmed · not counted')).toBeInTheDocument();
+    expect(await screen.findByText('Leave requested · not counted here')).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Mark unauthorised absence/ }),
     ).not.toBeInTheDocument();

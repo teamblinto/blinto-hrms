@@ -26,11 +26,11 @@ function day(
     totalWorkSeconds: 0,
     requiresReview: false,
     note: null,
-    unauthorizedAbsence: unauthorised ? { source: 'MANAGER', markedBy: null, note: null } : null,
+    unauthorizedAbsence: unauthorised ? { source: 'NO_REQUEST', markedBy: null, note: null } : null,
   };
 }
 
-/** A gap the manager confirmed as an absence -- the only kind that costs anything. */
+/** A working day missed with no leave asked for -- the kind of gap that costs anything. */
 function absence(attendanceDate = '2026-09-01'): AttendanceDay {
   return day('ABSENT', attendanceDate, true);
 }
@@ -52,62 +52,43 @@ describe('the monthly late allowance', () => {
 
 describe('the score', () => {
   it('starts at 100 for a month with nothing to report', () => {
-    expect(
-      attendanceScore({ lateCount: 0, unauthorizedAbsenceCount: 0, otherViolationCount: 0 }),
-    ).toBe(STARTING_SCORE);
+    expect(attendanceScore({ lateCount: 0, unauthorizedAbsenceCount: 0 })).toBe(STARTING_SCORE);
   });
 
   it('is unmoved by late arrivals inside the allowance', () => {
-    expect(
-      attendanceScore({ lateCount: 2, unauthorizedAbsenceCount: 0, otherViolationCount: 0 }),
-    ).toBe(100);
+    expect(attendanceScore({ lateCount: 2, unauthorizedAbsenceCount: 0 })).toBe(100);
   });
 
   it('works the policy’s own example', () => {
     /*
-     * Four late, one unauthorised absence, no other violation:
+     * Four late, one unauthorised absence:
      *   excess late = 4 - 2 = 2
      *   100 - (2 x 10) - (1 x 20) = 60
      */
-    expect(
-      attendanceScore({ lateCount: 4, unauthorizedAbsenceCount: 1, otherViolationCount: 0 }),
-    ).toBe(60);
+    expect(attendanceScore({ lateCount: 4, unauthorizedAbsenceCount: 1 })).toBe(60);
   });
 
   it('charges twice as much for an unexcused absence as for a late arrival', () => {
-    expect(
-      attendanceScore({ lateCount: 3, unauthorizedAbsenceCount: 0, otherViolationCount: 0 }),
-    ).toBe(90);
-    expect(
-      attendanceScore({ lateCount: 0, unauthorizedAbsenceCount: 1, otherViolationCount: 0 }),
-    ).toBe(80);
-    expect(
-      attendanceScore({ lateCount: 0, unauthorizedAbsenceCount: 0, otherViolationCount: 1 }),
-    ).toBe(90);
+    expect(attendanceScore({ lateCount: 3, unauthorizedAbsenceCount: 0 })).toBe(90);
+    expect(attendanceScore({ lateCount: 0, unauthorizedAbsenceCount: 1 })).toBe(80);
   });
 
   it('stops at zero rather than going negative', () => {
     // Five unexcused absences land exactly on nought, and a sixth cannot take it lower: the
     // card is a figure out of 100, and a negative one reads as broken rather than as bad.
-    expect(
-      attendanceScore({ lateCount: 0, unauthorizedAbsenceCount: 5, otherViolationCount: 0 }),
-    ).toBe(0);
-    expect(
-      attendanceScore({ lateCount: 0, unauthorizedAbsenceCount: 6, otherViolationCount: 0 }),
-    ).toBe(MINIMUM_SCORE);
-    expect(
-      attendanceScore({ lateCount: 12, unauthorizedAbsenceCount: 6, otherViolationCount: 3 }),
-    ).toBe(0);
+    expect(attendanceScore({ lateCount: 0, unauthorizedAbsenceCount: 5 })).toBe(0);
+    expect(attendanceScore({ lateCount: 0, unauthorizedAbsenceCount: 6 })).toBe(MINIMUM_SCORE);
+    expect(attendanceScore({ lateCount: 12, unauthorizedAbsenceCount: 6 })).toBe(0);
   });
 });
 
 describe('counting a month from its days', () => {
-  it('counts late arrivals and confirmed absences, and nothing else', () => {
+  it('counts late arrivals and unauthorised absences, and nothing else', () => {
     /*
      * Leave, holidays and on-time days are all "nothing to report". The absence that counts
-     * is a gap somebody confirmed -- the manager's mark, or a refused leave over it. A gap on
-     * its own is unconfirmed and costs nothing: a missing clock-in is as often a forgotten
-     * badge as a day off.
+     * is a gap with no leave asked for over it, or one the manager marked. A gap under a
+     * request still waiting or refused carries no mark and costs nothing here: the refusal
+     * is the leave score's to charge.
      */
     const counts = countMonth([
       day('LATE'),
@@ -121,11 +102,7 @@ describe('counting a month from its days', () => {
       day('HOLIDAY'),
     ]);
 
-    expect(counts).toEqual({
-      lateCount: 3,
-      unauthorizedAbsenceCount: 1,
-      otherViolationCount: 0,
-    });
+    expect(counts).toEqual({ lateCount: 3, unauthorizedAbsenceCount: 1 });
     expect(attendanceScore(counts)).toBe(70);
   });
 

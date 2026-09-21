@@ -104,11 +104,15 @@ export class NotificationDispatcher {
 
   @OnEvent(NotificationEvent.LEAVE_CHANGE_PROPOSED)
   async onLeaveChangeProposed(event: LeaveChangeProposedEvent): Promise<void> {
-    // A question for the employee, and for nobody else: it is their leave being moved.
+    // A question for the employee, and for nobody else: it is their leave being moved or
+    // called off, and nothing happens to it until they answer.
     await this.notifications.publish({
       category: NotificationCategory.LEAVE,
       type: NotificationType.LEAVE_REQUESTED,
-      title: `${event.proposerName} suggested moving your ${event.leaveTypeName} to ${dateRange(event.startDate, event.endDate)}`,
+      title:
+        event.kind === 'CANCEL'
+          ? `${event.proposerName} asked to cancel your ${event.leaveTypeName} on ${dateRange(event.startDate, event.endDate)}`
+          : `${event.proposerName} suggested moving your ${event.leaveTypeName} to ${dateRange(event.startDate, event.endDate)}`,
       body: event.note ?? 'Open the request to accept or decline.',
       entityType: 'leave_request',
       entityId: event.requestId,
@@ -127,9 +131,14 @@ export class NotificationDispatcher {
     await this.notifications.publish({
       category: NotificationCategory.LEAVE,
       type: event.accepted ? NotificationType.LEAVE_APPROVED : NotificationType.LEAVE_REJECTED,
-      title: event.accepted
-        ? `${event.employeeName} accepted the new dates for their ${event.leaveTypeName}`
-        : `${event.employeeName} declined moving their ${event.leaveTypeName}`,
+      title:
+        event.kind === 'CANCEL'
+          ? event.accepted
+            ? `${event.employeeName} agreed to cancel their ${event.leaveTypeName}`
+            : `${event.employeeName} is keeping their ${event.leaveTypeName}`
+          : event.accepted
+            ? `${event.employeeName} accepted the new dates for their ${event.leaveTypeName}`
+            : `${event.employeeName} declined moving their ${event.leaveTypeName}`,
       body: dateRange(event.startDate, event.endDate),
       entityType: 'leave_request',
       entityId: event.requestId,
