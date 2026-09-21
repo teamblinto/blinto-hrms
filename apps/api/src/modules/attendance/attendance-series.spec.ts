@@ -120,6 +120,17 @@ describe('filling an attendance history', () => {
     });
   });
 
+  it('does not charge a gap before the day the score went live', () => {
+    // Still an absence in the history -- nothing is hidden -- but not one that costs.
+    const [tuesday, monday] = fillAttendanceSeries(
+      build({ from: '2026-08-03', to: '2026-08-04', scoredFrom: '2026-08-04' }),
+    );
+
+    expect(monday?.attendanceStatus).toBe(AttendanceStatus.ABSENT);
+    expect(monday?.unauthorizedAbsence).toBeNull();
+    expect(tuesday?.unauthorizedAbsence?.source).toBe('NO_REQUEST');
+  });
+
   it('does not charge a gap that a leave request covers, waiting or refused', () => {
     // The day was asked for. A refusal taken anyway is the leave score's to charge, and
     // charging it here as well would be the same day paid for twice.

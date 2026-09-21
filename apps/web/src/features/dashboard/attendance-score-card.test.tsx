@@ -110,6 +110,32 @@ describe('an employee’s own score', () => {
   });
 });
 
+describe('the day the month was counted from', () => {
+  it('is said when it is not the first of the month', async () => {
+    // A month that reads 100 despite a fortnight of gaps needs the reader to know why.
+    renderDashboard(buildUser('EMPLOYEE'), buildAttendanceScore({ countedFrom: '2026-08-18' }));
+
+    expect(within(await card()).getByText(/Counted from Aug 18/)).toBeInTheDocument();
+  });
+
+  it('is left unsaid for a whole month', async () => {
+    renderDashboard(buildUser('EMPLOYEE'), buildAttendanceScore({ countedFrom: '2026-08-01' }));
+
+    expect(within(await card()).queryByText(/Counted from/)).not.toBeInTheDocument();
+  });
+
+  it('says a month before the score began was not counted at all', async () => {
+    renderDashboard(
+      buildUser('EMPLOYEE'),
+      buildAttendanceScore({ month: '2026-07', countedFrom: '2026-09-18' }),
+    );
+
+    expect(
+      within(await card()).getByText('Before the score began · not counted'),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('who can open everybody’s', () => {
   it('offers HR the organisation-wide list', async () => {
     renderDashboard(buildUser('HR'));

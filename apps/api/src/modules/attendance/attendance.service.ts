@@ -26,11 +26,13 @@ import { fillAttendanceSeries } from './attendance-series';
 import {
   attendanceScore,
   countableDays,
+  countedFrom,
   countMonth,
   excessLateCount,
   FREE_LATE_ARRIVALS,
   monthOf,
   monthRange,
+  SCORE_STARTS_ON,
 } from './attendance-score';
 import { countToday, shiftHasStarted, todayStateOf } from './today-overview';
 
@@ -416,6 +418,7 @@ export class AttendanceService {
           .filter((day) => day.leaveRequest.status !== LeaveRequestStatus.APPROVED)
           .map((day) => day.leaveDate),
       ),
+      scoredFrom: SCORE_STARTS_ON,
       markedAbsences: new Map(
         marks.map((mark) => [
           mark.absenceDate,
@@ -459,6 +462,13 @@ export class AttendanceService {
       throw new BadRequestException({
         code: 'ABSENCE_NOT_YET',
         message: 'A day can only be marked as an absence once it has passed.',
+      });
+    }
+
+    if (date < SCORE_STARTS_ON) {
+      throw new BadRequestException({
+        code: 'ABSENCE_BEFORE_SCORING',
+        message: `Days before ${SCORE_STARTS_ON} are not scored, so there is nothing to mark.`,
       });
     }
 
@@ -691,7 +701,12 @@ export class AttendanceService {
       this.history(userId, from, to),
     ]);
 
-    return toScore(toPersonSummary(user), target, countableDays(days, user.joinedOn));
+    return toScore(
+      toPersonSummary(user),
+      target,
+      countableDays(days, user.joinedOn),
+      countedFrom(target, user.joinedOn),
+    );
   }
 
   /**
@@ -716,6 +731,7 @@ export class AttendanceService {
           toPersonSummary(employee),
           target,
           countableDays(await this.history(employee.id, from, to), employee.joinedOn),
+          countedFrom(target, employee.joinedOn),
         ),
       ),
     );
@@ -1403,6 +1419,7 @@ function toScore(
   employee: ReturnType<typeof toPersonSummary>,
   month: string,
   days: AttendanceDay[],
+  from: string,
 ): AttendanceScore {
   const counts = countMonth(days);
 
@@ -1414,5 +1431,6 @@ function toScore(
     excessLateCount: excessLateCount(counts.lateCount),
     unauthorizedAbsenceCount: counts.unauthorizedAbsenceCount,
     freeLateAllowance: FREE_LATE_ARRIVALS,
+    countedFrom: from,
   };
 }

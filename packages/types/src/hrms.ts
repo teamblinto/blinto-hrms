@@ -1096,4 +1096,12 @@ export interface AttendanceScore {
   unauthorizedAbsenceCount: number;
   /** How many late arrivals the policy forgives, so the card can say so. */
   freeLateAllowance: number;
+  /**
+   * The first day of the month that was scored, `YYYY-MM-DD`.
+   *
+   * Usually the first of the month. Later when the person joined partway through, or when
+   * the month straddles the day the score went live: nothing before that day is counted,
+   * because the days were lived before anybody was told they would be scored.
+   */
+  countedFrom: string;
 }

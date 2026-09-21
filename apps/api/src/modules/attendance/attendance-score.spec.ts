@@ -3,14 +3,19 @@ import type { AttendanceDay, AttendanceStatus } from '@repo/types';
 import {
   attendanceScore,
   countableDays,
+  countedFrom,
   countMonth,
   excessLateCount,
   FREE_LATE_ARRIVALS,
   MINIMUM_SCORE,
   monthOf,
   monthRange,
+  SCORE_STARTS_ON,
   STARTING_SCORE,
 } from './attendance-score';
+
+/** Before the score went live, so these tests are about employment and nothing else. */
+const SINCE_ALWAYS = '2026-01-01';
 
 function day(
   attendanceStatus: AttendanceStatus,
@@ -147,7 +152,7 @@ describe('which days belong to the employment', () => {
       day('ON_TIME', '2026-09-04'),
     ];
 
-    const counted = countableDays(days, '2026-09-03');
+    const counted = countableDays(days, '2026-09-03', SINCE_ALWAYS);
 
     expect(counted.map((one) => one.attendanceDate)).toEqual(['2026-09-03', '2026-09-04']);
     expect(attendanceScore(countMonth(counted))).toBe(100);
@@ -155,7 +160,7 @@ describe('which days belong to the employment', () => {
 
   it('counts an absence on or after the joining date', () => {
     // Joining on the first means the whole month is theirs to answer for.
-    const counted = countableDays([absence('2026-09-01')], '2026-09-01');
+    const counted = countableDays([absence('2026-09-01')], '2026-09-01', SINCE_ALWAYS);
 
     expect(attendanceScore(countMonth(counted))).toBe(80);
   });
@@ -166,6 +171,7 @@ describe('which days belong to the employment', () => {
     const counted = countableDays(
       [absence('2026-09-01'), day('ON_LEAVE', '2026-09-02'), absence('2026-09-03')],
       null,
+      SINCE_ALWAYS,
     );
 
     expect(counted.map((one) => one.attendanceDate)).toEqual(['2026-09-02', '2026-09-03']);
@@ -175,9 +181,9 @@ describe('which days belong to the employment', () => {
   it('scores a month with no evidence at all as untouched', () => {
     // Nothing recorded and no joining date is a month nobody can reconstruct. Under-reporting
     // it beats deducting a hundred points from somebody who may not have been employed.
-    expect(countableDays([day('ABSENT', '2026-07-01'), day('ABSENT', '2026-07-02')], null)).toEqual(
-      [],
-    );
+    expect(
+      countableDays([day('ABSENT', '2026-07-01'), day('ABSENT', '2026-07-02')], null, SINCE_ALWAYS),
+    ).toEqual([]);
     expect(attendanceScore(countMonth([]))).toBe(100);
   });
 
@@ -186,8 +192,45 @@ describe('which days belong to the employment', () => {
     const counted = countableDays(
       [day('ON_TIME', '2026-09-04'), day('ABSENT', '2026-09-01')],
       null,
+      SINCE_ALWAYS,
     );
 
     expect(counted.map((one) => one.attendanceDate)).toEqual(['2026-09-04']);
+  });
+});
+
+describe('the day the score went live', () => {
+  it('is 18 September 2026', () => {
+    expect(SCORE_STARTS_ON).toBe('2026-09-18');
+  });
+
+  it('counts nothing before it, absences and late arrivals alike', () => {
+    /*
+     * The same protection the leave score has. Every working day before the rule was
+     * announced reads as an absence for anybody who did not clock in through the system,
+     * and holding those days against people would put the whole workforce at nought on the
+     * day the score appeared.
+     */
+    const counted = countableDays(
+      [
+        absence('2026-09-14'),
+        day('LATE', '2026-09-15'),
+        absence('2026-09-17'),
+        absence('2026-09-18'),
+        day('LATE', '2026-09-21'),
+      ],
+      '2026-01-01',
+    );
+
+    expect(counted.map((one) => one.attendanceDate)).toEqual(['2026-09-18', '2026-09-21']);
+    expect(countMonth(counted)).toEqual({ lateCount: 1, unauthorizedAbsenceCount: 1 });
+  });
+
+  it('says which day a month was counted from', () => {
+    // The later of the month's start, the joining date and the go-live day.
+    expect(countedFrom('2026-09', '2026-01-01')).toBe('2026-09-18');
+    expect(countedFrom('2026-09', '2026-09-22')).toBe('2026-09-22');
+    expect(countedFrom('2026-10', '2026-01-01')).toBe('2026-10-01');
+    expect(countedFrom('2026-08', null)).toBe('2026-09-18');
   });
 });

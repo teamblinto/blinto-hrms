@@ -485,7 +485,9 @@ export function AttendancePage(): React.JSX.Element {
                         </span>
                       ) : day.attendanceStatus === 'ABSENT' ? (
                         <span className="mt-1 block text-xs text-ink-400">
-                          Leave requested · not counted here
+                          {score.data && day.attendanceDate < score.data.countedFrom
+                            ? 'Before the score began · not counted'
+                            : 'Leave requested · not counted here'}
                         </span>
                       ) : null}
                     </Td>
@@ -509,6 +511,7 @@ export function AttendancePage(): React.JSX.Element {
                       */}
                       {marksAbsences &&
                       day.attendanceDate < today &&
+                      (!score.data || day.attendanceDate >= score.data.countedFrom) &&
                       day.unauthorizedAbsence?.source !== 'NO_REQUEST' ? (
                         <button
                           type="button"

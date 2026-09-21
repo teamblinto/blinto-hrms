@@ -18,6 +18,16 @@ export const STARTING_SCORE = 100;
  */
 export const FREE_LATE_ARRIVALS = 2;
 
+/**
+ * The day the score went live. Nothing before it is scored.
+ *
+ * The same protection the leave score has: the days before this were lived under no
+ * announced rule, and a clock-in nobody was asked for cannot be held against anybody
+ * afterwards. Fixed in code rather than configured, because it is a fact about this
+ * deployment's history and not a policy anybody should be able to move.
+ */
+export const SCORE_STARTS_ON = '2026-09-18';
+
 /** What each kind of departure costs. */
 export const PENALTY = {
   /** Per late arrival beyond the monthly allowance. */
@@ -81,7 +91,7 @@ export function countMonth(days: readonly AttendanceDay[]): ScoreCounts {
 }
 
 /**
- * The days of a month that belong to this person's employment.
+ * The days of a month that belong to this person's employment, and to the score.
  *
  * Without this, asking for a month before somebody joined scores them as absent on every
  * working day of it -- a hundred points of deductions for not yet having been hired. The
@@ -93,15 +103,19 @@ export function countMonth(days: readonly AttendanceDay[]): ScoreCounts {
  * does instead -- a clock-in, approved leave, a holiday -- and the absences before it are
  * dropped. Under-reporting a month nobody can reconstruct beats inventing absences from a
  * start date that was never recorded.
+ *
+ * And nothing before `startsOn`, whoever they are: the day the score went live is the first
+ * day anybody can be scored on.
  */
 export function countableDays(
   days: readonly AttendanceDay[],
   joinedOn: string | null,
+  startsOn = SCORE_STARTS_ON,
 ): AttendanceDay[] {
   // The series answers newest first, and this reasons about "before" and "after".
-  const ordered = [...days].sort((left, right) =>
-    left.attendanceDate.localeCompare(right.attendanceDate),
-  );
+  const ordered = [...days]
+    .filter((day) => day.attendanceDate >= startsOn)
+    .sort((left, right) => left.attendanceDate.localeCompare(right.attendanceDate));
 
   if (joinedOn) {
     return ordered.filter((day) => day.attendanceDate >= joinedOn);
@@ -110,6 +124,19 @@ export function countableDays(
   const firstEvidence = ordered.findIndex((day) => day.attendanceStatus !== 'ABSENT');
 
   return firstEvidence < 0 ? [] : ordered.slice(firstEvidence);
+}
+
+/**
+ * The first day of a month that counts for somebody: the later of the month's first day,
+ * their joining date and the day the score went live. Published on the score so the card can
+ * say "counted from the 18th" rather than leave a reader to wonder why a bad month reads 100.
+ */
+export function countedFrom(
+  month: string,
+  joinedOn: string | null,
+  startsOn = SCORE_STARTS_ON,
+): string {
+  return [monthRange(month).from, joinedOn ?? '', startsOn].sort().at(-1) ?? startsOn;
 }
 
 /** `2026-09` for a date inside that month, in the organisation's own timezone. */
