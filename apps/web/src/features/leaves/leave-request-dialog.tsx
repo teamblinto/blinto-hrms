@@ -7,7 +7,7 @@ import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast-context';
 import {
-  useCancelLeaveAsManager,
+  useProposeLeaveCancellation,
   useCancelLeaveRequest,
   useLeaveTypes,
   useProposeLeaveChange,
@@ -67,15 +67,15 @@ export function LeaveRequestDialog({
   const setHandover = useSetLeaveHandover();
   const propose = useProposeLeaveChange();
   const respond = useRespondToLeaveProposal();
-  const cancelAsManager = useCancelLeaveAsManager();
+  const proposeCancel = useProposeLeaveCancellation();
   const review = useReviewLeaveRequest();
   const toast = useToast();
 
   const isOwner = request.employeeId === user.id;
   /*
    * Their named manager, and nobody else. HR and the administrators read the leave; the
-   * handover, the suggested dates and the manager's cancellation are not theirs, whatever
-   * they hold -- and somebody with no manager named has nobody to hand over to.
+   * handover, the suggested dates and the request to cancel are not theirs, whatever they
+   * hold -- and somebody with no manager named has nobody to hand over to.
    */
   const isManager = request.manager?.id === user.id;
   /*
@@ -103,6 +103,7 @@ export function LeaveRequestDialog({
    */
   const decides = isApprover && !isOwner && request.status === 'pending';
   const proposalPending = request.proposal?.outcome === 'PENDING';
+  const cancelAsked = request.proposal?.kind === 'CANCEL';
 
   const [leaveTypeId, setLeaveTypeId] = useState(request.leaveTypeId);
   const [startDate, setStartDate] = useState(request.startDate);
@@ -126,7 +127,7 @@ export function LeaveRequestDialog({
     setHandover.isPending ||
     propose.isPending ||
     respond.isPending ||
-    cancelAsManager.isPending ||
+    proposeCancel.isPending ||
     review.isPending;
 
   function fail(fallback: string, title: string, cause: unknown): void {
@@ -218,6 +219,16 @@ export function LeaveRequestDialog({
     try {
       await respond.mutateAsync({ id: request.id, accepted });
       onClose();
+
+      if (cancelAsked) {
+        toast.success(accepted ? 'Leave cancelled' : 'Leave kept', {
+          description: accepted
+            ? 'The days are back on your balance and your manager has been told.'
+            : 'Your leave stays exactly as it was approved, and your manager has been told.',
+        });
+        return;
+      }
+
       toast.success(accepted ? 'Leave moved' : 'Suggestion declined', {
         description: accepted
           ? 'Your leave is on the new dates and your balance has been recalculated.'
@@ -232,13 +243,13 @@ export function LeaveRequestDialog({
     setError(null);
 
     try {
-      await cancelAsManager.mutateAsync({ id: request.id, reason: managerReason.trim() });
+      await proposeCancel.mutateAsync({ id: request.id, reason: managerReason.trim() });
       onClose();
-      toast.success('Leave cancelled', {
-        description: `${request.employeeName} has been told, and their days are back on their balance.`,
+      toast.success('Cancellation requested', {
+        description: `${request.employeeName} has been asked. Their leave stands until they agree.`,
       });
     } catch (cause) {
-      fail('Could not cancel this leave.', 'Not cancelled', cause);
+      fail('Could not ask them to cancel.', 'Not asked', cause);
     }
   }
 
@@ -263,11 +274,13 @@ export function LeaveRequestDialog({
   const description = editable
     ? 'Still awaiting a decision, so it can be corrected or withdrawn.'
     : isOwner && approved && proposalPending
-      ? 'Approved — and your manager has suggested different dates.'
+      ? cancelAsked
+        ? 'Approved — and your manager has asked you to cancel it.'
+        : 'Approved — and your manager has suggested different dates.'
       : isOwner && approved
         ? 'Approved. You can cancel it at any time; the days come straight back.'
         : manages
-          ? 'Approved. As their manager you can confirm the handover, suggest other dates, or call it off.'
+          ? 'Approved. As their manager you can confirm the handover, suggest other dates, or ask them to cancel.'
           : isOwner
             ? 'Already decided, so it is shown as it stands.'
             : decides
@@ -330,17 +343,26 @@ export function LeaveRequestDialog({
       {isOwner && proposalPending && request.proposal ? (
         <div className="mb-5 rounded-xl border border-brand-100 bg-brand-50 px-4 py-3.5">
           <p className="text-sm font-semibold text-brand-650">
-            {`${request.proposal.proposedBy ?? 'Your manager'} suggested moving this to ${describeDates(request.proposal.startDate, request.proposal.endDate)}`}
+            {cancelAsked
+              ? `${request.proposal.proposedBy ?? 'Your manager'} asked you to cancel this leave`
+              : `${request.proposal.proposedBy ?? 'Your manager'} suggested moving this to ${describeProposedDates(request.proposal)}`}
           </p>
           {request.proposal.note ? (
             <p className="mt-1 text-sm text-ink-700">{request.proposal.note}</p>
           ) : null}
           <p className="mt-1 text-xs text-ink-500">
-            Your leave stays on its current dates until you accept.
+            {cancelAsked
+              ? 'Your leave stands until you agree. Cancelling gives the days straight back.'
+              : 'Your leave stays on its current dates until you accept.'}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy} onClick={() => void handleRespond(true)}>
-              Accept new dates
+            <Button
+              size="sm"
+              variant={cancelAsked ? 'danger' : 'primary'}
+              disabled={busy}
+              onClick={() => void handleRespond(true)}
+            >
+              {cancelAsked ? 'Agree and cancel' : 'Accept new dates'}
             </Button>
             <Button
               size="sm"
@@ -348,28 +370,34 @@ export function LeaveRequestDialog({
               disabled={busy}
               onClick={() => void handleRespond(false)}
             >
-              Keep my dates
+              {cancelAsked ? 'Keep my leave' : 'Keep my dates'}
             </Button>
           </div>
         </div>
       ) : null}
 
-      {/* What became of a suggestion, for whoever made it. */}
+      {/* What became of the question, for whoever asked it. */}
       {request.proposal && request.proposal.outcome !== 'PENDING' ? (
         <div className="mb-5 rounded-xl border border-line-300 bg-surface-subtle px-4 py-3.5">
           <p className="text-sm font-semibold text-ink-800">
-            {request.proposal.outcome === 'ACCEPTED'
-              ? `Moved to ${describeDates(request.proposal.startDate, request.proposal.endDate)} at ${request.proposal.proposedBy ?? 'the manager'}’s suggestion`
-              : `${isOwner ? 'You' : request.employeeName} declined moving it to ${describeDates(request.proposal.startDate, request.proposal.endDate)}`}
+            {cancelAsked
+              ? request.proposal.outcome === 'ACCEPTED'
+                ? `Cancelled at ${request.proposal.proposedBy ?? 'the manager'}’s request, with ${isOwner ? 'your' : `${request.employeeName}’s`} agreement`
+                : `${isOwner ? 'You' : request.employeeName} kept the leave when ${request.proposal.proposedBy ?? 'the manager'} asked to cancel it`
+              : request.proposal.outcome === 'ACCEPTED'
+                ? `Moved to ${describeProposedDates(request.proposal)} at ${request.proposal.proposedBy ?? 'the manager'}’s suggestion`
+                : `${isOwner ? 'You' : request.employeeName} declined moving it to ${describeProposedDates(request.proposal)}`}
           </p>
         </div>
       ) : null}
 
-      {/* A suggestion still waiting, for the manager who made it. */}
+      {/* A question still waiting, for the manager who asked it. */}
       {!isOwner && proposalPending && request.proposal ? (
         <div className="mb-5 rounded-xl border border-warning-100 bg-warning-50 px-4 py-3.5">
           <p className="text-sm font-semibold text-warning-900">
-            {`Waiting on ${request.employeeName}: you suggested ${describeDates(request.proposal.startDate, request.proposal.endDate)}`}
+            {cancelAsked
+              ? `Waiting on ${request.employeeName}: you asked them to cancel this leave`
+              : `Waiting on ${request.employeeName}: you suggested ${describeProposedDates(request.proposal)}`}
           </p>
         </div>
       ) : null}
@@ -701,7 +729,10 @@ export function LeaveRequestDialog({
             </form>
           ) : showManagerCancel ? (
             <div className="flex flex-col gap-4 rounded-xl bg-danger-50 p-4">
-              <p className="text-sm font-semibold text-danger-700">Call off this leave</p>
+              <p className="text-sm font-semibold text-danger-700">Ask them to cancel this leave</p>
+              <p className="text-xs text-danger-700/80">
+                Their leave stands until they agree. They can say no.
+              </p>
               <Field label="Tell them why" required>
                 {(props) => (
                   <Textarea
@@ -732,7 +763,7 @@ export function LeaveRequestDialog({
                   disabled={busy || !managerReason.trim()}
                   onClick={() => void handleManagerCancel()}
                 >
-                  {cancelAsManager.isPending ? 'Cancelling…' : 'Cancel their leave'}
+                  {proposeCancel.isPending ? 'Asking…' : 'Ask them to cancel'}
                 </Button>
               </div>
             </div>
@@ -751,10 +782,10 @@ export function LeaveRequestDialog({
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={busy}
+                disabled={busy || proposalPending}
                 onClick={() => setShowManagerCancel(true)}
               >
-                Cancel this leave
+                Ask to cancel this leave
               </Button>
             </div>
           )}
@@ -762,6 +793,14 @@ export function LeaveRequestDialog({
       ) : null}
     </Modal>
   );
+}
+
+/** The dates a change proposes. A cancellation proposes none, and never reaches this. */
+function describeProposedDates(proposal: {
+  startDate: string | null;
+  endDate: string | null;
+}): string {
+  return describeDates(proposal.startDate ?? '', proposal.endDate ?? '');
 }
 
 function Row({ children, term }: { children: React.ReactNode; term: string }): React.JSX.Element {

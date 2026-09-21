@@ -340,7 +340,7 @@ export function buildAttendanceScore(overrides: Partial<AttendanceScore> = {}): 
     lateCount: 4,
     excessLateCount: 2,
     unauthorizedAbsenceCount: 1,
-    otherViolationCount: 0,
+    countedFrom: '2026-08-01',
     freeLateAllowance: 2,
     ...overrides,
   };

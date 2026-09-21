@@ -73,8 +73,7 @@ export function AttendanceScoresPage(): React.JSX.Element {
               <Th className="pl-6">Employee</Th>
               <Th className="text-right">Score</Th>
               <Th className="text-right">Late</Th>
-              <Th className="text-right">Absences</Th>
-              <Th className="pr-6 text-right">Other</Th>
+              <Th className="pr-6 text-right">Absences</Th>
             </TableHeadRow>
           }
         >
@@ -113,7 +112,7 @@ export function AttendanceScoresPage(): React.JSX.Element {
                 ) : null}
               </Td>
 
-              <Td label="Absences" className="text-right tabular-nums">
+              <Td label="Absences" className="pr-6 text-right tabular-nums">
                 <span
                   className={cn(
                     row.unauthorizedAbsenceCount > 0
@@ -123,10 +122,6 @@ export function AttendanceScoresPage(): React.JSX.Element {
                 >
                   {row.unauthorizedAbsenceCount}
                 </span>
-              </Td>
-
-              <Td label="Other" className="pr-6 text-right text-ink-500 tabular-nums">
-                {row.otherViolationCount}
               </Td>
             </TableRow>
           ))}

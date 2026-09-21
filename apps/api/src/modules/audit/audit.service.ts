@@ -55,8 +55,12 @@ export const AuditAction = {
    * find a blank where a person should be.
    */
   LEAVE_AUTO_APPROVED: 'LEAVE_AUTO_APPROVED',
-  /** A manager called off leave the policy had granted. */
+  /** A manager asked to call off approved leave. Nothing changes until the employee agrees. */
+  LEAVE_CANCELLATION_PROPOSED: 'LEAVE_CANCELLATION_PROPOSED',
+  /** The employee agreed to their manager's cancellation, and the leave is off. */
   LEAVE_CANCELLED_BY_MANAGER: 'LEAVE_CANCELLED_BY_MANAGER',
+  /** The employee kept their leave when the manager asked to cancel it. */
+  LEAVE_CANCELLATION_DECLINED: 'LEAVE_CANCELLATION_DECLINED',
   /** A manager suggested different dates for leave already granted. */
   LEAVE_CHANGE_PROPOSED: 'LEAVE_CHANGE_PROPOSED',
   LEAVE_CHANGE_ACCEPTED: 'LEAVE_CHANGE_ACCEPTED',

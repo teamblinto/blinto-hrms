@@ -18,23 +18,29 @@ export const STARTING_SCORE = 100;
  */
 export const FREE_LATE_ARRIVALS = 2;
 
+/**
+ * The day the score went live. Nothing before it is scored.
+ *
+ * The same protection the leave score has: the days before this were lived under no
+ * announced rule, and a clock-in nobody was asked for cannot be held against anybody
+ * afterwards. Fixed in code rather than configured, because it is a fact about this
+ * deployment's history and not a policy anybody should be able to move.
+ */
+export const SCORE_STARTS_ON = '2026-09-18';
+
 /** What each kind of departure costs. */
 export const PENALTY = {
   /** Per late arrival beyond the monthly allowance. */
   excessLate: 10,
-  /** Per day confirmed as an unauthorised absence: refused leave, or the manager's mark. */
+  /** Per unauthorised absence: a day missed with no leave asked for, or the manager's mark. */
   unauthorizedAbsence: 20,
-  /** Per violation recorded against the person by hand. */
-  otherViolation: 10,
 } as const;
 
 export interface ScoreCounts {
   /** Every late arrival in the month, allowance included. */
   lateCount: number;
-  /** Days confirmed as unauthorised absences. An unconfirmed gap is not one. */
+  /** Days that count as unauthorised absences. */
   unauthorizedAbsenceCount: number;
-  /** Anything else recorded against them. Zero until something records one. */
-  otherViolationCount: number;
 }
 
 /**
@@ -62,8 +68,7 @@ export function attendanceScore(counts: ScoreCounts): number {
   const deducted =
     STARTING_SCORE -
     PENALTY.excessLate * excessLateCount(counts.lateCount) -
-    PENALTY.unauthorizedAbsence * counts.unauthorizedAbsenceCount -
-    PENALTY.otherViolation * counts.otherViolationCount;
+    PENALTY.unauthorizedAbsence * counts.unauthorizedAbsenceCount;
 
   return Math.max(MINIMUM_SCORE, deducted);
 }
@@ -72,21 +77,21 @@ export function attendanceScore(counts: ScoreCounts): number {
  * Counts one person's month from the days themselves.
  *
  * Read from the filled series rather than from the stored records, so a day nobody came in
- * is a line that can be judged rather than a row that does not exist. But a gap is not, on
- * its own, an absence that costs anything: a missing clock-in is as often a forgotten badge
- * as a day off. What counts is a day the series marks as *unauthorised* -- covered by a
- * refused leave request, or marked by the employee's manager -- and nothing else.
+ * is a line that can be judged rather than a row that does not exist. What counts is a day
+ * the series marks as *unauthorised* -- a working day missed with no leave asked for, or one
+ * the employee's manager marked -- and nothing else. A gap under a leave request that is
+ * still waiting, or was refused, is not one: a refusal taken anyway is charged on the leave
+ * score, and charging it here as well would be the same day paid for twice.
  */
-export function countMonth(days: readonly AttendanceDay[], otherViolationCount = 0): ScoreCounts {
+export function countMonth(days: readonly AttendanceDay[]): ScoreCounts {
   return {
     lateCount: days.filter((day) => day.attendanceStatus === 'LATE').length,
     unauthorizedAbsenceCount: days.filter((day) => day.unauthorizedAbsence !== null).length,
-    otherViolationCount,
   };
 }
 
 /**
- * The days of a month that belong to this person's employment.
+ * The days of a month that belong to this person's employment, and to the score.
  *
  * Without this, asking for a month before somebody joined scores them as absent on every
  * working day of it -- a hundred points of deductions for not yet having been hired. The
@@ -98,15 +103,19 @@ export function countMonth(days: readonly AttendanceDay[], otherViolationCount =
  * does instead -- a clock-in, approved leave, a holiday -- and the absences before it are
  * dropped. Under-reporting a month nobody can reconstruct beats inventing absences from a
  * start date that was never recorded.
+ *
+ * And nothing before `startsOn`, whoever they are: the day the score went live is the first
+ * day anybody can be scored on.
  */
 export function countableDays(
   days: readonly AttendanceDay[],
   joinedOn: string | null,
+  startsOn = SCORE_STARTS_ON,
 ): AttendanceDay[] {
   // The series answers newest first, and this reasons about "before" and "after".
-  const ordered = [...days].sort((left, right) =>
-    left.attendanceDate.localeCompare(right.attendanceDate),
-  );
+  const ordered = [...days]
+    .filter((day) => day.attendanceDate >= startsOn)
+    .sort((left, right) => left.attendanceDate.localeCompare(right.attendanceDate));
 
   if (joinedOn) {
     return ordered.filter((day) => day.attendanceDate >= joinedOn);
@@ -115,6 +124,19 @@ export function countableDays(
   const firstEvidence = ordered.findIndex((day) => day.attendanceStatus !== 'ABSENT');
 
   return firstEvidence < 0 ? [] : ordered.slice(firstEvidence);
+}
+
+/**
+ * The first day of a month that counts for somebody: the later of the month's first day,
+ * their joining date and the day the score went live. Published on the score so the card can
+ * say "counted from the 18th" rather than leave a reader to wonder why a bad month reads 100.
+ */
+export function countedFrom(
+  month: string,
+  joinedOn: string | null,
+  startsOn = SCORE_STARTS_ON,
+): string {
+  return [monthRange(month).from, joinedOn ?? '', startsOn].sort().at(-1) ?? startsOn;
 }
 
 /** `2026-09` for a date inside that month, in the organisation's own timezone. */

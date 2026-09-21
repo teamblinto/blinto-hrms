@@ -551,12 +551,13 @@ export function useRespondToLeaveProposal() {
   });
 }
 
-export function useCancelLeaveAsManager() {
+/** The manager asks for approved leave to be cancelled. Nothing changes until the employee agrees. */
+export function useProposeLeaveCancellation() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
-      leaveApi.cancelAsManager(id, reason),
+      leaveApi.proposeCancellation(id, reason),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
       await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });

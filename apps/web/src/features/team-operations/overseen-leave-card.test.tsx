@@ -54,7 +54,7 @@ function renderTeamOperations(
               handover: { done: true, markedBy: MANAGER_SUMMARY, markedAt: null },
             },
             [`/leave/requests/${first.id}/propose-change`]: first,
-            [`/leave/requests/${first.id}/manager-cancel`]: { ...first, status: 'CANCELLED' },
+            [`/leave/requests/${first.id}/propose-cancel`]: first,
           }
         : {}),
     },
@@ -167,27 +167,32 @@ describe('the leave a manager oversees', () => {
     });
   });
 
-  it('requires a reason to call the leave off', async () => {
+  it('asks the employee to cancel, with a reason, rather than cancelling outright', async () => {
+    /*
+     * Somebody is being asked to give up days off they had been told they were having, so
+     * the manager asks and the employee answers -- nothing is cancelled here. The reason is
+     * the whole of the question, which is why the button waits for one.
+     */
     renderTeamOperations();
 
     await userEvent.click(within(await card()).getByRole('button', { name: 'Manage' }));
 
     const dialog = await screen.findByRole('dialog');
 
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel this leave' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ask to cancel this leave' }));
 
-    const confirm = within(dialog).getByRole('button', { name: 'Cancel their leave' });
+    const ask = within(dialog).getByRole('button', { name: 'Ask them to cancel' });
 
-    // Somebody is losing days off they had been told they were having.
-    expect(confirm).toBeDisabled();
+    expect(ask).toBeDisabled();
+    expect(within(dialog).getByText(/Their leave stands until they agree/)).toBeInTheDocument();
 
     await userEvent.type(
       within(dialog).getByLabelText(/Tell them why/),
       'We need you for the audit.',
     );
-    await userEvent.click(confirm);
+    await userEvent.click(ask);
 
-    expect(await sentTo('/manager-cancel', 'POST')).toEqual({
+    expect(await sentTo('/propose-cancel', 'POST')).toEqual({
       reason: 'We need you for the audit.',
     });
   });
@@ -222,7 +227,7 @@ describe('the leave a manager oversees', () => {
 
     expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
     expect(
-      within(dialog).queryByRole('button', { name: 'Cancel this leave' }),
+      within(dialog).queryByRole('button', { name: 'Ask to cancel this leave' }),
     ).not.toBeInTheDocument();
   });
 
