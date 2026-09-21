@@ -109,7 +109,7 @@ export class LeaveController {
   @ApiOperation({
     summary: 'List leave requests, narrowed to what you may see',
     description:
-      'Everybody’s with `leave:read:any`. Otherwise the people you oversee and yourself -- a manager reads their reports’ leave here, HR reads the organisation’s -- and a `userId` outside that set returns an empty page rather than widening it.',
+      'Everybody’s with `leave:read:any`. Otherwise the people you oversee and yourself -- a manager reads their reports’ leave here, HR reads the organisation’s -- and a `userId` outside that set returns an empty page rather than widening it. With `others=true`, your own requests are left out and so are drafts: the shape of the employee-leaves page.',
   })
   async list(
     @Query() query: ListLeaveRequestsDto,
@@ -120,6 +120,7 @@ export class LeaveController {
       // Null for whoever may read everybody's; otherwise the set the service resolves, which
       // is what stops a crafted `userId` widening the result.
       visibleUserIds: (await this.leave.visibleUserIds(actor)) ?? undefined,
+      othersThan: query.others ? actor.id : undefined,
       search: query.search,
       status: query.status,
       leaveTypeId: query.leaveTypeId,
@@ -154,6 +155,7 @@ export class LeaveController {
     const { items } = await this.leave.list({
       userId: query.userId,
       visibleUserIds: (await this.leave.visibleUserIds(actor)) ?? undefined,
+      othersThan: query.others ? actor.id : undefined,
       search: query.search,
       status: query.status,
       leaveTypeId: query.leaveTypeId,

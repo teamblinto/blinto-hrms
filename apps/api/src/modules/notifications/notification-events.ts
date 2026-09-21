@@ -103,6 +103,8 @@ export interface LeaveCancelledEvent {
   leaveTypeName: string;
   startDate: string;
   endDate: string;
+  /** Whether it had been granted: cancelling leave reads differently from withdrawing a request. */
+  wasApproved: boolean;
 }
 
 /** Somebody wants approved leave undone, and it is waiting on HR. */

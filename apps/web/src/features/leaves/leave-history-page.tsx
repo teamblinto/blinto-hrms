@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import downloadIcon from '@/assets/icons/download.svg';
 import eyeIcon from '@/assets/icons/eye.svg';
@@ -13,7 +14,7 @@ import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { toLeaveRequest } from '@/data/adapters';
 import { exportsApi, type LeaveHistoryFilters } from '@/data/api';
-import { useEmployees, useLeaveHistory, useLeaveTypes } from '@/data/queries';
+import { useEmployees, useLeaveHistory, useLeaveRequestById, useLeaveTypes } from '@/data/queries';
 import type { LeaveRequest } from '@/data/types';
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
@@ -34,15 +35,18 @@ const STATUSES: { label: string; value: string }[] = [
 ];
 
 /**
- * Leave requests beyond your own: the organisation's for HR and administrators, your
- * reports' for a manager.
+ * Everybody else's leave requests: the organisation's for HR and administrators, your
+ * reports' for a manager. Never your own, which My Leaves shows.
  *
- * The counterpart to My Leaves, which shows the signed-in person their own. Both read the
- * same endpoint, and the scoping is the server's: without `leave:read:any` it narrows the
- * result to the people the caller oversees whatever is asked for, so this screen cannot be
- * used to widen anybody's view by removing a filter. For a manager this is the only place
- * their reports' leave is listed -- who took it, why, and when -- because a request that
- * approved itself never passed through their queue.
+ * Both read the same endpoint, and the scoping is the server's: without `leave:read:any` it
+ * narrows the result to the people the caller oversees whatever is asked for, so this
+ * screen cannot be used to widen anybody's view by removing a filter. For a manager this is
+ * the only place their reports' leave is listed -- who asked, why, and when -- because a
+ * request that approved itself never passed through their queue. Withdrawn and cancelled
+ * requests stay listed: that somebody asked is part of the record, whatever came of it.
+ *
+ * Opened on one request when the address names it (`?request=`), which is how a
+ * notification lands the reader on the thing it was about rather than on page one.
  *
  * The four filters are the four questions somebody actually arrives with -- who, what kind,
  * when, and how it ended -- and they compose, because the real question is usually two of
@@ -61,6 +65,15 @@ export function LeaveHistoryPage(): React.JSX.Element {
    * editing to the person who filed it and reads as a record to everybody else.
    */
   const [openRequest, setOpenRequest] = useState<LeaveRequest | null>(null);
+  const [params, setParams] = useSearchParams();
+  const linked = useLeaveRequestById(params.get('request'));
+  /*
+   * The row the reader chose wins; otherwise the one the address names. Derived rather than
+   * copied into state, so closing the linked one is a matter of dropping it from the
+   * address -- which also stops the fetch -- with no second copy to keep in step.
+   */
+  const shown = openRequest ?? (linked.data ? toLeaveRequest(linked.data) : null);
+
   const [userId, setUserId] = useState('');
   const [search, setSearch] = useState('');
   const [leaveTypeId, setLeaveTypeId] = useState('');
@@ -100,6 +113,7 @@ export function LeaveHistoryPage(): React.JSX.Element {
       status: (status || undefined) as LeaveHistoryFilters['status'],
       from: from || undefined,
       to: to || undefined,
+      others: true,
     }),
     [page, userId, search, leaveTypeId, status, from, to],
   );
@@ -120,11 +134,11 @@ export function LeaveHistoryPage(): React.JSX.Element {
   return (
     <>
       <PageHeader
-        title="Leave History"
+        title="Employee Leaves"
         description={
           seesEveryone
-            ? 'Every leave request in the organisation. Narrow it by employee, type, date, or how it ended.'
-            : 'Leave requests from the people who report to you -- who took leave, why, and when -- plus your own. Narrow it by name, type, date, or how it ended.'
+            ? 'Every leave request in the organisation, newest first -- including ones since withdrawn or cancelled. Narrow it by employee, type, date, or how it ended. Your own are under My Leaves.'
+            : 'Leave requests from the people who report to you, newest first -- who asked, why, and when, including requests since withdrawn or cancelled. Narrow it by name, type, date, or how it ended. Your own are under My Leaves.'
         }
       />
 
@@ -358,11 +372,20 @@ export function LeaveHistoryPage(): React.JSX.Element {
         )}
       </Card>
 
-      {openRequest ? (
+      {shown ? (
         <LeaveRequestDialog
-          request={openRequest}
+          key={shown.id}
+          request={shown}
           onClose={() => {
             setOpenRequest(null);
+
+            // Closing the request also takes it out of the address, or a refresh reopens it.
+            if (params.has('request')) {
+              setParams((next) => {
+                next.delete('request');
+                return next;
+              });
+            }
           }}
         />
       ) : null}

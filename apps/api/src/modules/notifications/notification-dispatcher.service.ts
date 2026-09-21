@@ -164,16 +164,22 @@ export class NotificationDispatcher {
 
   @OnEvent(NotificationEvent.LEAVE_CANCELLED)
   async onLeaveCancelled(event: LeaveCancelledEvent): Promise<void> {
-    // Removes something from the approval queue, so whoever it was waiting on should know.
+    /*
+     * Everybody who was told it was asked for is told it is off: the manager, and HR and
+     * the administrators, who read it but never act on it. A request they saw arrive and
+     * then never heard of again would read as still standing.
+     */
     await this.notifications.publish({
       category: NotificationCategory.LEAVE,
       type: NotificationType.LEAVE_CANCELLED,
-      title: `${event.employeeName} withdrew a ${event.leaveTypeName} request`,
+      title: event.wasApproved
+        ? `${event.employeeName} cancelled their ${event.leaveTypeName}`
+        : `${event.employeeName} withdrew a ${event.leaveTypeName} request`,
       body: dateRange(event.startDate, event.endDate),
       entityType: 'leave_request',
       entityId: event.requestId,
       actorUserId: event.userId,
-      recipientIds: await this.audience.leaveApprovers(event.userId),
+      recipientIds: await this.audience.leaveOverseers(event.userId),
     });
   }
 

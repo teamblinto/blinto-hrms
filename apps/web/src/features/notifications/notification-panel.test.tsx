@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildUser, mockApi } from '@/test/api-mock';
+import { buildLeaveRequest, buildUser, mockApi } from '@/test/api-mock';
 
 function actor(overrides: Partial<PersonSummary> = {}): PersonSummary {
   return {
@@ -48,15 +48,20 @@ const COUNTS = {
 };
 
 /** Opens the bell and hands back the panel. */
-async function openPanel(items: Notification[]): Promise<HTMLElement> {
-  const user = userEvent.setup();
+async function openPanel(
+  items: Notification[],
+  extraRoutes: Record<string, unknown> = {},
+  user = buildUser('HR'),
+): Promise<HTMLElement> {
+  const actions = userEvent.setup();
   mockApi({
-    user: buildUser('HR'),
+    user,
     routes: {
       '/notifications/counts': COUNTS,
       '/notifications': items,
       '/notifications/read': {},
       '/notifications/seen': {},
+      ...extraRoutes,
     },
   });
 
@@ -72,7 +77,7 @@ async function openPanel(items: Notification[]): Promise<HTMLElement> {
     </QueryClientProvider>,
   );
 
-  await user.click(await screen.findByRole('button', { name: /notifications/i }));
+  await actions.click(await screen.findByRole('button', { name: /notifications/i }));
 
   return screen.findByRole('dialog', { name: 'Notifications' });
 }
@@ -96,6 +101,62 @@ function rowIn(panel: HTMLElement, text: string | RegExp): HTMLElement {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('where a leave notification leads', () => {
+  const REQUEST_ID = 'aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa';
+
+  function aboutLeave(title: string): Notification {
+    return notification({
+      category: 'LEAVE',
+      type: 'LEAVE_REQUESTED',
+      title,
+      body: '25 Sept',
+      entityType: 'leave_request',
+      entityId: REQUEST_ID,
+    });
+  }
+
+  it('lands HR on the request itself, under Employee Leaves', async () => {
+    /*
+     * "Rafi requested leave" was a bell that dropped the reader on a section front page and
+     * left them to find the request. It is about one request; the click opens that one.
+     */
+    const user = userEvent.setup();
+    const panel = await openPanel(
+      [aboutLeave('Imran Hossain requested 1 day of Casual Leave')],
+      {
+        [`/leave/requests/${REQUEST_ID}`]: buildLeaveRequest(),
+        '/leave/requests': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
+        '/users': { items: [], total: 0, page: 1, pageSize: 100, totalPages: 1 },
+      },
+      // Somebody other than the request's owner, or it would rightly be "my" request.
+      buildUser('HR', { id: '99999999-9999-4999-8999-999999999999' }),
+    );
+
+    await user.click(rowIn(panel, /requested 1 day/));
+
+    expect(await screen.findByRole('heading', { name: 'Employee Leaves' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Imran Hossain');
+  });
+
+  it('lands the employee on their own request, under My Leaves', async () => {
+    const me = buildUser('EMPLOYEE', { id: buildLeaveRequest().employee.id });
+    const user = userEvent.setup();
+    const panel = await openPanel(
+      [aboutLeave('Your Casual Leave request was approved')],
+      {
+        [`/leave/requests/${REQUEST_ID}`]: buildLeaveRequest(),
+        '/leave/requests': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
+      },
+      me,
+    );
+
+    await user.click(rowIn(panel, /was approved/));
+
+    expect(await screen.findByRole('heading', { name: /request history/i })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Leave Request');
+  });
 });
 
 describe('the notification panel', () => {

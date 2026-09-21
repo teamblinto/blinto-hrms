@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsDateString,
@@ -138,6 +138,13 @@ export class ListLeaveRequestsDto {
   @IsString()
   @MaxLength(100)
   search?: string;
+
+  /** Everybody you may see except yourself, and no drafts: the employee-leaves page. */
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => value === 'true' || value === true)
+  @IsBoolean()
+  others?: boolean;
 
   /**
    * The window a request must touch, by overlap rather than by start date.
