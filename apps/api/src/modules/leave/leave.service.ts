@@ -131,6 +131,14 @@ export interface ListLeaveRequestsOptions {
    * same shape the list has always had for an employee reading their own.
    */
   visibleUserIds?: readonly string[] | undefined;
+  /**
+   * Everybody's requests but this person's, and none of anybody's drafts.
+   *
+   * The shape of the "employee leaves" page: what the people you oversee asked for, kept
+   * apart from your own, which have a page of their own. Drafts are left out because a
+   * draft was never asked for -- nobody was told about it, and it is not history yet.
+   */
+  othersThan?: string | undefined;
   /** A name fragment, matched case-insensitively against first and last names. */
   search?: string | undefined;
   status?: LeaveRequestStatus | undefined;
@@ -377,13 +385,26 @@ export class LeaveService {
       return { items: [], total: 0 };
     }
 
+    const others = options.othersThan;
+
+    // The reader's own row is never on the "others" page, even when they ask for it by id.
+    if (others && options.userId === others) {
+      return { items: [], total: 0 };
+    }
+
     const base: FindOptionsWhere<LeaveRequestEntity> = {
       ...(options.userId
         ? { userId: options.userId }
         : visible
-          ? { userId: In([...visible]) }
+          ? { userId: In(visible.filter((id) => id !== others)) }
+          : others
+            ? { userId: Not(others) }
+            : {}),
+      ...(options.status
+        ? { status: options.status }
+        : others
+          ? { status: Not(LeaveRequestStatus.DRAFT) }
           : {}),
-      ...(options.status ? { status: options.status } : {}),
       ...(options.leaveTypeId ? { leaveTypeId: options.leaveTypeId } : {}),
       ...(options.to ? { startDate: LessThanOrEqual(options.to) } : {}),
       ...(options.from ? { endDate: MoreThanOrEqual(options.from) } : {}),
@@ -404,15 +425,16 @@ export class LeaveService {
       where,
       relations: REQUEST_RELATIONS,
       /*
-       * Chronological, most recent leave first.
+       * Most recently filed first.
        *
        * Not the queue's order, which puts emergencies at the top: that belongs to `pending`,
        * where the list is work waiting to be done and urgency decides what to look at first.
-       * This one is history, read the way a record is read -- and pinning every emergency
-       * above every ordinary request made a filtered history impossible to scan, because the
-       * dates jumped back and forth twice down the page.
+       * And not by the leave's own dates either: a history is opened after "somebody just
+       * asked for leave", and the request just filed has to be the first row whatever dates
+       * it is for -- sorted by start date, a sick day filed today for tomorrow sat on page
+       * two beneath a holiday filed last week for December.
        */
-      order: { startDate: 'DESC', createdAt: 'DESC' },
+      order: { createdAt: 'DESC', startDate: 'DESC' },
       skip: (options.page - 1) * options.pageSize,
       take: options.pageSize,
     });
@@ -1111,12 +1133,16 @@ export class LeaveService {
    * difference between them is only what has to be given back to the balance.
    */
   async cancel(id: string, actorUserId: string): Promise<LeaveRequestResponse> {
+    let wasApproved = false;
+
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [
         LeaveRequestStatus.DRAFT,
         LeaveRequestStatus.PENDING,
         LeaveRequestStatus.APPROVED,
       ]);
+
+      wasApproved = request.status === LeaveRequestStatus.APPROVED;
 
       if (request.userId !== actorUserId) {
         throw new ForbiddenException('You may only cancel your own request.');
@@ -1175,6 +1201,7 @@ export class LeaveService {
         leaveTypeName: response.leaveTypeName,
         startDate: response.startDate,
         endDate: response.endDate,
+        wasApproved,
       });
     }
 

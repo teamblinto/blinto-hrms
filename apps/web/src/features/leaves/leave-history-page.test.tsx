@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -61,6 +61,7 @@ function renderHistory(
       reviewedAt: '2026-08-05T09:00:00.000Z',
     }),
   ],
+  path = '/leave-history',
 ): void {
   mockApi({
     user: typeof role === 'string' ? buildUser(role) : role,
@@ -75,6 +76,7 @@ function renderHistory(
       '/users': { items: [MUKTA, ANWAR], total: 2, page: 1, pageSize: 100, totalPages: 1 },
       '/leave/requests/req-1/approve': request('req-1', MUKTA, 'APPROVED'),
       '/leave/requests/req-1/reject': request('req-1', MUKTA, 'REJECTED'),
+      '/leave/requests/req-2': request('req-2', ANWAR, 'CANCELLED'),
     },
   });
 
@@ -82,7 +84,7 @@ function renderHistory(
 
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/leave-history']}>
+      <MemoryRouter initialEntries={[path]}>
         <SessionProvider>
           <App />
         </SessionProvider>
@@ -113,11 +115,40 @@ describe('the organisation’s leave history', () => {
     // deliberately not, so the employee column is what makes it readable at all.
     renderHistory();
 
-    expect(await screen.findByRole('heading', { name: /leave history/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /employee leaves/i })).toBeInTheDocument();
     // Awaited by cell: the name is also an option in the employee filter, so an unscoped
     // text query would match the dropdown and pass without a table at all.
     expect(await screen.findByRole('cell', { name: 'Mukta Rahman' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Anwar Hossain' })).toBeInTheDocument();
+  });
+
+  it('asks for everybody else’s requests, never the reader’s own', async () => {
+    /*
+     * Two pages, two questions. This one is "what did the people I oversee ask for", and the
+     * reader's own requests -- which they file and follow on My Leaves -- would only be
+     * noise in it. The server does the leaving-out; the page asks for it.
+     */
+    renderHistory();
+
+    await screen.findByRole('cell', { name: 'Mukta Rahman' });
+
+    expect(leaveRequestUrls().at(-1)).toMatch(/others=true/);
+  });
+
+  it('opens on the request the address names, and drops it from the address when closed', async () => {
+    // How a notification lands on the thing it was about rather than on page one.
+    const user = userEvent.setup();
+    renderHistory('HR', undefined, '/leave-history?request=req-2');
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByText('Anwar Hossain')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
   });
 
   it('asks the server to narrow, rather than filtering the page it already has', async () => {
@@ -131,7 +162,7 @@ describe('the organisation’s leave history', () => {
     const user = userEvent.setup();
     renderHistory();
 
-    await screen.findByRole('heading', { name: /leave history/i });
+    await screen.findByRole('heading', { name: /employee leaves/i });
     // The roster arrives after the first paint, so the option has to be waited for.
     await screen.findByRole('option', { name: 'Mukta Rahman' });
     await user.selectOptions(screen.getByLabelText(/employee/i), MUKTA.id);
@@ -143,7 +174,7 @@ describe('the organisation’s leave history', () => {
     const user = userEvent.setup();
     renderHistory();
 
-    await screen.findByRole('heading', { name: /leave history/i });
+    await screen.findByRole('heading', { name: /employee leaves/i });
     await user.type(screen.getByLabelText(/^from$/i), '2026-09-01');
 
     expect(leaveRequestUrls().some((url) => url.includes('from=2026-09-01'))).toBe(true);
@@ -225,7 +256,7 @@ describe('a manager’s view of their reports’ leave', () => {
      */
     renderHistory(MANAGER);
 
-    expect(await screen.findByRole('heading', { name: 'Leave History' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Employee Leaves' })).toBeInTheDocument();
     expect(screen.getByText(/people who report to you/)).toBeInTheDocument();
     expect(screen.getByLabelText('Search by name')).toBeInTheDocument();
     // The workforce dropdown needs `user:list`, which a manager does not hold.
