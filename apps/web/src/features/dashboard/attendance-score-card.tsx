@@ -5,7 +5,7 @@ import type { AttendanceScore } from '@repo/types';
 import { ROUTES } from '@/app/navigation';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
-import { formatMonth } from '@/lib/format';
+import { formatMonth, formatShortDate } from '@/lib/format';
 
 export interface AttendanceScoreCardProps {
   score: AttendanceScore;
@@ -65,17 +65,10 @@ export function AttendanceScoreCard({
     },
     {
       count: score.unauthorizedAbsenceCount,
-      detail: 'working days with no leave',
+      detail: 'days missed with no leave requested, or marked by your manager',
       key: 'absence',
       label: score.unauthorizedAbsenceCount === 1 ? 'Unexplained absence' : 'Unexplained absences',
       penalty: score.unauthorizedAbsenceCount * 20,
-    },
-    {
-      count: score.otherViolationCount,
-      detail: 'recorded by HR',
-      key: 'other',
-      label: 'Other violations',
-      penalty: score.otherViolationCount * 10,
     },
   ];
 
@@ -89,6 +82,18 @@ export function AttendanceScoreCard({
           <p className="mt-1 text-sm text-ink-500">
             {formatMonth(score.month)} · resets each month
           </p>
+          {/*
+            Said only when it is not the first of the month: a month that reads 100 despite
+            a fortnight of gaps needs the reader to know the gaps were before the score
+            existed, or before the person did.
+          */}
+          {score.countedFrom.slice(0, 7) > score.month ? (
+            <p className="mt-0.5 text-xs text-ink-400">Before the score began · not counted</p>
+          ) : !score.countedFrom.endsWith('-01') ? (
+            <p className="mt-0.5 text-xs text-ink-400">
+              {`Counted from ${formatShortDate(score.countedFrom)}`}
+            </p>
+          ) : null}
         </div>
 
         <span

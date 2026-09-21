@@ -46,6 +46,7 @@ import {
 } from '../../database/entities';
 import {
   LeavePolicyVerdict,
+  LeaveProposalKind,
   LeaveRequestStatus,
   LeaveTransactionType,
   LeaveUrgency,
@@ -71,7 +72,7 @@ import {
   policyVerdict,
 } from './leave-policy';
 import { hasDistinctManager } from './handover-state';
-import { isProposalPending, proposalOutcome } from './proposal-state';
+import { isCancellationProposed, isProposalPending, proposalOutcome } from './proposal-state';
 import { leaveYearStart } from './working-calendar';
 import { UsersService } from '../users/users.service';
 
@@ -1319,6 +1320,7 @@ export class LeaveService {
       await manager.getRepository(LeaveRequestEntity).update(
         { id },
         {
+          proposalKind: LeaveProposalKind.CHANGE,
           proposedStartDate: input.startDate,
           proposedEndDate: input.endDate,
           proposedNote: input.note?.trim() ? input.note.trim() : null,
@@ -1350,6 +1352,7 @@ export class LeaveService {
       proposerId: actor.id,
       proposerName: response.proposal?.proposedBy?.fullName ?? '',
       leaveTypeName: response.leaveTypeName,
+      kind: 'CHANGE',
       startDate: response.proposal?.startDate ?? response.startDate,
       endDate: response.proposal?.endDate ?? response.endDate,
       note: response.proposal?.note ?? null,
@@ -1359,12 +1362,87 @@ export class LeaveService {
   }
 
   /**
-   * The employee's answer to a proposed change.
+   * The manager asks for leave that has already been granted to be called off.
    *
-   * Accepting rewrites the dates, the day rows and the ledger in one transaction, at the new
-   * working-day count -- a leave moved onto a week with a public holiday in it costs a day
-   * less, and the balance has to say so. Declining leaves the approved leave exactly as it
-   * was, and records that they were asked.
+   * A question, like a change of dates, and for the same reason: the manager can see what
+   * the absence costs the work, but somebody is being asked to give up days off they had
+   * already been told they were having, and that is theirs to agree to. The leave stays
+   * approved, and the days stay spent, until they do. A reason is required because the
+   * question is the reason -- there is nothing else in it for the employee to weigh.
+   *
+   * The employee's own cancellation is a different thing and needs nobody's agreement.
+   */
+  async proposeCancellation(
+    id: string,
+    actor: LeaveApprover,
+    reason: string,
+  ): Promise<LeaveRequestResponse> {
+    if (!reason.trim()) {
+      throw new BadRequestException(
+        'A reason is required when asking somebody to cancel their leave.',
+      );
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
+      await this.assertMayManage(request, actor);
+
+      if (request.userId === actor.id) {
+        throw new ForbiddenException('Cancel your own leave from your Leaves page.');
+      }
+
+      // A fresh question clears the last answer, as a fresh suggestion of dates does.
+      await manager.getRepository(LeaveRequestEntity).update(
+        { id },
+        {
+          proposalKind: LeaveProposalKind.CANCEL,
+          proposedStartDate: null,
+          proposedEndDate: null,
+          proposedNote: reason.trim(),
+          proposedById: actor.id,
+          proposedAt: new Date(),
+          proposalDecidedAt: null,
+          proposalAccepted: null,
+        },
+      );
+
+      await this.audit.record(
+        {
+          actorUserId: actor.id,
+          action: AuditAction.LEAVE_CANCELLATION_PROPOSED,
+          entityType: 'leave_request',
+          entityId: id,
+          newValues: { reason: reason.trim(), days: Number(request.requestedDays) },
+        },
+        manager,
+      );
+    });
+
+    const response = await this.findOne(id);
+
+    this.events.emit(NotificationEvent.LEAVE_CHANGE_PROPOSED, {
+      requestId: response.id,
+      userId: response.employee.id,
+      proposerId: actor.id,
+      proposerName: response.proposal?.proposedBy?.fullName ?? '',
+      leaveTypeName: response.leaveTypeName,
+      kind: 'CANCEL',
+      startDate: response.startDate,
+      endDate: response.endDate,
+      note: response.proposal?.note ?? null,
+    });
+
+    return response;
+  }
+
+  /**
+   * The employee's answer to what their manager asked: other dates, or a cancellation.
+   *
+   * Accepting new dates rewrites the dates, the day rows and the ledger in one transaction,
+   * at the new working-day count -- a leave moved onto a week with a public holiday in it
+   * costs a day less, and the balance has to say so. Agreeing to a cancellation calls the
+   * leave off and gives every day back. Declining either leaves the approved leave exactly
+   * as it was, and records that they were asked.
    *
    * The policy verdict is not re-assessed. The employee gave the notice they gave; being
    * asked to move afterwards is not something they did, and charging them for their manager's
@@ -1375,6 +1453,9 @@ export class LeaveService {
     actorUserId: string,
     accepted: boolean,
   ): Promise<LeaveRequestResponse> {
+    let kind: 'CHANGE' | 'CANCEL' = 'CHANGE';
+    let proposerId: string | null = null;
+
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
 
@@ -1385,9 +1466,13 @@ export class LeaveService {
       if (!isProposalPending(request)) {
         throw new ConflictException({
           code: 'LEAVE_PROPOSAL_NOT_PENDING',
-          message: 'There is no proposed change waiting for your answer on this leave.',
+          message: 'There is no question from your manager waiting for your answer on this leave.',
         });
       }
+
+      const cancelling = isCancellationProposed(request);
+      kind = cancelling ? 'CANCEL' : 'CHANGE';
+      proposerId = request.proposedById;
 
       const decidedAt = new Date();
       const requests = manager.getRepository(LeaveRequestEntity);
@@ -1398,9 +1483,60 @@ export class LeaveService {
         await this.audit.record(
           {
             actorUserId,
-            action: AuditAction.LEAVE_CHANGE_DECLINED,
+            action: cancelling
+              ? AuditAction.LEAVE_CANCELLATION_DECLINED
+              : AuditAction.LEAVE_CHANGE_DECLINED,
             entityType: 'leave_request',
             entityId: id,
+          },
+          manager,
+        );
+
+        return;
+      }
+
+      if (cancelling) {
+        /*
+         * Written through the cancellation columns, not around them.
+         *
+         * The leave is shown as "cancelled by your manager, because ..." from the same fields
+         * that carry any other cancellation, so every screen that already renders one renders
+         * this one without knowing it exists. The manager is the reviewer -- it was their
+         * decision -- and the employee's agreement is the proposal's own outcome.
+         */
+        await requests.update(
+          { id },
+          {
+            status: LeaveRequestStatus.CANCELLED,
+            cancelledAt: decidedAt,
+            cancellationRequestedAt: request.proposedAt ?? decidedAt,
+            cancellationReason: request.proposedNote,
+            cancellationReviewedById: request.proposedById,
+            cancellationReviewedAt: decidedAt,
+            cancellationReviewComment: request.proposedNote,
+            proposalDecidedAt: decidedAt,
+            proposalAccepted: true,
+          },
+        );
+
+        await this.writeLedger(
+          manager,
+          request,
+          LeaveTransactionType.REVERSAL,
+          Number(request.requestedDays),
+        );
+
+        await this.audit.record(
+          {
+            actorUserId,
+            action: AuditAction.LEAVE_CANCELLED_BY_MANAGER,
+            entityType: 'leave_request',
+            entityId: id,
+            newValues: {
+              reason: request.proposedNote,
+              days: Number(request.requestedDays),
+              askedBy: request.proposedById,
+            },
           },
           manager,
         );
@@ -1493,85 +1629,13 @@ export class LeaveService {
       requestId: response.id,
       userId: response.employee.id,
       employeeName: response.employee.fullName,
-      proposerId: response.proposal?.proposedBy?.id ?? '',
+      proposerId: proposerId ?? '',
       leaveTypeName: response.leaveTypeName,
+      kind,
       startDate: response.startDate,
       endDate: response.endDate,
       accepted,
     });
-
-    return response;
-  }
-
-  /**
-   * The manager calls off leave that had approved itself.
-   *
-   * The counterpart to the employee's own cancellation, and the one thing on this path that
-   * happens without the other side agreeing: leave the policy granted can be taken back by
-   * the person responsible for the work, which is what stops "in policy" meaning
-   * "unanswerable". A reason is required, because somebody is losing days off they had
-   * already been told they were having.
-   */
-  async cancelAsManager(
-    id: string,
-    actor: LeaveApprover,
-    reason: string,
-  ): Promise<LeaveRequestResponse> {
-    if (!reason.trim()) {
-      throw new BadRequestException('A reason is required when cancelling somebody else’s leave.');
-    }
-
-    await this.dataSource.transaction(async (manager) => {
-      const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
-      await this.assertMayManage(request, actor);
-
-      if (request.userId === actor.id) {
-        throw new ForbiddenException('Cancel your own leave from your Leaves page.');
-      }
-
-      const decidedAt = new Date();
-
-      /*
-       * Written through the cancellation columns, not around them.
-       *
-       * The employee is shown "cancelled by your manager, because ..." from the same fields
-       * that carry a cancellation they asked for themselves, so every screen that already
-       * renders a cancellation renders this one without knowing it exists.
-       */
-      await manager.getRepository(LeaveRequestEntity).update(
-        { id },
-        {
-          status: LeaveRequestStatus.CANCELLED,
-          cancelledAt: decidedAt,
-          cancellationRequestedAt: decidedAt,
-          cancellationReason: reason.trim(),
-          cancellationReviewedById: actor.id,
-          cancellationReviewedAt: decidedAt,
-          cancellationReviewComment: reason.trim(),
-        },
-      );
-
-      await this.writeLedger(
-        manager,
-        request,
-        LeaveTransactionType.REVERSAL,
-        Number(request.requestedDays),
-      );
-
-      await this.audit.record(
-        {
-          actorUserId: actor.id,
-          action: AuditAction.LEAVE_CANCELLED_BY_MANAGER,
-          entityType: 'leave_request',
-          entityId: id,
-          newValues: { reason: reason.trim(), days: Number(request.requestedDays) },
-        },
-        manager,
-      );
-    });
-
-    const response = await this.findOne(id);
-    this.emitCancellationDecided(response, actor.id, true, reason);
 
     return response;
   }
@@ -2474,11 +2538,22 @@ function toHandover(request: LeaveRequestEntity): LeaveRequestResponse['handover
 function toProposal(request: LeaveRequestEntity): LeaveRequestResponse['proposal'] {
   const outcome = proposalOutcome(request);
 
-  if (!outcome || !request.proposedAt || !request.proposedStartDate || !request.proposedEndDate) {
+  if (!outcome || !request.proposedAt) {
+    return null;
+  }
+
+  // A cancellation proposes no dates. Anything else without them is a row this cannot read.
+  const kind = request.proposalKind ?? LeaveProposalKind.CHANGE;
+
+  if (
+    kind === LeaveProposalKind.CHANGE &&
+    !(request.proposedStartDate && request.proposedEndDate)
+  ) {
     return null;
   }
 
   return {
+    kind,
     startDate: request.proposedStartDate,
     endDate: request.proposedEndDate,
     note: request.proposedNote,

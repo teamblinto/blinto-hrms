@@ -1,5 +1,6 @@
-/** The four columns a manager's proposed change is read from. */
+/** The columns a manager's proposal -- other dates, or a cancellation -- is read from. */
 export interface ProposalColumns {
+  proposalKind: 'CHANGE' | 'CANCEL' | null;
   proposedAt: Date | null;
   proposedStartDate: string | null;
   proposedEndDate: string | null;
@@ -10,13 +11,18 @@ export interface ProposalColumns {
 export type ProposalOutcome = 'PENDING' | 'ACCEPTED' | 'DECLINED';
 
 /**
- * Whether a manager has proposed a change the employee has not answered yet.
+ * Whether a manager has asked something the employee has not answered yet.
  *
  * The one predicate the endpoints and the employee's own leave list both read, so "waiting
  * on you" cannot mean one thing to the badge and another to the button under it.
  */
 export function isProposalPending(row: ProposalColumns): boolean {
   return row.proposedAt !== null && row.proposalDecidedAt === null;
+}
+
+/** Whether what is waiting is a cancellation rather than a change of dates. */
+export function isCancellationProposed(row: ProposalColumns): boolean {
+  return isProposalPending(row) && row.proposalKind === 'CANCEL';
 }
 
 /**

@@ -1,7 +1,13 @@
-import { isProposalPending, type ProposalColumns, proposalOutcome } from './proposal-state';
+import {
+  isCancellationProposed,
+  isProposalPending,
+  type ProposalColumns,
+  proposalOutcome,
+} from './proposal-state';
 
 function row(overrides: Partial<ProposalColumns> = {}): ProposalColumns {
   return {
+    proposalKind: null,
     proposedAt: null,
     proposedStartDate: null,
     proposedEndDate: null,
@@ -21,10 +27,26 @@ describe('a proposed change', () => {
   });
 
   it('waits on the employee once made', () => {
-    const proposed = row({ proposedAt: ASKED, proposedStartDate: '2026-09-20' });
+    const proposed = row({
+      proposalKind: 'CHANGE',
+      proposedAt: ASKED,
+      proposedStartDate: '2026-09-20',
+    });
 
     expect(isProposalPending(proposed)).toBe(true);
     expect(proposalOutcome(proposed)).toBe('PENDING');
+    expect(isCancellationProposed(proposed)).toBe(false);
+  });
+
+  it('knows a cancellation from a change of dates, while it is waiting', () => {
+    // The answer is the same button either way; what it does is not.
+    const asked = row({ proposalKind: 'CANCEL', proposedAt: ASKED });
+
+    expect(isProposalPending(asked)).toBe(true);
+    expect(isCancellationProposed(asked)).toBe(true);
+    expect(
+      isCancellationProposed({ ...asked, proposalDecidedAt: ANSWERED, proposalAccepted: true }),
+    ).toBe(false);
   });
 
   it('is accepted or declined by the stored answer', () => {

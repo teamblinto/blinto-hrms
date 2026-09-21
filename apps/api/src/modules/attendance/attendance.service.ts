@@ -26,11 +26,13 @@ import { fillAttendanceSeries } from './attendance-series';
 import {
   attendanceScore,
   countableDays,
+  countedFrom,
   countMonth,
   excessLateCount,
   FREE_LATE_ARRIVALS,
   monthOf,
   monthRange,
+  SCORE_STARTS_ON,
 } from './attendance-score';
 import { countToday, shiftHasStarted, todayStateOf } from './today-overview';
 
@@ -372,15 +374,20 @@ export class AttendanceService {
       this.records.find({ where: { userId, attendanceDate: Between(from, to) } }),
       this.holidays.find({ where: { holidayDate: Between(from, to), isActive: true } }),
       /*
-       * Approved leave, to excuse a day; refused leave, to condemn one. Both come from the
-       * same rows and the same query, and the status on the request says which.
+       * Approved leave, to excuse a day; leave still waiting or refused, to show the day was
+       * at least asked for. Both come from the same rows and the same query, and the status
+       * on the request says which. A cancelled or draft request asked for nothing.
        */
       this.leaveDays.find({
         where: {
           leaveDate: Between(from, to),
           leaveRequest: {
             userId,
-            status: In([LeaveRequestStatus.APPROVED, LeaveRequestStatus.REJECTED]),
+            status: In([
+              LeaveRequestStatus.APPROVED,
+              LeaveRequestStatus.PENDING,
+              LeaveRequestStatus.REJECTED,
+            ]),
           },
         },
         relations: { leaveRequest: { leaveType: true } },
@@ -406,11 +413,12 @@ export class AttendanceService {
           .filter((day) => day.leaveRequest.status === LeaveRequestStatus.APPROVED)
           .map((day) => [day.leaveDate, day.leaveRequest.leaveType.name]),
       ),
-      refusedLeaveDates: new Set(
+      requestedLeaveDates: new Set(
         chargeable
-          .filter((day) => day.leaveRequest.status === LeaveRequestStatus.REJECTED)
+          .filter((day) => day.leaveRequest.status !== LeaveRequestStatus.APPROVED)
           .map((day) => day.leaveDate),
       ),
+      scoredFrom: SCORE_STARTS_ON,
       markedAbsences: new Map(
         marks.map((mark) => [
           mark.absenceDate,
@@ -454,6 +462,13 @@ export class AttendanceService {
       throw new BadRequestException({
         code: 'ABSENCE_NOT_YET',
         message: 'A day can only be marked as an absence once it has passed.',
+      });
+    }
+
+    if (date < SCORE_STARTS_ON) {
+      throw new BadRequestException({
+        code: 'ABSENCE_BEFORE_SCORING',
+        message: `Days before ${SCORE_STARTS_ON} are not scored, so there is nothing to mark.`,
       });
     }
 
@@ -686,7 +701,12 @@ export class AttendanceService {
       this.history(userId, from, to),
     ]);
 
-    return toScore(toPersonSummary(user), target, countableDays(days, user.joinedOn));
+    return toScore(
+      toPersonSummary(user),
+      target,
+      countableDays(days, user.joinedOn),
+      countedFrom(target, user.joinedOn),
+    );
   }
 
   /**
@@ -711,6 +731,7 @@ export class AttendanceService {
           toPersonSummary(employee),
           target,
           countableDays(await this.history(employee.id, from, to), employee.joinedOn),
+          countedFrom(target, employee.joinedOn),
         ),
       ),
     );
@@ -1354,7 +1375,7 @@ function toAttendanceDay(record: AttendanceRecordEntity): AttendanceDay {
     totalWorkSeconds: record.totalWorkSeconds,
     requiresReview: record.requiresReview,
     note: record.note,
-    // Attached by the series, which knows about marks and refused leave; a bare record does not.
+    // Attached by the series, which knows about marks and leave requests; a bare record does not.
     unauthorizedAbsence: null,
   };
 }
@@ -1398,15 +1419,8 @@ function toScore(
   employee: ReturnType<typeof toPersonSummary>,
   month: string,
   days: AttendanceDay[],
+  from: string,
 ): AttendanceScore {
-  /*
-   * Other violations are zero until something records one.
-   *
-   * The term is in the formula and in the response so the card can show the row and the
-   * arithmetic reads whole; nothing in the system decides that a day was a violation of any
-   * other kind, and inventing one from, say, a missed clock-out would deduct twenty points
-   * for forgetfulness the review queue already handles.
-   */
   const counts = countMonth(days);
 
   return {
@@ -1416,7 +1430,7 @@ function toScore(
     lateCount: counts.lateCount,
     excessLateCount: excessLateCount(counts.lateCount),
     unauthorizedAbsenceCount: counts.unauthorizedAbsenceCount,
-    otherViolationCount: counts.otherViolationCount,
     freeLateAllowance: FREE_LATE_ARRIVALS,
+    countedFrom: from,
   };
 }

@@ -64,6 +64,8 @@ export interface LeaveChangeProposedEvent {
   proposerId: string;
   proposerName: string;
   leaveTypeName: string;
+  /** `CHANGE`: the dates below are the suggestion. `CANCEL`: they are the leave itself. */
+  kind: 'CHANGE' | 'CANCEL';
   startDate: string;
   endDate: string;
   note: string | null;
@@ -76,6 +78,7 @@ export interface LeaveChangeAnsweredEvent {
   employeeName: string;
   proposerId: string;
   leaveTypeName: string;
+  kind: 'CHANGE' | 'CANCEL';
   startDate: string;
   endDate: string;
   accepted: boolean;

@@ -23,8 +23,16 @@ export interface AttendanceSeriesInput {
    * mark a day somebody clocked in for five minutes on, and that is their call.
    */
   markedAbsences?: ReadonlyMap<string, UnauthorizedAbsence>;
-  /** Dates covered by a refused leave request. An absence on one of these is unauthorised. */
-  refusedLeaveDates?: ReadonlySet<string>;
+  /**
+   * Dates covered by a leave request that was filed but not granted: still waiting, or
+   * refused. An absence on one of these was asked for, and does not count on its own.
+   */
+  requestedLeaveDates?: ReadonlySet<string>;
+  /**
+   * The first day the score counts. A gap before it is still an absence in the history, but
+   * not an unauthorised one: the day was lived before anybody was told it would be scored.
+   */
+  scoredFrom?: string;
 }
 
 /**
@@ -48,8 +56,11 @@ export interface AttendanceSeriesInput {
  *   than as somebody not turning up.
  * - **Approved leave is leave**, with the type, for the same reason.
  * - **Anything left is an absence** -- a working day, in the past, with nothing recorded and
- *   nothing to excuse it -- but an *unconfirmed* one. It costs nothing until either a refused
- *   leave request covered the day or the manager marked it, and the day carries which.
+ *   nothing to excuse it. It is an *unauthorised* one, and costs twenty points, when no leave
+ *   request covers the day at all: the person was expected, asked for nothing, and did not
+ *   come. A gap under a request still waiting or refused is not charged here -- the leave
+ *   score charges a refusal taken anyway -- unless the manager marked it. The day carries
+ *   which.
  */
 export function fillAttendanceSeries(input: AttendanceSeriesInput): AttendanceDay[] {
   const byDate = new Map(input.records.map((record) => [record.attendanceDate, record]));
@@ -58,19 +69,24 @@ export function fillAttendanceSeries(input: AttendanceSeriesInput): AttendanceDa
   /**
    * Why a day is an unauthorised absence, if it is.
    *
-   * The manager's mark wins over a refused leave when both apply, because it carries a name
-   * and a note; a refused leave counts on its own only for a day with nothing recorded,
-   * since somebody who was refused and came in anyway was not absent.
+   * The manager's mark wins when both apply, because it carries a name and a note. A day
+   * counts on its own only when nothing was recorded and no leave was asked for over it:
+   * somebody who came in was not absent, and somebody who asked -- and is waiting, or was
+   * refused -- is answered by the request, not by this.
    */
   const unauthorised = (date: string, recorded: boolean): UnauthorizedAbsence | null => {
+    if (input.scoredFrom !== undefined && date < input.scoredFrom) {
+      return null;
+    }
+
     const marked = input.markedAbsences?.get(date);
 
     if (marked) {
       return marked;
     }
 
-    if (!recorded && input.refusedLeaveDates?.has(date)) {
-      return { source: 'REFUSED_LEAVE', markedBy: null, note: null };
+    if (!recorded && !input.requestedLeaveDates?.has(date)) {
+      return { source: 'NO_REQUEST', markedBy: null, note: null };
     }
 
     return null;

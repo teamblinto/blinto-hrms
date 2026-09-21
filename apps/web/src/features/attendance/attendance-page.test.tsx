@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildUser, mockApi, requestedUrl } from '@/test/api-mock';
+import { buildAttendanceScore, buildUser, mockApi, requestedUrl } from '@/test/api-mock';
 
 const ME = buildUser('EMPLOYEE');
 const COLLEAGUE_ID = '55555555-5555-4555-8555-555555555555';
@@ -182,8 +182,8 @@ describe('the attendance page', () => {
 
   it('labels a gap as unconfirmed, and says why a counted absence counts', async () => {
     /*
-     * A day with no clock-in costs nothing on its own -- a missing badge is as often a
-     * forgotten one -- so the page says so, and says what would make it count.
+     * A day missed with no leave asked for counts on its own; one under a leave request that
+     * was refused does not -- the leave score charges that -- and the page says which.
      */
     mockApi({
       user: ME,
@@ -192,15 +192,15 @@ describe('the attendance page', () => {
           day('2026-09-08', 'ABSENT'),
           {
             ...day('2026-09-07', 'ABSENT'),
-            unauthorizedAbsence: { source: 'REFUSED_LEAVE', markedBy: null, note: null },
+            unauthorizedAbsence: { source: 'NO_REQUEST', markedBy: null, note: null },
           },
         ],
       },
     });
     renderAt('/attendance');
 
-    expect(await screen.findByText('Unconfirmed · not counted')).toBeInTheDocument();
-    expect(screen.getByText('Unauthorised · leave was refused')).toBeInTheDocument();
+    expect(await screen.findByText('Leave requested · not counted here')).toBeInTheDocument();
+    expect(screen.getByText('Unauthorised · no leave requested')).toBeInTheDocument();
     // An employee reading their own days gets no mark button.
     expect(
       screen.queryByRole('button', { name: /Mark unauthorised absence/ }),
@@ -286,7 +286,53 @@ describe('the attendance page', () => {
     });
     renderAt(`/attendance?employee=${report.id}`);
 
-    expect(await screen.findByText('Unconfirmed · not counted')).toBeInTheDocument();
+    expect(await screen.findByText('Leave requested · not counted here')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Mark unauthorised absence/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('says a gap before the score began is not counted, and offers no mark on it', async () => {
+    /*
+     * The score went live partway through a month. The days before it are still in the
+     * history -- nothing is hidden -- but they read as history rather than as a charge, and
+     * a manager is not offered a button that the server would refuse.
+     */
+    const manager = buildUser('EMPLOYEE', {
+      id: '99999999-9999-4999-8999-999999999999',
+      permissions: [...buildUser('EMPLOYEE').permissions, 'leave:approve:reports'],
+    });
+    const report = {
+      id: '11111111-1111-4111-8111-111111111111',
+      employeeId: 'EMP-0011',
+      employeeCode: 'BLT-0011',
+      firstName: 'Mukta',
+      lastName: 'Rahman',
+      fullName: 'Mukta Rahman',
+      designation: null,
+      department: null,
+      avatarUrl: null,
+    };
+
+    mockApi({
+      user: manager,
+      routes: {
+        '/users/reports': [report],
+        '/attendance/score': buildAttendanceScore({ month: '2026-09', countedFrom: '2026-09-18' }),
+        [`/attendance/users/${report.id}`]: [
+          {
+            ...day('2026-09-21', 'ABSENT'),
+            unauthorizedAbsence: { source: 'NO_REQUEST', markedBy: null, note: null },
+          },
+          day('2026-09-17', 'ABSENT'),
+        ],
+        [`/attendance/users/${manager.id}`]: [],
+      },
+    });
+    renderAt(`/attendance?employee=${report.id}`);
+
+    expect(await screen.findByText('Before the score began · not counted')).toBeInTheDocument();
+    expect(screen.getByText('Unauthorised · no leave requested')).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Mark unauthorised absence/ }),
     ).not.toBeInTheDocument();

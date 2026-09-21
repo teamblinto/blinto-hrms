@@ -304,7 +304,8 @@ export class RespondToProposalDto {
 }
 
 /** A manager calling off leave. A reason is required: somebody is losing days off. */
-export class ManagerCancelLeaveDto {
+export class ProposeLeaveCancellationDto {
+  /** Shown to the employee with the question. Required: they are being asked to give up days off. */
   @ApiProperty({ example: 'We need you for the audit that week.', maxLength: 200 })
   @IsString()
   @MinLength(1)

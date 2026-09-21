@@ -290,6 +290,7 @@ export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {
       : null,
     proposal: request.proposal
       ? {
+          kind: request.proposal.kind,
           startDate: request.proposal.startDate,
           endDate: request.proposal.endDate,
           note: request.proposal.note,

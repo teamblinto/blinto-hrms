@@ -189,6 +189,7 @@ describe('cancelling your own approved leave', () => {
     renderMyLeaves(
       buildApproved({
         proposal: {
+          kind: 'CHANGE',
           startDate: '2026-12-28',
           endDate: '2026-12-29',
           note: 'The release is that week.',
@@ -228,6 +229,60 @@ describe('cancelling your own approved leave', () => {
     });
 
     expect(JSON.parse(call[1].body)).toEqual({ accepted: true });
+  });
+
+  it('offers the manager’s request to cancel for an answer, and keeps the leave on no', async () => {
+    /*
+     * The manager cannot cancel somebody's leave alone; they ask, and the employee's answer
+     * is what cancels it. "Keep my leave" is as plain a button as "Agree and cancel",
+     * because the leave was approved and staying put is the default.
+     */
+    renderMyLeaves(
+      buildApproved({
+        proposal: {
+          kind: 'CANCEL',
+          startDate: null,
+          endDate: null,
+          note: 'We need you for the audit that week.',
+          proposedBy: {
+            id: 'manager-id',
+            employeeId: 'EMP-0009',
+            employeeCode: 'BLT-0009',
+            firstName: 'Farhana',
+            lastName: 'Karim',
+            fullName: 'Farhana Karim',
+            designation: null,
+            department: null,
+            avatarUrl: null,
+          },
+          proposedAt: '2026-09-10T04:00:00.000Z',
+          outcome: 'PENDING',
+          decidedAt: null,
+        },
+      }),
+    );
+
+    const dialog = await openRequest();
+
+    expect(
+      within(dialog).getByText('Farhana Karim asked you to cancel this leave'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('We need you for the audit that week.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Agree and cancel' })).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep my leave' }));
+
+    const call = await waitFor(() => {
+      const found = vi
+        .mocked(fetch)
+        .mock.calls.find(([url]) => requestedUrl(url).endsWith('/proposal/respond'));
+
+      expect(found).toBeDefined();
+
+      return found as unknown as [unknown, { body: string }];
+    });
+
+    expect(JSON.parse(call[1].body)).toEqual({ accepted: false });
   });
 });
 

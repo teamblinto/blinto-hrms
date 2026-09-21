@@ -322,8 +322,8 @@ export const leaveApi = {
     }),
 
   /** Calls off approved leave. A reason is required; the employee is told it. */
-  cancelAsManager: (id: string, reason: string): Promise<ApiLeaveRequest> =>
-    apiRequest(`/leave/requests/${id}/manager-cancel`, { method: 'POST', body: { reason } }),
+  proposeCancellation: (id: string, reason: string): Promise<ApiLeaveRequest> =>
+    apiRequest(`/leave/requests/${id}/propose-cancel`, { method: 'POST', body: { reason } }),
 };
 
 /**

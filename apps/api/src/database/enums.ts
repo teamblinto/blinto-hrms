@@ -123,6 +123,14 @@ export type LeavePolicyVerdict = (typeof LeavePolicyVerdict)[keyof typeof LeaveP
 
 export const LEAVE_POLICY_VERDICT_VALUES = Object.values(LeavePolicyVerdict);
 
+/** What a manager asked for on approved leave: other dates, or none at all. */
+export const LeaveProposalKind = {
+  CHANGE: 'CHANGE',
+  CANCEL: 'CANCEL',
+} as const;
+
+export type LeaveProposalKind = (typeof LeaveProposalKind)[keyof typeof LeaveProposalKind];
+
 /**
  * Ledger entry kinds. A balance is the sum of its transactions, which is what makes an
  * incorrect balance traceable to the operation that caused it.
