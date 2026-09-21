@@ -251,6 +251,18 @@ export function useLeaveHistory(filters: LeaveHistoryFilters) {
 }
 
 /**
+ * One request by id, for a page opened on it -- from a notification, say -- so the dialog
+ * can show it without waiting for it to turn up in a list it may not be on the first page of.
+ */
+export function useLeaveRequestById(id: string | null) {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'requests', 'one', id],
+    queryFn: () => leaveApi.request(id ?? ''),
+    enabled: id !== null,
+  });
+}
+
+/**
  * Records leave taken before this system existed. Administrators only.
  *
  * Invalidates leave and the dashboards, because the figure moves what everybody's balance

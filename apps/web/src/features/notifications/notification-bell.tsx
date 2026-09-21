@@ -12,6 +12,8 @@ import {
   useNotificationCounts,
   useNotifications,
 } from '@/data/queries';
+import { leaveApi } from '@/data/api';
+import { useCurrentUser } from '@/features/auth/session-context';
 import { cn } from '@/lib/cn';
 import { isEnumToken } from '@/lib/labels';
 
@@ -29,7 +31,7 @@ const FILTERS: { label: string; value: NotificationCategory | 'all' }[] = [
   { label: 'Attendance', value: 'ATTENDANCE' },
 ];
 
-/** Where clicking a notification should take you. */
+/** Where clicking a notification takes you when it is not about one particular thing. */
 const ROUTE_BY_CATEGORY: Record<NotificationCategory, string> = {
   ANNOUNCEMENT: ROUTES.announcements,
   ATTENDANCE: ROUTES.attendance,
@@ -94,6 +96,7 @@ function groupByDay(items: Notification[]): { label: string; items: Notification
 
 export function NotificationBell(): React.JSX.Element {
   const navigate = useNavigate();
+  const user = useCurrentUser();
   const panelRef = useRef<HTMLDivElement>(null);
 
   const [open, setOpen] = useState(false);
@@ -148,13 +151,44 @@ export function NotificationBell(): React.JSX.Element {
     }
   }
 
+  /**
+   * Where a notification about one leave request leads: the request itself, on the page
+   * it belongs to.
+   *
+   * "Your leave was approved" is about the reader's own request and lands on My Leaves;
+   * "Rafi requested leave" is about somebody else's and lands on Employee Leaves. The
+   * request is fetched to tell the two apart, because the notification carries only its
+   * id. A request the reader can no longer open -- deleted, or theirs to read no longer --
+   * falls back to the section.
+   */
+  async function destinationFor(notification: Notification): Promise<string> {
+    const section = ROUTE_BY_CATEGORY[notification.category];
+
+    if (
+      notification.category !== 'LEAVE' ||
+      notification.entityType !== 'leave_request' ||
+      !notification.entityId
+    ) {
+      return section;
+    }
+
+    try {
+      const request = await leaveApi.request(notification.entityId);
+      const page = request.employee.id === user.id ? ROUTES.leaves : ROUTES.leaveHistory;
+
+      return `${page}?request=${request.id}`;
+    } catch {
+      return section;
+    }
+  }
+
   function openNotification(notification: Notification): void {
     if (!notification.readAt) {
       markRead.mutate({ ids: [notification.id] });
     }
 
     setOpen(false);
-    void navigate(ROUTE_BY_CATEGORY[notification.category]);
+    void destinationFor(notification).then((to) => navigate(to));
   }
 
   return (

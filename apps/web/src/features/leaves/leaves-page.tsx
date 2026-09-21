@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import downloadIcon from '@/assets/icons/download.svg';
 import eyeIcon from '@/assets/icons/eye.svg';
@@ -15,7 +16,12 @@ import { SectionHeading } from '@/components/ui/page-header';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { exportsApi } from '@/data/api';
 import { toLeaveBalance, toLeaveRequest } from '@/data/adapters';
-import { useCreateLeaveRequest, useMyLeaveBalances, useMyLeaveRequests } from '@/data/queries';
+import {
+  useCreateLeaveRequest,
+  useLeaveRequestById,
+  useMyLeaveBalances,
+  useMyLeaveRequests,
+} from '@/data/queries';
 import type { LeaveKind, LeaveRequest } from '@/data/types';
 import { ApiError } from '@/lib/api-client';
 import { useToast } from '@/components/ui/toast-context';
@@ -75,6 +81,19 @@ export function LeavesPage(): React.JSX.Element {
   const [formError, setFormError] = useState<string | null>(null);
   const [openRequest, setOpenRequest] = useState<LeaveRequest | null>(null);
   const csv = useExport();
+  /*
+   * A request named in the address opens at once -- a notification saying "your leave was
+   * approved" lands here, and the thing it was about should be on screen rather than
+   * somewhere in the list below.
+   */
+  const [params, setParams] = useSearchParams();
+  const linked = useLeaveRequestById(params.get('request'));
+  /*
+   * The row the reader chose wins; otherwise the one the address names. Derived rather than
+   * copied into state, so closing the linked one is a matter of dropping it from the
+   * address -- which also stops the fetch -- with no second copy to keep in step.
+   */
+  const shown = openRequest ?? (linked.data ? toLeaveRequest(linked.data) : null);
 
   const balances = useMyLeaveBalances();
   // Explicitly the signed-in employee. The list endpoint widens to the whole organisation
@@ -259,11 +278,20 @@ export function LeavesPage(): React.JSX.Element {
       </section>
 
       {/* Keyed and mounted only while open, so each row opens with its own values. */}
-      {openRequest ? (
+      {shown ? (
         <LeaveRequestDialog
-          key={openRequest.id}
-          request={openRequest}
-          onClose={() => setOpenRequest(null)}
+          key={shown.id}
+          request={shown}
+          onClose={() => {
+            setOpenRequest(null);
+
+            if (params.has('request')) {
+              setParams((next) => {
+                next.delete('request');
+                return next;
+              });
+            }
+          }}
         />
       ) : null}
     </>

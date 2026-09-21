@@ -135,21 +135,22 @@ const NAV_ITEMS: NavItem[] = [
     to: ROUTES.teamOperations,
   },
   /*
-   * "My Leaves", because that is all it has ever shown.
+   * "My Leaves", because that is all it shows.
    *
    * The screen lists the signed-in person's own requests -- an HR user opening it sees their
-   * own leave, not the team's -- and calling it "Leaves" beside a Leave History entry that
-   * does show everybody's would leave the two indistinguishable from the sidebar.
+   * own leave, not the team's -- and "Employee Leaves" beside it is everybody else's. Two
+   * pages, because they are read for different reasons: one to file and follow your own,
+   * the other to see what the people you oversee asked for.
    */
   { category: 'LEAVE', icon: navLeaves, label: 'My Leaves', to: ROUTES.leaves },
   /*
    * The report-scoped capability rather than `leave:read:any`, which is what opens this to a
    * manager. The page is scoped by the server: a manager sees their reports' leave, HR and
-   * the administrators see everybody's.
+   * the administrators see everybody's -- and never the reader's own.
    */
   {
     icon: navLeaveHistory,
-    label: 'Leave History',
+    label: 'Employee Leaves',
     requires: 'leave:approve:reports',
     to: ROUTES.leaveHistory,
   },

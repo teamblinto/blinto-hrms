@@ -145,6 +145,8 @@ export interface LeaveHistoryFilters {
   status?: ApiLeaveRequest['status'] | undefined;
   from?: string | undefined;
   to?: string | undefined;
+  /** Everybody you may see except yourself, and no drafts: the Employee Leaves page. */
+  others?: boolean | undefined;
 }
 
 export const leaveApi = {
@@ -195,8 +197,12 @@ export const leaveApi = {
         status: filters.status,
         from: filters.from,
         to: filters.to,
+        others: filters.others ? 'true' : undefined,
       },
     }),
+
+  /** One request in full, for whoever may read it: its owner, their manager, HR. */
+  request: (id: string): Promise<ApiLeaveRequest> => apiRequest(`/leave/requests/${id}`),
 
   pending: (): Promise<ApiLeaveRequest[]> => apiRequest('/leave/requests/pending'),
 
@@ -575,6 +581,7 @@ export const exportsApi = {
       leaveTypeId: options.leaveTypeId,
       from: options.from,
       to: options.to,
+      others: options.others ? 'true' : undefined,
     }),
 
   attendance: (from: string, to: string, userId?: string): Promise<void> =>
