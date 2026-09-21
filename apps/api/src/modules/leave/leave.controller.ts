@@ -322,10 +322,19 @@ export class LeaveController {
     return this.leave.submit(id, userId);
   }
 
+  /*
+   * The narrow capability, on purpose. The decision belongs to the employee's manager, who
+   * holds `leave:approve:reports` by managing somebody and nothing broader; HR gets through on
+   * the strength of `leave:approve`, which implies it. Who may decide *this* request is the
+   * service's call (`mayDecide`), not the guard's -- the guard only says "somebody who decides
+   * leave at all".
+   */
   @Post('requests/:id/approve')
-  @Permissions(Permission.LEAVE_APPROVE)
+  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Approve a pending request (HR and Admin)' })
+  @ApiOperation({
+    summary: 'Approve a pending request (the employee’s manager; HR for the unmanaged)',
+  })
   @ApiConflictResponse({ description: 'The request was already processed.' })
   approve(
     @Param('id', ParseUUIDPipe) id: string,
@@ -336,9 +345,12 @@ export class LeaveController {
   }
 
   @Post('requests/:id/reject')
-  @Permissions(Permission.LEAVE_APPROVE)
+  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Reject a pending request; a reason is required' })
+  @ApiOperation({
+    summary:
+      'Reject a pending request (the employee’s manager; HR for the unmanaged); a reason is required',
+  })
   reject(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReviewLeaveRequestDto,
