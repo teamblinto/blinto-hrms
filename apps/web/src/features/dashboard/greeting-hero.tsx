@@ -114,13 +114,17 @@ export function GreetingHero({
         className="absolute inset-0 -z-10 size-full object-cover"
       />
       {/*
-        The design's two stacked gradients, flattened into one. They exist so white text
-        stays legible over a photograph whose brightness varies across the frame — without
-        it the greeting is unreadable over the pale water at the left.
+        A light wash under the greeting, and nothing more.
+
+        The design draws none: its photograph opens on a deep blue sky exactly where the name
+        and the date sit, and white reads cleanly against it. But the card is 300px tall at
+        any width, so on a phone the crop swings across to the sunlit orange, where white at
+        75% would not survive. This holds the corner the text occupies and clears entirely
+        before the wall, which is what keeps the picture looking like the picture.
       */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 -z-10 bg-gradient-to-tr from-black/55 via-black/25 to-transparent"
+        className="absolute inset-0 -z-10 bg-gradient-to-tr from-black/40 via-black/15 to-transparent"
       />
 
       <div className="flex items-center gap-4">
