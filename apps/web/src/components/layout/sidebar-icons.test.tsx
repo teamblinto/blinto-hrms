@@ -1,0 +1,81 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { App } from '@/app/app';
+import { SessionProvider } from '@/features/auth/session-provider';
+import { buildUser, mockApi } from '@/test/api-mock';
+
+/**
+ * The two colours the design draws the sidebar glyphs in: an outline in neutral 600 while a
+ * page is merely reachable, one solid shape in the brand blue while you are on it. Vite
+ * inlines an imported SVG as a data URL, so the colour is readable straight off `src`.
+ */
+const OUTLINE = '45474c';
+const FILLED = '0066ff';
+
+function renderAt(path: string): void {
+  mockApi({ user: buildUser('HR') });
+
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter initialEntries={[path]}>
+        <SessionProvider>
+          <App />
+        </SessionProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+/** The glyph inside one nav item, by the item's name. */
+async function glyphFor(name: RegExp): Promise<string> {
+  const nav = await screen.findByRole('navigation', { name: /main/i });
+  const link = await within(nav).findByRole('link', { name });
+  const image = link.querySelector('img');
+
+  expect(image).not.toBeNull();
+
+  return decodeURIComponent(image?.getAttribute('src') ?? '').toLowerCase();
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('the sidebar glyphs', () => {
+  it('fills the one you are on and outlines the rest', async () => {
+    /*
+     * The design's own rule, and the reason each of these is two files rather than one file
+     * recoloured: the selected glyph is a different drawing -- a single solid shape with the
+     * detail knocked out of it -- which no filter over the outline version produces.
+     */
+    renderAt('/dashboard');
+
+    expect(await glyphFor(/dashboard/i)).toContain(FILLED);
+    expect(await glyphFor(/calendar/i)).toContain(OUTLINE);
+    expect(await glyphFor(/announcements/i)).toContain(OUTLINE);
+  });
+
+  it('moves the fill with the page', async () => {
+    renderAt('/calendar');
+
+    expect(await glyphFor(/calendar/i)).toContain(FILLED);
+    expect(await glyphFor(/dashboard/i)).toContain(OUTLINE);
+  });
+
+  it('draws every glyph at the 24px the design sets', async () => {
+    // Both axes are stated on the element, so an intrinsic SVG size cannot alter the row.
+    renderAt('/dashboard');
+
+    const nav = await screen.findByRole('navigation', { name: /main/i });
+
+    for (const image of nav.querySelectorAll('img')) {
+      expect(image.getAttribute('width')).toBe('24');
+      expect(image.getAttribute('height')).toBe('24');
+    }
+  });
+});
