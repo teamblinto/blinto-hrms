@@ -15,6 +15,9 @@ import {
 } from '@/test/api-mock';
 import type { LeaveRequest, SessionUser } from '@repo/types';
 
+/** HR, and not the person whose leave it is: the default fixture shares the employee's id. */
+const HR = buildUser('HR', { id: '88888888-8888-4888-8888-888888888888' });
+
 /** A manager: an employee somebody reports to, which is what opens Team Operations. */
 const MANAGER = buildUser('EMPLOYEE', {
   id: '99999999-9999-4999-8999-999999999999',
@@ -167,13 +170,33 @@ describe('the leave a manager oversees', () => {
     });
   });
 
-  it('asks the employee to cancel, with a reason, rather than cancelling outright', async () => {
+  it('gives the manager the handover and the dates, and no way to call the leave off', async () => {
     /*
-     * Somebody is being asked to give up days off they had been told they were having, so
-     * the manager asks and the employee answers -- nothing is cancelled here. The reason is
-     * the whole of the question, which is why the button waits for one.
+     * The manager's whole remit now. Asking an employee to give granted days back is HR's,
+     * and it is taken on Employee Leaves beside the decision it belongs with.
      */
     renderTeamOperations();
+
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Manage' }));
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(
+      within(dialog).getByRole('button', { name: 'Suggest different dates' }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('button', { name: 'Ask to cancel this leave' }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  });
+
+  it('lets HR ask the employee to cancel, with a reason', async () => {
+    /*
+     * Somebody is being asked to give up days off they had been told they were having, so
+     * HR asks and the employee answers -- nothing is cancelled here. The reason is the whole
+     * of the question, which is why the button waits for one.
+     */
+    renderTeamOperations([buildLeaveRequest({ manager: MANAGER_SUMMARY })], HR);
 
     await userEvent.click(within(await card()).getByRole('button', { name: 'Manage' }));
 
@@ -203,7 +226,7 @@ describe('the leave a manager oversees', () => {
      * there to read, and the handover radio is the manager's, so an HR user sees the answer
      * but cannot give it.
      */
-    renderTeamOperations([buildLeaveRequest({ manager: MANAGER_SUMMARY })], buildUser('HR'));
+    renderTeamOperations([buildLeaveRequest({ manager: MANAGER_SUMMARY })], HR);
 
     await userEvent.click(within(await card()).getByRole('button', { name: 'Manage' }));
 
@@ -214,12 +237,19 @@ describe('the leave a manager oversees', () => {
     ).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
     expect(within(dialog).getByText('Not confirmed')).toBeInTheDocument();
+    // What HR does get on granted leave: the question, never the act.
+    expect(
+      within(dialog).getByRole('button', { name: 'Ask to cancel this leave' }),
+    ).toBeInTheDocument();
   });
 
   it('gives HR no handover controls even for somebody with no manager named', async () => {
-    // Nobody to hand work over to: the server publishes no handover for them, and HR is not
-    // a stand-in for a manager. The decision on their request still falls to HR.
-    renderTeamOperations([buildLeaveRequest({ manager: null, handover: null })], buildUser('HR'));
+    /*
+     * Nobody to hand work over to: the server publishes no handover for them, and HR is not
+     * a stand-in for a manager. Asking them to cancel is a different power and HR keeps it,
+     * because that one follows from deciding leave rather than from managing the person.
+     */
+    renderTeamOperations([buildLeaveRequest({ manager: null, handover: null })], HR);
 
     await userEvent.click(within(await card()).getByRole('button', { name: 'Manage' }));
 
@@ -227,15 +257,18 @@ describe('the leave a manager oversees', () => {
 
     expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
     expect(
-      within(dialog).queryByRole('button', { name: 'Ask to cancel this leave' }),
+      within(dialog).queryByRole('button', { name: 'Suggest different dates' }),
     ).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', { name: 'Ask to cancel this leave' }),
+    ).toBeInTheDocument();
   });
 
   it('is not there at all when there is nothing to oversee', async () => {
     // An empty panel above the report and the roster is a screenful saying nothing.
     renderTeamOperations([]);
 
-    expect(await screen.findByRole('heading', { name: 'Leave Requests' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /team operations/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Leave You Oversee' })).not.toBeInTheDocument();
   });
 });

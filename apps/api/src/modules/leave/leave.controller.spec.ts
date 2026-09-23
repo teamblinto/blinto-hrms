@@ -16,24 +16,25 @@ function required(method: keyof LeaveController): Permission[] {
 }
 
 /**
- * The guard on each decision route, pinned.
+ * The guard on each leave route, pinned.
  *
- * The service decides *which* request an actor may answer (`mayDecide`); the guard only
- * decides whether they answer leave at all, and it has to let a plain employee who manages
- * somebody through. Requiring the broad `leave:approve` here once locked every manager out
- * of their own queue with a 403 that no unit test saw, because the tests called the service
- * directly and the UI tests mocked the API. This is the test that would have caught it.
+ * Two capabilities, two jobs, and getting them the wrong way round is invisible until
+ * somebody clicks the button. `leave:approve` is HR and the administrators, who decide
+ * requests and may ask an employee to cancel granted leave. `leave:approve:reports` is what
+ * a line manager holds by managing somebody, and it opens the handover and the suggested
+ * dates and nothing else. A 403 from a button the page offered is the failure this catches,
+ * and neither the service tests nor the mocked UI tests can see it.
  */
 describe('who the leave decision routes let through', () => {
-  it.each(['approve', 'reject'] as const)(
-    '%s asks for the manager’s capability, not HR’s',
+  it.each(['approve', 'reject', 'proposeCancellation'] as const)(
+    '%s belongs to HR and the administrators',
     (method) => {
-      expect(required(method)).toEqual([Permission.LEAVE_APPROVE_REPORTS]);
+      expect(required(method)).toEqual([Permission.LEAVE_APPROVE]);
     },
   );
 
-  it.each(['setHandover', 'proposeChange', 'proposeCancellation', 'overseen'] as const)(
-    '%s is reachable by a manager',
+  it.each(['setHandover', 'proposeChange', 'overseen'] as const)(
+    '%s is the line manager’s, and reachable with nothing broader',
     (method) => {
       expect(required(method)).toEqual([Permission.LEAVE_APPROVE_REPORTS]);
     },

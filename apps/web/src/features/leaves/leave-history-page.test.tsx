@@ -274,8 +274,28 @@ describe('a manager’s view of their reports’ leave', () => {
     expect(new URL(last, 'http://localhost').searchParams.get('search')).toBe('muk');
   });
 
-  it('lets the manager decide a pending request from the row', async () => {
+  it('shows the manager a pending request as news, with nothing to press', async () => {
+    /*
+     * The manager is told about everything their reports file -- that is what this page is
+     * for -- and decides none of it. Offering them a button the server would refuse is worse
+     * than offering none.
+     */
     renderHistory(MANAGER, [{ ...request('req-1', MUKTA, 'PENDING'), manager: MANAGER_SUMMARY }]);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: "View Mukta Rahman's Annual Leave request" }),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByText(/Waiting on HR to decide/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Decline' })).not.toBeInTheDocument();
+  });
+
+  it('lets HR decide a managed employee’s request from the row', async () => {
+    // The decision is one desk's, whoever the employee reports to.
+    renderHistory('HR', [{ ...request('req-1', MUKTA, 'PENDING'), manager: MANAGER_SUMMARY }]);
 
     await userEvent.click(
       await screen.findByRole('button', { name: "View Mukta Rahman's Annual Leave request" }),
@@ -290,24 +310,5 @@ describe('a manager’s view of their reports’ leave', () => {
     expect(leaveRequestUrls().some((url) => url.endsWith('/leave/requests/req-1/approve'))).toBe(
       true,
     );
-  });
-
-  it('shows HR a managed employee’s pending request as news, not a task', async () => {
-    /*
-     * HR and the administrators are told about every request and can read every one; the
-     * decision on a managed employee's leave is their manager's, who is named so HR knows
-     * who to ask.
-     */
-    renderHistory('HR', [{ ...request('req-1', MUKTA, 'PENDING'), manager: MANAGER_SUMMARY }]);
-
-    await userEvent.click(
-      await screen.findByRole('button', { name: "View Mukta Rahman's Annual Leave request" }),
-    );
-
-    const dialog = await screen.findByRole('dialog');
-
-    expect(within(dialog).getByText(/Waiting on Farhana Karim to decide/)).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Decline' })).not.toBeInTheDocument();
   });
 });

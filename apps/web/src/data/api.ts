@@ -216,8 +216,9 @@ export const leaveApi = {
   update: (id: string, body: UpdateLeaveRequestBody): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}`, { method: 'PATCH', body }),
 
-  approve: (id: string, comment?: string): Promise<ApiLeaveRequest> =>
-    apiRequest(`/leave/requests/${id}/approve`, { method: 'POST', body: { comment } }),
+  /** Approving says yes and nothing else, so it sends nothing. Rejecting carries the reason. */
+  approve: (id: string): Promise<ApiLeaveRequest> =>
+    apiRequest(`/leave/requests/${id}/approve`, { method: 'POST' }),
 
   reject: (id: string, comment: string): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}/reject`, { method: 'POST', body: { comment } }),

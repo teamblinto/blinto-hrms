@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
 import {
-  buildTeamDashboard,
   buildUser,
   LEAVE_TYPES,
   mockApi,
@@ -291,29 +290,27 @@ describe('deciding a cancellation', () => {
     /*
      * One queue holds both kinds, so the buttons have to say which thing they decide.
      * "Approve" over a cancellation reads as approving the leave -- the opposite of what it
-     * does -- and the endpoint it calls has to match the label.
+     * does -- and the endpoint it calls has to match the label. Read on Employee Leaves,
+     * which is where every decision is taken now.
      */
-    const dashboard = buildTeamDashboard();
-
     mockApi({
       user: buildUser('HR'),
       routes: {
-        '/dashboard/team': {
-          ...dashboard,
-          pendingLeaveRequests: [
-            buildApproved({
-              status: 'CANCELLATION_REQUESTED',
-              cancellation: {
-                requestedAt: '2026-09-05T04:00:00.000Z',
-                reason: 'Trip cancelled.',
-                outcome: 'PENDING',
-                reviewedBy: null,
-                reviewedAt: null,
-                comment: null,
-              },
-            }),
-          ],
-        },
+        '/leave/requests/pending': [
+          buildApproved({
+            status: 'CANCELLATION_REQUESTED',
+            cancellation: {
+              requestedAt: '2026-09-05T04:00:00.000Z',
+              reason: 'Trip cancelled.',
+              outcome: 'PENDING',
+              reviewedBy: null,
+              reviewedAt: null,
+              comment: null,
+            },
+          }),
+        ],
+        '/leave/requests': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
+        '/users': { items: [], total: 0, page: 1, pageSize: 100, totalPages: 1 },
         [`/leave/requests/${REQUEST_ID}/cancellation/approve`]: buildApproved({
           status: 'CANCELLED',
         }),
@@ -324,7 +321,7 @@ describe('deciding a cancellation', () => {
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <MemoryRouter initialEntries={['/team-operations']}>
+        <MemoryRouter initialEntries={['/leave-history']}>
           <SessionProvider>
             <App />
           </SessionProvider>

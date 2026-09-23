@@ -54,7 +54,7 @@ import {
 } from '../../database/enums';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { NotificationEvent } from '../notifications/notification-events';
-import { mayDecide, mayDecideOwn, mayManage } from '../users/leave-approver';
+import { decidesOwn, mayDecide, mayManage } from '../users/leave-approver';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { toLeaveType } from '../configuration/configuration.service';
 import { toPersonSummary } from '../users/user.mapper';
@@ -540,9 +540,7 @@ export class LeaveService {
 
   /** Whether this actor oversees this employee's leave, for a read the guard cannot judge. */
   async oversees(actor: LeaveApprover, employeeId: string): Promise<boolean> {
-    const route = await this.users.routeLeaveFor(employeeId);
-
-    return mayManage(actor.id, route);
+    return mayManage(actor.id, employeeId, await this.users.managerIdOf(employeeId));
   }
 
   /**
@@ -1025,7 +1023,7 @@ export class LeaveService {
    * waiting. Never the requester themselves, which is the same principle that stops an
    * administrator changing their own role, and the reason a lead's own leave goes to HR.
    */
-  async approve(id: string, actor: LeaveApprover, comment?: string): Promise<LeaveRequestResponse> {
+  async approve(id: string, actor: LeaveApprover): Promise<LeaveRequestResponse> {
     const actorUserId = actor.id;
 
     await this.dataSource.transaction(async (manager) => {
@@ -1047,7 +1045,7 @@ export class LeaveService {
           status: LeaveRequestStatus.APPROVED,
           reviewedById: actorUserId,
           reviewedAt: new Date(),
-          reviewComment: comment ?? null,
+          reviewComment: null,
         },
       );
 
@@ -1061,14 +1059,14 @@ export class LeaveService {
           action: AuditAction.LEAVE_APPROVED,
           entityType: 'leave_request',
           entityId: id,
-          newValues: { days, comment: comment ?? null },
+          newValues: { days },
         },
         manager,
       );
     });
 
     const response = await this.findOne(id);
-    this.emitDecided(response, actorUserId, true, comment);
+    this.emitDecided(response, actorUserId, true);
 
     return response;
   }
@@ -1247,9 +1245,9 @@ export class LeaveService {
         });
       }
 
-      const route = await this.users.routeLeaveFor(request.userId);
+      const managerId = await this.users.managerIdOf(request.userId);
 
-      if (route.to !== 'MANAGER') {
+      if (managerId === null || managerId === request.userId) {
         throw new BadRequestException({
           code: 'LEAVE_HANDOVER_NOT_REQUIRED',
           message: 'Nobody is named as this employee’s manager, so there is no handover to record.',
@@ -1389,13 +1387,13 @@ export class LeaveService {
   }
 
   /**
-   * The manager asks for leave that has already been granted to be called off.
+   * HR asks for leave that has already been granted to be called off.
    *
-   * A question, like a change of dates, and for the same reason: the manager can see what
-   * the absence costs the work, but somebody is being asked to give up days off they had
-   * already been told they were having, and that is theirs to agree to. The leave stays
-   * approved, and the days stay spent, until they do. A reason is required because the
-   * question is the reason -- there is nothing else in it for the employee to weigh.
+   * A question rather than a decision, and that is the whole design: somebody is being asked
+   * to give up days off they had already been told they were having, and that is theirs to
+   * agree to. The leave stays approved, and the days stay spent, until they do. A reason is
+   * required because the question is the reason -- there is nothing else in it for the
+   * employee to weigh.
    *
    * The employee's own cancellation is a different thing and needs nobody's agreement.
    */
@@ -1412,11 +1410,12 @@ export class LeaveService {
 
     await this.dataSource.transaction(async (manager) => {
       const request = await this.lockForTransition(manager, id, [LeaveRequestStatus.APPROVED]);
-      await this.assertMayManage(request, actor);
 
       if (request.userId === actor.id) {
         throw new ForbiddenException('Cancel your own leave from your Leaves page.');
       }
+
+      await this.assertMayDecide(request, actor);
 
       // A fresh question clears the last answer, as a fresh suggestion of dates does.
       await manager.getRepository(LeaveRequestEntity).update(
@@ -2274,20 +2273,42 @@ export class LeaveService {
   private async queueScope(
     actor: LeaveApprover,
   ): Promise<FindOptionsWhere<LeaveRequestEntity> | null> {
-    const scope = leaveApprovalScope(actor.permissions);
-
-    if (scope === 'NONE') {
+    /*
+     * The queue belongs to whoever decides leave, which is HR and the administrators.
+     *
+     * A manager has no queue any more. They are told about every request their reports file
+     * and they answer the handover on the ones that are granted, but the decision is one
+     * desk's -- so their scope here is nothing at all rather than a list they cannot act on.
+     */
+    if (!actor.permissions.includes(Permission.LEAVE_APPROVE)) {
       return null;
     }
 
     const own = await this.users.routeLeaveFor(actor.id);
-    const fallback = scope === 'ALL' ? await this.users.unmanagedIds() : [];
-    const people = [...new Set([...(await this.overseenIds(actor)), ...fallback])].filter(
-      (id) => id !== actor.id || mayDecideOwn(own, actor.id),
-    );
+    /*
+     * Everybody's requests except the ones this actor may not answer.
+     *
+     * Their own, unless they were appointed as their own manager; and, for an HR user who is
+     * not an administrator, the requests of everybody else who decides leave -- those are an
+     * administrator's to answer, which is what stops two HR colleagues waving each other's
+     * leave through. Expressed as an exclusion so that a new employee is in the queue the
+     * moment they file, without anybody rebuilding a list of who is included.
+     */
+    const excluded = new Set<string>();
 
-    // Null rather than `In([])`, which some drivers read as no constraint at all.
-    return people.length > 0 ? { userId: In(people) } : null;
+    if (!decidesOwn(own, actor.id)) {
+      excluded.add(actor.id);
+    }
+
+    if (!actor.permissions.includes(Permission.PERMISSION_MANAGE)) {
+      for (const id of await this.users.leaveDeciderIds()) {
+        if (id !== actor.id || !decidesOwn(own, actor.id)) {
+          excluded.add(id);
+        }
+      }
+    }
+
+    return excluded.size > 0 ? { userId: Not(In([...excluded])) } : {};
   }
 
   /**
@@ -2307,12 +2328,16 @@ export class LeaveService {
   private async assertMayDecide(request: LeaveRequestEntity, actor: LeaveApprover): Promise<void> {
     const route = await this.users.routeLeaveFor(request.userId);
 
-    if (request.userId === actor.id && !mayDecideOwn(route, actor.id)) {
+    if (request.userId === actor.id && !decidesOwn(route, actor.id)) {
       throw new ForbiddenException('You cannot decide your own leave request.');
     }
 
-    if (!mayDecide(leaveApprovalScope(actor.permissions), actor.id, route)) {
-      throw new ForbiddenException('That request is decided by somebody else.');
+    if (!mayDecide(actor, route, request.userId)) {
+      throw new ForbiddenException(
+        route.to === 'ADMIN'
+          ? 'Leave for somebody who approves leave themselves is decided by an administrator.'
+          : 'That request is decided by somebody else.',
+      );
     }
   }
 
@@ -2349,9 +2374,9 @@ export class LeaveService {
    * make somebody everybody's manager.
    */
   private async assertMayManage(request: LeaveRequestEntity, actor: LeaveApprover): Promise<void> {
-    const route = await this.users.routeLeaveFor(request.userId);
+    const managerId = await this.users.managerIdOf(request.userId);
 
-    if (!mayManage(actor.id, route)) {
+    if (!mayManage(actor.id, request.userId, managerId)) {
       throw new ForbiddenException('Only this employee’s manager can act on their leave.');
     }
   }

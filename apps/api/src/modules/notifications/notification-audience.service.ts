@@ -41,16 +41,13 @@ export class NotificationAudienceService {
    * and wrong in the sense that matters: five people pinged for a decision that belongs to
    * one is how a bell gets ignored.
    *
-   * HR is not copied on a request routed to a manager. They keep the full queue and will find
-   * it there; what they do not need is a notification for every report's leave in a company
-   * that has just acquired a layer of managers precisely so that they would not.
+   * The line manager is not on this list. They are told about the request -- see
+   * {@link leaveOverseers}, which every leave notification actually uses -- but they have no
+   * decision to make on it, and a bell that asks somebody for a decision they cannot give is
+   * the fastest way to teach them to ignore the bell.
    */
   async leaveApprovers(requesterId: string): Promise<string[]> {
     const route = await this.directory.routeLeaveFor(requesterId);
-
-    if (route.to === 'MANAGER') {
-      return [route.managerUserId];
-    }
 
     // Their own request, and theirs to decide: nobody else is told, because nobody else has
     // anything to do about it.
@@ -58,7 +55,11 @@ export class NotificationAudienceService {
       return [route.userId];
     }
 
-    return this.holders(Permission.LEAVE_APPROVE, requesterId);
+    const holders = await this.holders(Permission.LEAVE_APPROVE, requesterId);
+
+    // Somebody who decides leave themselves is an administrator's to answer, so only the
+    // administrators among the holders are asked.
+    return route.to === 'ADMIN' ? this.holders(Permission.PERMISSION_MANAGE, requesterId) : holders;
   }
 
   /**
@@ -72,12 +73,18 @@ export class NotificationAudienceService {
    * the manager alone gets the controls, and the endpoints enforce that, not the audience.
    */
   async leaveOverseers(requesterId: string): Promise<string[]> {
-    const [approvers, holders] = await Promise.all([
+    const [approvers, holders, managerId] = await Promise.all([
       this.leaveApprovers(requesterId),
       this.holders(Permission.LEAVE_APPROVE, requesterId),
+      this.directory.managerIdOf(requesterId),
     ]);
 
-    return [...new Set([...approvers, ...holders])].filter((id) => id !== requesterId);
+    // The manager is named explicitly: they decide nothing now, so they are not among the
+    // approvers, and leaving them off would mean a manager never heard that somebody who
+    // reports to them had asked for a week away.
+    return [...new Set([...approvers, ...holders, ...(managerId ? [managerId] : [])])].filter(
+      (id) => id !== requesterId,
+    );
   }
 
   /**

@@ -475,9 +475,7 @@ export function useReviewLeaveRequest() {
           : leaveApi.rejectCancellation(id, comment ?? '');
       }
 
-      return decision === 'approve'
-        ? leaveApi.approve(id, comment)
-        : leaveApi.reject(id, comment ?? '');
+      return decision === 'approve' ? leaveApi.approve(id) : leaveApi.reject(id, comment ?? '');
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.leave });

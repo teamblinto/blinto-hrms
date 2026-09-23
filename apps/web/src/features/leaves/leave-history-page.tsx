@@ -12,9 +12,15 @@ import { PageHeader, SectionHeading } from '@/components/ui/page-header';
 import { EmptyState } from '@/components/ui/states';
 import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
-import { toLeaveRequest } from '@/data/adapters';
+import { toLeaveRequest, toTeamLeaveRequest } from '@/data/adapters';
 import { exportsApi, type LeaveHistoryFilters } from '@/data/api';
-import { useEmployees, useLeaveHistory, useLeaveRequestById, useLeaveTypes } from '@/data/queries';
+import {
+  useEmployees,
+  useLeaveHistory,
+  useLeaveRequestById,
+  useLeaveTypes,
+  usePendingLeaveRequests,
+} from '@/data/queries';
 import type { LeaveRequest } from '@/data/types';
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
@@ -22,6 +28,7 @@ import { formatLongDate } from '@/lib/format';
 import { useExport } from '@/lib/use-export';
 
 import { LeaveRequestDialog } from './leave-request-dialog';
+import { PendingLeaveCard } from './pending-leave-card';
 import { LeaveStatusBadge } from './leave-status-badge';
 
 const PAGE_SIZE = 20;
@@ -92,6 +99,16 @@ export function LeaveHistoryPage(): React.JSX.Element {
    */
   const seesEveryone = can(user, 'leave:read:any');
   const canPickEmployee = can(user, 'user:list');
+  /*
+   * What is waiting on this reader, above the record it is about to join.
+   *
+   * Read from the queue endpoint rather than filtered out of the table, because the two
+   * answer different questions: the table is "what has been asked for", scoped to who may
+   * read it, and this is "what is waiting on you", scoped to who may decide it. A line
+   * manager reads the table and has no queue at all -- the decision is HR's.
+   */
+  const queue = usePendingLeaveRequests(can(user, 'leave:approve'));
+  const waiting = (queue.data ?? []).map(toTeamLeaveRequest);
   const employees = useEmployees({ pageSize: 100 }, canPickEmployee);
   const leaveTypes = useLeaveTypes();
   const csv = useExport();
@@ -141,6 +158,15 @@ export function LeaveHistoryPage(): React.JSX.Element {
             : 'Leave requests from the people who report to you, newest first -- who asked, why, and when, including requests since withdrawn or cancelled. Narrow it by name, type, date, or how it ended. Your own are under My Leaves.'
         }
       />
+
+      {/*
+        What is waiting on a decision, before the record of everything already decided.
+        Absent entirely when there is nothing waiting: a panel announcing that it has nothing
+        to announce is a screenful between the reader and the filters below it.
+      */}
+      {waiting.length > 0 ? (
+        <PendingLeaveCard requests={waiting} totalPending={waiting.length} />
+      ) : null}
 
       <Card className="flex flex-col gap-5 p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">

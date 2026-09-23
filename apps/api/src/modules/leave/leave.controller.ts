@@ -325,33 +325,34 @@ export class LeaveController {
   }
 
   /*
-   * The narrow capability, on purpose. The decision belongs to the employee's manager, who
-   * holds `leave:approve:reports` by managing somebody and nothing broader; HR gets through on
-   * the strength of `leave:approve`, which implies it. Who may decide *this* request is the
-   * service's call (`mayDecide`), not the guard's -- the guard only says "somebody who decides
-   * leave at all".
+   * `leave:approve`, which is HR and the administrators. The line manager is told about every
+   * request their reports file and answers the handover on the ones that are granted, but the
+   * decision is one desk's -- so the capability a manager holds by managing somebody
+   * (`leave:approve:reports`) opens the handover and the suggested dates, and no decision.
+   * Which of the requests in reach is *this* actor's to answer is the service's call
+   * (`mayDecide`); the guard only says "somebody who decides leave at all".
    */
   @Post('requests/:id/approve')
-  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @Permissions(Permission.LEAVE_APPROVE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Approve a pending request (the employee’s manager; HR for the unmanaged)',
+    summary: 'Approve a pending request (HR and administrators). Takes no note.',
+    description:
+      'Approving says yes and nothing else, so it carries no comment: there is nothing for the employee to read beyond the decision itself. Rejecting does, because being told no without a reason is not an answer.',
   })
   @ApiConflictResponse({ description: 'The request was already processed.' })
   approve(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ReviewLeaveRequestDto,
     @CurrentUser() actor: RequestUser,
   ): Promise<LeaveRequest> {
-    return this.leave.approve(id, actor, dto.comment);
+    return this.leave.approve(id, actor);
   }
 
   @Post('requests/:id/reject')
-  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @Permissions(Permission.LEAVE_APPROVE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary:
-      'Reject a pending request (the employee’s manager; HR for the unmanaged); a reason is required',
+    summary: 'Reject a pending request (HR and administrators); a reason is required',
   })
   reject(
     @Param('id', ParseUUIDPipe) id: string,
@@ -443,10 +444,11 @@ export class LeaveController {
   }
 
   @Post('requests/:id/propose-cancel')
-  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @Permissions(Permission.LEAVE_APPROVE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Ask the employee to cancel approved leave (their manager); a reason is required',
+    summary:
+      'Ask the employee to cancel approved leave (HR and administrators); a reason is required',
     description:
       'The leave stays approved until the employee agrees. Answered through the same endpoint as a suggested change of dates; agreeing cancels the leave and returns the days.',
   })
