@@ -121,6 +121,16 @@ export function LeaveRequestDialog({
   const [showManagerCancel, setShowManagerCancel] = useState(false);
   const [declineReason, setDeclineReason] = useState('');
   const [showDecline, setShowDecline] = useState(false);
+  /*
+   * The handover answer as the manager has just given it, before the server has confirmed.
+   *
+   * The radio is otherwise bound to `request`, which is a snapshot the page captured when
+   * the dialog was opened and never replaces -- so the dot did not move until the dialog was
+   * closed and opened again, and clicking "Yes" looked like nothing had happened at all. This
+   * holds the answer locally in the meantime, and is dropped again if the save fails so that
+   * the control goes back to telling the truth rather than to a lie the reader chose.
+   */
+  const [handoverChoice, setHandoverChoice] = useState<boolean | null>(null);
 
   const busy =
     updateRequest.isPending ||
@@ -130,6 +140,16 @@ export function LeaveRequestDialog({
     respond.isPending ||
     proposeCancel.isPending ||
     review.isPending;
+
+  /** What the radios show: the answer just given, or the one the request arrived with. */
+  const handoverDone = handoverChoice ?? request.handover?.done ?? false;
+  /*
+   * Everything else locks the handover, but saving the handover itself does not.
+   *
+   * The answer is already on screen by then, and greying the control out at that exact
+   * moment is what makes a click read as having missed.
+   */
+  const handoverBusy = busy && !setHandover.isPending;
 
   function fail(fallback: string, title: string, cause: unknown): void {
     const message = cause instanceof ApiError ? cause.message : fallback;
@@ -179,6 +199,8 @@ export function LeaveRequestDialog({
 
   async function handleHandover(done: boolean): Promise<void> {
     setError(null);
+    // On screen before the request leaves: see `handoverChoice`.
+    setHandoverChoice(done);
 
     try {
       await setHandover.mutateAsync({ id: request.id, done });
@@ -188,6 +210,7 @@ export function LeaveRequestDialog({
           : 'It costs ten points on their leave score until it is confirmed.',
       });
     } catch (cause) {
+      setHandoverChoice(null);
       fail('Could not record the handover.', 'Not recorded', cause);
     }
   }
@@ -623,14 +646,14 @@ export function LeaveRequestDialog({
           {request.handover ? (
             <Row term="Work handed over">
               {manages ? (
-                <fieldset className="flex flex-wrap gap-4" disabled={busy}>
+                <fieldset className="flex flex-wrap gap-4" disabled={handoverBusy}>
                   <legend className="sr-only">Was the work handed over?</legend>
                   <label className="flex items-center gap-2 text-base text-ink-800">
                     <input
                       type="radio"
                       name="handover"
                       className="size-4 accent-brand-500"
-                      checked={request.handover.done}
+                      checked={handoverDone}
                       onChange={() => void handleHandover(true)}
                     />
                     Yes
@@ -640,7 +663,7 @@ export function LeaveRequestDialog({
                       type="radio"
                       name="handover"
                       className="size-4 accent-brand-500"
-                      checked={!request.handover.done}
+                      checked={!handoverDone}
                       onChange={() => void handleHandover(false)}
                     />
                     No

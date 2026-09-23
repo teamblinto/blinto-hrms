@@ -24,6 +24,7 @@ import {
 import type { LeaveRequest } from '@/data/types';
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
+import { useClearLeaveNotifications } from '@/features/notifications/use-clear-section';
 import { formatLongDate } from '@/lib/format';
 import { useExport } from '@/lib/use-export';
 
@@ -137,6 +138,14 @@ export function LeaveHistoryPage(): React.JSX.Element {
 
   const history = useLeaveHistory(filters);
   const requests = (history.data?.items ?? []).map(toLeaveRequest);
+  /*
+   * Reading somebody else's leave retires the notifications about it -- the queue above and
+   * the page of history below, and nothing the reader has not scrolled to.
+   */
+  useClearLeaveNotifications([
+    ...waiting.map((request) => request.id),
+    ...requests.map((request) => request.id),
+  ]);
   const total = history.data?.total ?? 0;
   const pageCount = history.data?.totalPages ?? 1;
 

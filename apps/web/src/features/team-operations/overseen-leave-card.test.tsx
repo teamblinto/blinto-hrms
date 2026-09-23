@@ -136,6 +136,44 @@ describe('the leave a manager oversees', () => {
     expect(await sentTo('/handover', 'PUT')).toEqual({ done: true });
   });
 
+  it('moves the dot as soon as it is clicked, before the server has answered', async () => {
+    /*
+     * The row is drawn from the list, and the list is not refetched until the save returns --
+     * so the answer used to sit unchanged for the length of a round trip, which on a control
+     * whose whole content is one of two words reads as a click that missed.
+     *
+     * The fixture never changes its answer: `/leave/requests/overseen` keeps returning the
+     * request with the handover unconfirmed however many times it is asked. So "Yes" being
+     * checked here can only be the answer the reader just gave.
+     */
+    renderTeamOperations();
+
+    const panel = await card();
+
+    await userEvent.click(within(panel).getByRole('radio', { name: 'Yes' }));
+
+    expect(within(panel).getByRole('radio', { name: 'Yes' })).toBeChecked();
+    expect(within(panel).getByRole('radio', { name: 'No' })).not.toBeChecked();
+  });
+
+  it('moves the dot in the dialog too, where nothing refetches it at all', async () => {
+    /*
+     * Worse here than in the row: the dialog is handed a copy of the request taken when it
+     * was opened, which no refetch replaces. The answer did not appear until the dialog was
+     * closed and opened again.
+     */
+    renderTeamOperations();
+
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Manage' }));
+
+    const dialog = await screen.findByRole('dialog');
+
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Yes' }));
+
+    expect(within(dialog).getByRole('radio', { name: 'Yes' })).toBeChecked();
+    expect(within(dialog).getByRole('radio', { name: 'No' })).not.toBeChecked();
+  });
+
   it('says so when the type needs no handover', async () => {
     // Sick leave: nobody can hand over work they did not know they would be missing.
     renderTeamOperations([

@@ -4,6 +4,24 @@ import { useEffect } from 'react';
 import { API_BASE_URL } from '@/lib/api-client';
 import { queryKeys } from '@/data/queries';
 
+/**
+ * Whether a pushed notification is about leave.
+ *
+ * Read defensively: the payload is JSON on the wire and a malformed frame must not take the
+ * stream down over a sidebar badge.
+ */
+function isLeave(event: MessageEvent<unknown>): boolean {
+  if (typeof event.data !== 'string') {
+    return false;
+  }
+
+  try {
+    return (JSON.parse(event.data) as { category?: string }).category === 'LEAVE';
+  } catch {
+    return false;
+  }
+}
+
 /** How long to wait before re-opening a dropped stream, and the ceiling for backoff. */
 const RETRY_BASE_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
@@ -57,10 +75,20 @@ export function useNotificationStream(enabled: boolean): void {
         retryDelay = RETRY_BASE_MS;
       });
 
-      source.addEventListener('notification', () => {
+      source.addEventListener('notification', (event) => {
         // Refetched rather than pushed into the cache: the badge, the list, and the
         // sidebar counts all move together, and one request keeps them consistent.
         invalidate();
+
+        /*
+         * A leave notification also moves the approval queue, and the queue is what the
+         * count beside Employee Leaves is drawn from. Without this the badge would not
+         * appear until something else happened to refetch it, which on a tab left open is
+         * exactly when somebody is waiting.
+         */
+        if (isLeave(event)) {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.leave });
+        }
       });
 
       source.addEventListener('presence', () => {

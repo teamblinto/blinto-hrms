@@ -19,7 +19,6 @@ import { useTeamDashboard, useUpcomingEvents } from '@/data/queries';
 import { BroadcastDialog } from '@/features/announcements/broadcast-dialog';
 import { CreateEventDialog } from '@/features/calendar/create-event-dialog';
 import { WorkforceStatusCard } from '@/features/dashboard/workforce-status-card';
-import { useClearSection } from '@/features/notifications/use-clear-section';
 import { useExport } from '@/lib/use-export';
 
 import { LateReportCard } from './late-report-card';
@@ -41,11 +40,14 @@ function monthToDate(): { from: string; to: string } {
 }
 
 export function TeamOperationsPage(): React.JSX.Element {
-  // The approval queue is the whole point of this page, so opening it retires the count that
-  // sent you here. Shared with the Leaves item, which carries the same category -- see the
-  // note on `useClearSection`.
-  useClearSection('LEAVE');
-
+  /*
+   * Nothing is retired here any more.
+   *
+   * This page cleared the leave count back when the approval queue was on it. The queue has
+   * moved to Employee Leaves, so clearing from here marked requests as read that the reader
+   * had not been shown -- and the leave that is still listed below is a handover question,
+   * which the notification was not about.
+   */
   const navigate = useNavigate();
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [eventOpen, setEventOpen] = useState(false);

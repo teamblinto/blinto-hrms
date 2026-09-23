@@ -27,7 +27,7 @@ import { ApiError } from '@/lib/api-client';
 import { useToast } from '@/components/ui/toast-context';
 import { useExport } from '@/lib/use-export';
 import { useCurrentUser } from '@/features/auth/session-context';
-import { useClearSection } from '@/features/notifications/use-clear-section';
+import { useClearLeaveNotifications } from '@/features/notifications/use-clear-section';
 import { LeaveBalancesCard } from '@/features/dashboard/leave-balances-card';
 import { formatDayInMonth, formatLongDate } from '@/lib/format';
 
@@ -73,9 +73,6 @@ function describeDuration(request: LeaveRequest): string {
 }
 
 export function LeavesPage(): React.JSX.Element {
-  // Visiting the section retires its sidebar count.
-  useClearSection('LEAVE');
-
   const user = useCurrentUser();
   const [page, setPage] = useState(1);
   const [formError, setFormError] = useState<string | null>(null);
@@ -105,6 +102,11 @@ export function LeavesPage(): React.JSX.Element {
 
   const cards = (balances.data ?? []).map(toLeaveBalance);
   const visible: LeaveRequest[] = (requests.data?.items ?? []).map(toLeaveRequest);
+  /*
+   * Reading your own leave retires the notifications about your own leave, and nothing else.
+   * An HR user's own page used to clear the whole organisation's on the way past.
+   */
+  useClearLeaveNotifications(visible.map((request) => request.id));
   const total = requests.data?.total ?? 0;
   const pageCount = requests.data?.totalPages ?? 1;
 
