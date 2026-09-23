@@ -17,10 +17,12 @@ import type {
 } from '@repo/types';
 import { LEAVE_OUTCOME_VALUES, leaveApprovalScope, Permission } from '@repo/types';
 import {
+  And,
   DataSource,
   ILike,
   In,
   IsNull,
+  LessThan,
   LessThanOrEqual,
   MoreThanOrEqual,
   Not,
@@ -151,6 +153,16 @@ export interface ListLeaveRequestsOptions {
    * be able to contradict each other, and an outcome already names a status.
    */
   outcome?: LeaveOutcome | undefined;
+  /**
+   * When the request was filed, as a half-open window: `filedFrom` inclusive, `filedTo`
+   * exclusive.
+   *
+   * Separate from `from`/`to`, which are about the absence itself. Two consecutive windows
+   * can be asked for without a request falling into both or into neither, which is what an
+   * export of one day of a sectioned history needs.
+   */
+  filedFrom?: string | undefined;
+  filedTo?: string | undefined;
   leaveTypeId?: string | undefined;
   /** Inclusive window, matched by overlap. Either end stands on its own. */
   from?: string | undefined;
@@ -188,6 +200,32 @@ export function outcomeWhere(outcome: LeaveOutcome): FindOptionsWhere<LeaveReque
     case 'WITHDRAWN':
       return { status: LeaveRequestStatus.CANCELLED, reviewedAt: IsNull() };
   }
+}
+
+/**
+ * The half-open window on when a request was filed, as a `where` fragment.
+ *
+ * Half-open -- `from` inclusive, `to` exclusive -- so that "yesterday" and "today" can be
+ * asked for one after the other with no request in both and none in the gap between them,
+ * which is exactly what an export of one day's card has to promise.
+ */
+function filedWhen(
+  from: string | undefined,
+  to: string | undefined,
+): FindOptionsWhere<LeaveRequestEntity> {
+  if (from && to) {
+    return { appliedAt: And(MoreThanOrEqual(new Date(from)), LessThan(new Date(to))) };
+  }
+
+  if (from) {
+    return { appliedAt: MoreThanOrEqual(new Date(from)) };
+  }
+
+  if (to) {
+    return { appliedAt: LessThan(new Date(to)) };
+  }
+
+  return {};
 }
 
 const REQUEST_RELATIONS = {
@@ -450,6 +488,7 @@ export class LeaveService {
       ...(options.leaveTypeId ? { leaveTypeId: options.leaveTypeId } : {}),
       ...(options.to ? { startDate: LessThanOrEqual(options.to) } : {}),
       ...(options.from ? { endDate: MoreThanOrEqual(options.from) } : {}),
+      ...filedWhen(options.filedFrom, options.filedTo),
     };
 
     // A name search is an OR across two columns, which TypeORM expresses as two `where`

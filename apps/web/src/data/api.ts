@@ -155,6 +155,15 @@ export interface LeaveHistoryFilters {
   outcome?: LeaveOutcome | undefined;
   from?: string | undefined;
   to?: string | undefined;
+  /**
+   * When the request was filed, as a half-open window: `filedFrom` inclusive, `filedTo`
+   * exclusive. Full instants, because the boundary is midnight where the reader is.
+   *
+   * A different question from `from`/`to`, which are about the absence. This is what lets
+   * one day's card on the employee-leaves page export exactly the day it is showing.
+   */
+  filedFrom?: string | undefined;
+  filedTo?: string | undefined;
   /** Everybody you may see except yourself, and no drafts: the Employee Leaves page. */
   others?: boolean | undefined;
 }
@@ -208,6 +217,8 @@ export const leaveApi = {
         outcome: filters.outcome,
         from: filters.from,
         to: filters.to,
+        filedFrom: filters.filedFrom,
+        filedTo: filters.filedTo,
         others: filters.others ? 'true' : undefined,
       },
     }),
@@ -603,14 +614,24 @@ export const exportsApi = {
    * unscoped export from a personal page would hand HR a file that did not match what they
    * were looking at.
    */
+  /**
+   * Leave history as CSV, under whatever narrows the screen it was asked from.
+   *
+   * Every filter, including the chosen card and the window of filing dates one day's
+   * section covers -- an export that quietly ignored either would hand somebody a file
+   * that did not match what they were looking at when they pressed the button.
+   */
   leaveRequests: (options: LeaveHistoryFilters = {}): Promise<void> =>
     downloadFile('/leave/requests/export', {
       userId: options.userId,
       search: options.search,
       status: options.status,
+      outcome: options.outcome,
       leaveTypeId: options.leaveTypeId,
       from: options.from,
       to: options.to,
+      filedFrom: options.filedFrom,
+      filedTo: options.filedTo,
       others: options.others ? 'true' : undefined,
     }),
 

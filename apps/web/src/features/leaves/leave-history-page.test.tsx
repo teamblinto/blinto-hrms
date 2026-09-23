@@ -198,6 +198,81 @@ describe('the cards above the history', () => {
   });
 });
 
+describe('exporting the history', () => {
+  /** Every URL the client asked for that hit the CSV export. */
+  function exportUrls(): string[] {
+    return leaveRequestUrls().filter((url) => url.includes('/requests/export'));
+  }
+
+  it('gives each day a button that exports that day, and nothing either side of it', async () => {
+    /*
+     * The window is on when the request was filed, which is what the sections are grouped
+     * by -- so the file holds the whole day rather than the rows that happened to fit on
+     * this page. Today has no far end, so anything filed while the file is being built is
+     * still in it.
+     */
+    const user = userEvent.setup();
+    renderHistory('HR', [
+      { ...request('req-1', MUKTA, 'APPROVED'), appliedAt: daysBefore(0) },
+      { ...request('req-2', ANWAR, 'PENDING'), appliedAt: daysBefore(1) },
+    ]);
+
+    await user.click(
+      await screen.findByRole('button', { name: /export leave filed today as csv/i }),
+    );
+
+    await waitFor(() => {
+      expect(exportUrls()).not.toHaveLength(0);
+    });
+
+    const today = new Date();
+
+    today.setHours(0, 0, 0, 0);
+
+    const asked = exportUrls().at(-1) ?? '';
+
+    expect(asked).toContain(`filedFrom=${encodeURIComponent(today.toISOString())}`);
+    expect(asked).not.toContain('filedTo=');
+  });
+
+  it('exports the whole filtered history from the card above, chosen outcome and all', async () => {
+    /*
+     * The other half of the same promise: a file that does not match what the reader was
+     * looking at when they pressed the button is worse than no file. Pressing a card narrows
+     * the whole history, so the whole-history export has to carry it.
+     */
+    const user = userEvent.setup();
+    renderHistory('HR', undefined, '/leave-history', {
+      '/leave/requests/summary': {
+        total: 2,
+        byOutcome: {
+          PENDING: 1,
+          AUTO_APPROVED: 0,
+          APPROVED: 1,
+          REJECTED: 0,
+          CANCELLED: 0,
+          WITHDRAWN: 0,
+        },
+      },
+    });
+
+    const cards = await screen.findByRole('group', { name: /what became of the request/i });
+
+    await user.click(within(cards).getByRole('button', { name: /pending/i }));
+    await user.click(screen.getByRole('button', { name: /export these leave requests as csv/i }));
+
+    await waitFor(() => {
+      expect(exportUrls()).not.toHaveLength(0);
+    });
+
+    const asked = exportUrls().at(-1) ?? '';
+
+    expect(asked).toContain('outcome=PENDING');
+    // The whole history across every day, so no window on when anything was filed.
+    expect(asked).not.toContain('filedFrom=');
+  });
+});
+
 describe('the history by the day each request was filed', () => {
   it('puts today, yesterday and two days ago under headings of their own', async () => {
     /*

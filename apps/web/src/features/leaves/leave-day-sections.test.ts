@@ -69,6 +69,32 @@ describe('grouping a page of requests by the day they were filed', () => {
     expect(groupByFilingDay([], NOW)).toEqual([]);
   });
 
+  it('gives each day the window of filings it stands for, half-open', () => {
+    /*
+     * What each card's own export asks for. Half-open -- from inclusive, to exclusive -- so
+     * exporting Today and then Yesterday produces two files with no request in both and none
+     * missing from either: yesterday ends exactly where today begins.
+     */
+    const sections = groupByFilingDay(
+      [
+        filedAt('2026-09-23T09:00:00', 'a'),
+        filedAt('2026-09-22T09:00:00', 'b'),
+        filedAt('2026-09-21T09:00:00', 'c'),
+        filedAt('2026-06-01T09:00:00', 'd'),
+      ],
+      NOW,
+    );
+
+    const midnight = (day: number) => new Date(`2026-09-${String(day)}T00:00:00`).toISOString();
+
+    // Today runs from midnight with no end, which is also what catches a clock running fast.
+    expect(sections[0]).toMatchObject({ filedFrom: midnight(23), filedTo: null });
+    expect(sections[1]).toMatchObject({ filedFrom: midnight(22), filedTo: midnight(23) });
+    expect(sections[2]).toMatchObject({ filedFrom: midnight(21), filedTo: midnight(22) });
+    // Everything older than the three named days, with no beginning.
+    expect(sections[3]).toMatchObject({ filedFrom: null, filedTo: midnight(21) });
+  });
+
   it('gives each day a colour, quieter the older it is', () => {
     /*
      * The cards are otherwise identical, so the colour is the only thing telling one day's

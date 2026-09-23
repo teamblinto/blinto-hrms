@@ -2,7 +2,6 @@ import type { LeaveOutcome } from '@repo/types';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-import downloadIcon from '@/assets/icons/download.svg';
 import eyeIcon from '@/assets/icons/eye.svg';
 import { Button, IconButton } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -14,7 +13,7 @@ import { EmptyState } from '@/components/ui/states';
 import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { toLeaveRequest, toTeamLeaveRequest } from '@/data/adapters';
-import { exportsApi, type LeaveHistoryFilters } from '@/data/api';
+import type { LeaveHistoryFilters } from '@/data/api';
 import {
   useEmployees,
   useLeaveHistory,
@@ -28,9 +27,9 @@ import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { useClearLeaveNotifications } from '@/features/notifications/use-clear-section';
 import { formatLongDate } from '@/lib/format';
-import { useExport } from '@/lib/use-export';
 
 import { groupByFilingDay } from './leave-day-sections';
+import { LeaveExportButton } from './leave-export-button';
 import { LeaveOutcomeCards } from './leave-outcome-cards';
 import { LeaveRequestDialog } from './leave-request-dialog';
 import { PendingLeaveCard } from './pending-leave-card';
@@ -118,7 +117,6 @@ export function LeaveHistoryPage(): React.JSX.Element {
   const waiting = (queue.data ?? []).map(toTeamLeaveRequest);
   const employees = useEmployees({ pageSize: 100 }, canPickEmployee);
   const leaveTypes = useLeaveTypes();
-  const csv = useExport();
 
   /*
    * The filters as the API takes them: empty strings become absent.
@@ -349,26 +347,16 @@ export function LeaveHistoryPage(): React.JSX.Element {
           title={`${String(total)} ${total === 1 ? 'request' : 'requests'}`}
           description="Most recent leave first."
           action={
-            <Button
-              variant="secondary"
-              className="w-full rounded-lg sm:w-auto"
-              disabled={csv.isPending}
-              onClick={() => {
-                // The same filters the table is showing, so the file matches the screen.
-                csv.run(() => exportsApi.leaveRequests(filters));
-              }}
-            >
-              <Icon src={downloadIcon} size={14} />
-              {csv.isPending ? 'Preparing…' : 'Export CSV'}
-            </Button>
+            /*
+             * The whole of what the filters match, across every day and every page --
+             * including the card that is pressed, which is why it takes `filters` whole.
+             */
+            <LeaveExportButton
+              filters={filters}
+              describes={outcome ? 'these leave requests' : 'the whole leave history'}
+            />
           }
         />
-
-        {csv.error ? (
-          <p role="alert" className="text-sm text-danger-500">
-            {csv.error}
-          </p>
-        ) : null}
 
         {history.isPending ? (
           <p role="status" className="py-10 text-center text-sm text-ink-400">
@@ -406,6 +394,24 @@ export function LeaveHistoryPage(): React.JSX.Element {
           <SectionHeading
             title={<span className={section.tone}>{section.label}</span>}
             description={`${String(section.requests.length)} ${section.requests.length === 1 ? 'request' : 'requests'}`}
+            action={
+              /*
+               * This day, under everything else the page is narrowed by.
+               *
+               * The window is on when the request was filed, which is what the section is
+               * grouped by, so the file holds the whole day rather than the rows that
+               * happened to fit on this page -- and consecutive days never overlap, because
+               * the window is half-open.
+               */
+              <LeaveExportButton
+                filters={{
+                  ...filters,
+                  filedFrom: section.filedFrom ?? undefined,
+                  filedTo: section.filedTo ?? undefined,
+                }}
+                describes={`leave filed ${section.label.toLowerCase()}`}
+              />
+            }
           />
 
           <DataTable

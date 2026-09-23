@@ -128,6 +128,8 @@ export class LeaveController {
       leaveTypeId: query.leaveTypeId,
       from: query.from,
       to: query.to,
+      filedFrom: query.filedFrom,
+      filedTo: query.filedTo,
       page: query.page,
       pageSize: query.pageSize,
     });
@@ -188,9 +190,13 @@ export class LeaveController {
       othersThan: query.others ? actor.id : undefined,
       search: query.search,
       status: query.status,
+      outcome: query.outcome,
       leaveTypeId: query.leaveTypeId,
       from: query.from,
       to: query.to,
+      // The day sections export themselves through these: one card, one window of filings.
+      filedFrom: query.filedFrom,
+      filedTo: query.filedTo,
       page: 1,
       pageSize: EXPORT_ROW_LIMIT,
     });

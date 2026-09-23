@@ -60,10 +60,47 @@ const TONES: Record<string, string> = {
   '2 days ago': 'text-ink-600',
 };
 
+/**
+ * The window of filing times a section stands for, as the export asks for it.
+ *
+ * Half-open -- from inclusive, to exclusive -- so two consecutive days can be exported one
+ * after the other with no request in both files and none missing from both. Today is left
+ * open at the near end, which also catches anything filed by a clock running slightly ahead,
+ * exactly as {@link filingSection} places it.
+ *
+ * Midnight is taken where the reader is, not in UTC: the section says "today", and today
+ * begins at midnight in the office, not at whatever hour that is in Greenwich.
+ */
+function windowFor(label: string, now: Date): Pick<LeaveDaySection, 'filedFrom' | 'filedTo'> {
+  const midnight = (daysAgo: number): string => {
+    const day = new Date(now);
+
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - daysAgo);
+
+    return day.toISOString();
+  };
+
+  switch (label) {
+    case NAMED_DAYS[0]:
+      return { filedFrom: midnight(0), filedTo: null };
+    case NAMED_DAYS[1]:
+      return { filedFrom: midnight(1), filedTo: midnight(0) };
+    case NAMED_DAYS[2]:
+      return { filedFrom: midnight(2), filedTo: midnight(1) };
+    default:
+      return { filedFrom: null, filedTo: midnight(2) };
+  }
+}
+
 export interface LeaveDaySection {
   label: string;
   /** The heading's text colour, by how recent the day is. See {@link TONES}. */
   tone: string;
+  /** Inclusive start of the filings this day covers, or null for "as far back as there is". */
+  filedFrom: string | null;
+  /** Exclusive end, or null for "up to now". */
+  filedTo: string | null;
   requests: LeaveRequest[];
 }
 
@@ -88,7 +125,12 @@ export function groupByFilingDay(
     if (last?.label === label) {
       last.requests.push(request);
     } else {
-      sections.push({ label, tone: TONES[label] ?? 'text-ink-400', requests: [request] });
+      sections.push({
+        label,
+        tone: TONES[label] ?? 'text-ink-400',
+        ...windowFor(label, now),
+        requests: [request],
+      });
     }
   }
 
