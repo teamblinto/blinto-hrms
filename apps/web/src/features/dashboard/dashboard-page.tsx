@@ -1,3 +1,4 @@
+import { ROUTES } from '@/app/navigation';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast-context';
 import {
@@ -26,7 +27,7 @@ import { GreetingHero } from './greeting-hero';
 import { LateArrivalsCard } from './late-arrivals-card';
 import { AttendanceScoreCard } from './attendance-score-card';
 import { LeaveScoreCard } from './leave-score-card';
-import { PendingLeaveCard } from './pending-leave-card';
+import { PendingLeaveCard } from '@/features/leaves/pending-leave-card';
 import { TodayOverviewSection } from './today-overview-section';
 import { QuickActions } from './quick-actions';
 import { QuoteBanner } from './quote-banner';
@@ -210,6 +211,8 @@ export function DashboardPage(): React.JSX.Element {
       */}
       {manager && pendingRequests.length > 0 ? (
         <PendingLeaveCard
+          limit={2}
+          seeAllHref={ROUTES.leaveHistory}
           requests={pendingRequests}
           totalPending={team.data?.metrics.pendingLeaves ?? pendingRequests.length}
         />

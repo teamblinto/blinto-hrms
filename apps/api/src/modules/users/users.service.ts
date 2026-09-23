@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { PermissionChange, PermissionOverride } from '@repo/types';
+import { Permission, type PermissionChange, type PermissionOverride } from '@repo/types';
 
 import { resolveEmploymentDates } from './employment';
 import { type LeaveRoute, routeLeaveApproval } from './leave-approver';
@@ -38,6 +38,7 @@ import {
 } from '../../database/entities';
 import { Role, UserStatus } from '../../database/enums';
 import { ALL_PERMISSIONS } from '../rbac/permission';
+import { effectivePermissionsFor } from '../rbac/role-permissions';
 import { AuthErrorCode } from '../auth/auth.constants';
 
 export interface CreateUserInput {
@@ -874,12 +875,63 @@ export class UsersService {
 
   /** Who decides this person's leave. The one question the rest of the system asks. */
   async routeLeaveFor(userId: string): Promise<LeaveRoute> {
+    const [user, overrides] = await Promise.all([
+      this.users.findOne({
+        where: { id: userId },
+        select: { id: true, managerUserId: true, role: true },
+      }),
+      this.overrides.find({ where: { userId } }),
+    ]);
+
+    if (!user) {
+      return routeLeaveApproval(userId, null, false);
+    }
+
+    // Whether they decide leave themselves, which is what sends their own request past HR
+    // to an administrator. Read from the effective capabilities rather than from the role,
+    // so somebody granted `leave:approve` by hand is routed like the HR user they now are.
+    const decidesLeave = effectivePermissionsFor({
+      role: user.role,
+      permissionOverrides: overrides,
+    }).includes(Permission.LEAVE_APPROVE);
+
+    return routeLeaveApproval(userId, user.managerUserId, decidesLeave);
+  }
+
+  /** Who is named as this person's manager, for the handover and the suggested dates. */
+  async managerIdOf(userId: string): Promise<string | null> {
     const user = await this.users.findOne({
       where: { id: userId },
       select: { id: true, managerUserId: true },
     });
 
-    return routeLeaveApproval(userId, user?.managerUserId ?? null);
+    return user?.managerUserId ?? null;
+  }
+
+  /**
+   * Everybody who decides leave: the holders of `leave:approve`.
+   *
+   * Read by the approval queue to work out whose requests an HR user may answer, since the
+   * requests of anybody on this list are an administrator's to decide rather than theirs.
+   */
+  async leaveDeciderIds(): Promise<string[]> {
+    const [people, overrides] = await Promise.all([
+      this.users.find({ where: { status: UserStatus.ACTIVE }, select: { id: true, role: true } }),
+      this.overrides.find({ where: { permission: Permission.LEAVE_APPROVE } }),
+    ]);
+
+    const byUser = new Map(overrides.map((override) => [override.userId, override]));
+
+    return people
+      .filter((person) => {
+        const override = byUser.get(person.id);
+
+        return effectivePermissionsFor({
+          role: person.role,
+          permissionOverrides: override ? [override] : [],
+        }).includes(Permission.LEAVE_APPROVE);
+      })
+      .map((person) => person.id);
   }
 
   /**

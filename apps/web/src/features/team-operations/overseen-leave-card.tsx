@@ -29,6 +29,16 @@ export function OverseenLeaveCard(): React.JSX.Element | null {
   const setHandover = useSetLeaveHandover();
   const toast = useToast();
   const [open, setOpen] = useState<LeaveRequest | null>(null);
+  /*
+   * Handover answers as they were just given, keyed by request, until the refetched list
+   * carries them.
+   *
+   * Without this the dot does not move until the round trip finishes and the table redraws,
+   * which on a one-word answer is long enough to read as a click that missed. An entry is
+   * dropped again if the save fails, so the row goes back to the truth rather than to what
+   * the reader hoped for.
+   */
+  const [answers, setAnswers] = useState<Record<string, boolean>>({});
 
   const rows = (overseen.data ?? []).map(toLeaveRequest);
 
@@ -45,10 +55,19 @@ export function OverseenLeaveCard(): React.JSX.Element | null {
   }
 
   function mark(request: LeaveRequest, done: boolean): void {
+    // On screen before the request leaves: see `answers`.
+    setAnswers((current) => ({ ...current, [request.id]: done }));
+
     setHandover.mutate(
       { id: request.id, done },
       {
         onError: (error) => {
+          setAnswers((current) => {
+            const rest = { ...current };
+            delete rest[request.id];
+
+            return rest;
+          });
           toast.error('Handover not recorded', {
             description: error instanceof ApiError ? error.message : 'Please try again.',
           });
@@ -125,7 +144,7 @@ export function OverseenLeaveCard(): React.JSX.Element | null {
                       type="radio"
                       name={`handover-${request.id}`}
                       className="size-4 accent-brand-500"
-                      checked={request.handover.done}
+                      checked={answers[request.id] ?? request.handover.done}
                       onChange={() => mark(request, true)}
                     />
                     Yes
@@ -135,7 +154,7 @@ export function OverseenLeaveCard(): React.JSX.Element | null {
                       type="radio"
                       name={`handover-${request.id}`}
                       className="size-4 accent-brand-500"
-                      checked={!request.handover.done}
+                      checked={!(answers[request.id] ?? request.handover.done)}
                       onChange={() => mark(request, false)}
                     />
                     No

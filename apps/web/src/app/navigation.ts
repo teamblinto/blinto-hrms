@@ -105,6 +105,16 @@ export interface NavItem {
   requires?: Permission;
   /** Unread notifications in this category are counted beside the label. */
   category?: NavCategory;
+  /**
+   * A count that is work rather than news: the leave requests waiting on this reader.
+   *
+   * Separate from `category` because the two numbers behave differently. A notification
+   * count is retired by reading it, so it answers "has anything happened since you looked".
+   * This one is retired only by deciding the requests, so it answers "is anybody waiting on
+   * you" -- and it survives a glance at another page, which is exactly what the unread count
+   * could not do.
+   */
+  badge?: 'LEAVE_QUEUE';
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -149,6 +159,7 @@ const NAV_ITEMS: NavItem[] = [
    * the administrators see everybody's -- and never the reader's own.
    */
   {
+    badge: 'LEAVE_QUEUE',
     icon: navLeaveHistory,
     label: 'Employee Leaves',
     requires: 'leave:approve:reports',

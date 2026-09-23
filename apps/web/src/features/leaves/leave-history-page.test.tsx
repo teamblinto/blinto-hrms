@@ -62,6 +62,7 @@ function renderHistory(
     }),
   ],
   path = '/leave-history',
+  extraRoutes: Record<string, unknown> = {},
 ): void {
   mockApi({
     user: typeof role === 'string' ? buildUser(role) : role,
@@ -77,6 +78,7 @@ function renderHistory(
       '/leave/requests/req-1/approve': request('req-1', MUKTA, 'APPROVED'),
       '/leave/requests/req-1/reject': request('req-1', MUKTA, 'REJECTED'),
       '/leave/requests/req-2': request('req-2', ANWAR, 'CANCELLED'),
+      ...extraRoutes,
     },
   });
 
@@ -105,8 +107,204 @@ function leaveRequestUrls(): string[] {
     .filter((url) => url.includes('/leave/requests'));
 }
 
+/** An ISO instant a whole number of days before now, for the day sections. */
+function daysBefore(days: number): string {
+  const when = new Date();
+  when.setDate(when.getDate() - days);
+  when.setHours(9, 0, 0, 0);
+
+  return when.toISOString();
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('the cards above the history', () => {
+  const SUMMARY = {
+    total: 12,
+    byOutcome: {
+      PENDING: 3,
+      AUTO_APPROVED: 4,
+      APPROVED: 2,
+      REJECTED: 1,
+      CANCELLED: 1,
+      WITHDRAWN: 1,
+    },
+  };
+
+  it('counts every outcome, including the two a status cannot tell apart', async () => {
+    /*
+     * "Auto approved" and "Approved by HR" are both `APPROVED` in the database, and
+     * "Withdrawn" and "Cancelled" are both `CANCELLED` -- but they are four different things
+     * to somebody reading a history, so they are four different cards.
+     */
+    renderHistory('HR', undefined, '/leave-history', { '/leave/requests/summary': SUMMARY });
+
+    const cards = await screen.findByRole('group', { name: /what became of the request/i });
+
+    // Awaited: the cards are drawn before the counts arrive, showing a dash until they do.
+    await waitFor(() => {
+      expect(within(cards).getByRole('button', { name: /auto approved/i })).toHaveTextContent('4');
+    });
+    expect(within(cards).getByRole('button', { name: /approved by hr/i })).toHaveTextContent('2');
+    expect(within(cards).getByRole('button', { name: /withdrawn/i })).toHaveTextContent('1');
+    expect(within(cards).getByRole('button', { name: /^12All/ })).toBeInTheDocument();
+  });
+
+  it('narrows the table to the card that was pressed, and back again', async () => {
+    const user = userEvent.setup();
+    renderHistory('HR', undefined, '/leave-history', { '/leave/requests/summary': SUMMARY });
+
+    const cards = await screen.findByRole('group', { name: /what became of the request/i });
+    const pending = within(cards).getByRole('button', { name: /pending/i });
+
+    await user.click(pending);
+
+    await waitFor(() => {
+      expect(leaveRequestUrls().at(-1)).toMatch(/outcome=PENDING/);
+    });
+    expect(pending).toHaveAttribute('aria-pressed', 'true');
+
+    // Pressing it again is the way back: the row of cards is its own "show everything".
+    await user.click(pending);
+
+    await waitFor(() => {
+      expect(leaveRequestUrls().at(-1)).not.toMatch(/outcome=/);
+    });
+  });
+
+  it('counts under the other filters but not under the chosen card', async () => {
+    /*
+     * A card is counted as though it were the one pressed, so the row never collapses to a
+     * single non-zero number that says nothing about where to go next. The summary request
+     * therefore carries every filter except the outcome.
+     */
+    const user = userEvent.setup();
+    renderHistory('HR', undefined, '/leave-history', { '/leave/requests/summary': SUMMARY });
+
+    const cards = await screen.findByRole('group', { name: /what became of the request/i });
+
+    await user.click(within(cards).getByRole('button', { name: /rejected/i }));
+
+    await waitFor(() => {
+      expect(leaveRequestUrls().at(-1)).toMatch(/outcome=REJECTED/);
+    });
+
+    const summaryUrls = leaveRequestUrls().filter((url) => url.includes('/requests/summary'));
+
+    expect(summaryUrls).not.toHaveLength(0);
+    expect(summaryUrls.every((url) => !url.includes('outcome='))).toBe(true);
+  });
+});
+
+describe('exporting the history', () => {
+  /** Every URL the client asked for that hit the CSV export. */
+  function exportUrls(): string[] {
+    return leaveRequestUrls().filter((url) => url.includes('/requests/export'));
+  }
+
+  it('gives each day a button that exports that day, and nothing either side of it', async () => {
+    /*
+     * The window is on when the request was filed, which is what the sections are grouped
+     * by -- so the file holds the whole day rather than the rows that happened to fit on
+     * this page. Today has no far end, so anything filed while the file is being built is
+     * still in it.
+     */
+    const user = userEvent.setup();
+    renderHistory('HR', [
+      { ...request('req-1', MUKTA, 'APPROVED'), appliedAt: daysBefore(0) },
+      { ...request('req-2', ANWAR, 'PENDING'), appliedAt: daysBefore(1) },
+    ]);
+
+    await user.click(
+      await screen.findByRole('button', { name: /export leave filed today as csv/i }),
+    );
+
+    await waitFor(() => {
+      expect(exportUrls()).not.toHaveLength(0);
+    });
+
+    const today = new Date();
+
+    today.setHours(0, 0, 0, 0);
+
+    const asked = exportUrls().at(-1) ?? '';
+
+    expect(asked).toContain(`filedFrom=${encodeURIComponent(today.toISOString())}`);
+    expect(asked).not.toContain('filedTo=');
+  });
+
+  it('exports the whole filtered history from the card above, chosen outcome and all', async () => {
+    /*
+     * The other half of the same promise: a file that does not match what the reader was
+     * looking at when they pressed the button is worse than no file. Pressing a card narrows
+     * the whole history, so the whole-history export has to carry it.
+     */
+    const user = userEvent.setup();
+    renderHistory('HR', undefined, '/leave-history', {
+      '/leave/requests/summary': {
+        total: 2,
+        byOutcome: {
+          PENDING: 1,
+          AUTO_APPROVED: 0,
+          APPROVED: 1,
+          REJECTED: 0,
+          CANCELLED: 0,
+          WITHDRAWN: 0,
+        },
+      },
+    });
+
+    const cards = await screen.findByRole('group', { name: /what became of the request/i });
+
+    await user.click(within(cards).getByRole('button', { name: /pending/i }));
+    await user.click(screen.getByRole('button', { name: /export these leave requests as csv/i }));
+
+    await waitFor(() => {
+      expect(exportUrls()).not.toHaveLength(0);
+    });
+
+    const asked = exportUrls().at(-1) ?? '';
+
+    expect(asked).toContain('outcome=PENDING');
+    // The whole history across every day, so no window on when anything was filed.
+    expect(asked).not.toContain('filedFrom=');
+  });
+});
+
+describe('the history by the day each request was filed', () => {
+  it('puts today, yesterday and two days ago under headings of their own', async () => {
+    /*
+     * The list is already ordered newest-filed-first, so the sections fall out of the order
+     * the rows are in. A day nothing was filed on gets no heading rather than an empty one --
+     * here, nothing was filed yesterday.
+     */
+    renderHistory('HR', [
+      { ...request('req-1', MUKTA, 'APPROVED'), appliedAt: daysBefore(0) },
+      { ...request('req-2', ANWAR, 'PENDING'), appliedAt: daysBefore(2) },
+      { ...request('req-3', MUKTA, 'REJECTED'), appliedAt: daysBefore(30) },
+    ]);
+
+    expect(await screen.findByRole('heading', { name: /^Today/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^2 days ago/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Earlier/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^Yesterday/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps each day’s requests under its own heading', async () => {
+    renderHistory('HR', [
+      { ...request('req-1', MUKTA, 'APPROVED'), appliedAt: daysBefore(0) },
+      { ...request('req-2', ANWAR, 'PENDING'), appliedAt: daysBefore(1) },
+    ]);
+
+    expect(await screen.findByRole('table', { name: 'Leave filed today' })).toBeInTheDocument();
+
+    const yesterday = screen.getByRole('table', { name: 'Leave filed yesterday' });
+
+    expect(within(yesterday).getByRole('cell', { name: 'Anwar Hossain' })).toBeInTheDocument();
+    expect(within(yesterday).queryByRole('cell', { name: 'Mukta Rahman' })).not.toBeInTheDocument();
+  });
 });
 
 describe('the organisation’s leave history', () => {
@@ -274,8 +472,28 @@ describe('a manager’s view of their reports’ leave', () => {
     expect(new URL(last, 'http://localhost').searchParams.get('search')).toBe('muk');
   });
 
-  it('lets the manager decide a pending request from the row', async () => {
+  it('shows the manager a pending request as news, with nothing to press', async () => {
+    /*
+     * The manager is told about everything their reports file -- that is what this page is
+     * for -- and decides none of it. Offering them a button the server would refuse is worse
+     * than offering none.
+     */
     renderHistory(MANAGER, [{ ...request('req-1', MUKTA, 'PENDING'), manager: MANAGER_SUMMARY }]);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: "View Mukta Rahman's Annual Leave request" }),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByText(/Waiting on HR to decide/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Decline' })).not.toBeInTheDocument();
+  });
+
+  it('lets HR decide a managed employee’s request from the row', async () => {
+    // The decision is one desk's, whoever the employee reports to.
+    renderHistory('HR', [{ ...request('req-1', MUKTA, 'PENDING'), manager: MANAGER_SUMMARY }]);
 
     await userEvent.click(
       await screen.findByRole('button', { name: "View Mukta Rahman's Annual Leave request" }),
@@ -290,24 +508,5 @@ describe('a manager’s view of their reports’ leave', () => {
     expect(leaveRequestUrls().some((url) => url.endsWith('/leave/requests/req-1/approve'))).toBe(
       true,
     );
-  });
-
-  it('shows HR a managed employee’s pending request as news, not a task', async () => {
-    /*
-     * HR and the administrators are told about every request and can read every one; the
-     * decision on a managed employee's leave is their manager's, who is named so HR knows
-     * who to ask.
-     */
-    renderHistory('HR', [{ ...request('req-1', MUKTA, 'PENDING'), manager: MANAGER_SUMMARY }]);
-
-    await userEvent.click(
-      await screen.findByRole('button', { name: "View Mukta Rahman's Annual Leave request" }),
-    );
-
-    const dialog = await screen.findByRole('dialog');
-
-    expect(within(dialog).getByText(/Waiting on Farhana Karim to decide/)).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Decline' })).not.toBeInTheDocument();
   });
 });

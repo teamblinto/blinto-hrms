@@ -20,8 +20,10 @@ import type {
   LateReport,
   LeaveBalance as ApiLeaveBalance,
   LeaveAutoApproval,
+  LeaveOutcome,
   LeavePolicyTier,
   LeaveRequest as ApiLeaveRequest,
+  LeaveRequestSummary,
   LeaveScore,
   LeaveType,
   NamedOption,
@@ -146,8 +148,25 @@ export interface LeaveHistoryFilters {
   search?: string | undefined;
   leaveTypeId?: string | undefined;
   status?: ApiLeaveRequest['status'] | undefined;
+  /**
+   * A finer answer than `status`, and what the cards above the history send.
+   *
+   * It separates leave the policy approved on the spot from leave HR agreed to, and a
+   * request withdrawn while it waited from leave that was granted and then called off. The
+   * server treats it as replacing `status`, not narrowing it.
+   */
+  outcome?: LeaveOutcome | undefined;
   from?: string | undefined;
   to?: string | undefined;
+  /**
+   * When the request was filed, as a half-open window: `filedFrom` inclusive, `filedTo`
+   * exclusive. Full instants, because the boundary is midnight where the reader is.
+   *
+   * A different question from `from`/`to`, which are about the absence. This is what lets
+   * one day's card on the employee-leaves page export exactly the day it is showing.
+   */
+  filedFrom?: string | undefined;
+  filedTo?: string | undefined;
   /** Everybody you may see except yourself, and no drafts: the Employee Leaves page. */
   others?: boolean | undefined;
 }
@@ -198,6 +217,27 @@ export const leaveApi = {
         search: filters.search,
         leaveTypeId: filters.leaveTypeId,
         status: filters.status,
+        outcome: filters.outcome,
+        from: filters.from,
+        to: filters.to,
+        filedFrom: filters.filedFrom,
+        filedTo: filters.filedTo,
+        others: filters.others ? 'true' : undefined,
+      },
+    }),
+
+  /**
+   * How the same filtered history breaks down, for the cards above it.
+   *
+   * The outcome is deliberately not sent: every card is counted under the filters that are
+   * actually set, so choosing one card does not empty the others.
+   */
+  summary: (filters: LeaveHistoryFilters = {}): Promise<LeaveRequestSummary> =>
+    apiRequest('/leave/requests/summary', {
+      query: {
+        userId: filters.userId,
+        search: filters.search,
+        leaveTypeId: filters.leaveTypeId,
         from: filters.from,
         to: filters.to,
         others: filters.others ? 'true' : undefined,
@@ -219,8 +259,9 @@ export const leaveApi = {
   update: (id: string, body: UpdateLeaveRequestBody): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}`, { method: 'PATCH', body }),
 
-  approve: (id: string, comment?: string): Promise<ApiLeaveRequest> =>
-    apiRequest(`/leave/requests/${id}/approve`, { method: 'POST', body: { comment } }),
+  /** Approving says yes and nothing else, so it sends nothing. Rejecting carries the reason. */
+  approve: (id: string): Promise<ApiLeaveRequest> =>
+    apiRequest(`/leave/requests/${id}/approve`, { method: 'POST' }),
 
   reject: (id: string, comment: string): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}/reject`, { method: 'POST', body: { comment } }),
@@ -576,14 +617,24 @@ export const exportsApi = {
    * unscoped export from a personal page would hand HR a file that did not match what they
    * were looking at.
    */
+  /**
+   * Leave history as CSV, under whatever narrows the screen it was asked from.
+   *
+   * Every filter, including the chosen card and the window of filing dates one day's
+   * section covers -- an export that quietly ignored either would hand somebody a file
+   * that did not match what they were looking at when they pressed the button.
+   */
   leaveRequests: (options: LeaveHistoryFilters = {}): Promise<void> =>
     downloadFile('/leave/requests/export', {
       userId: options.userId,
       search: options.search,
       status: options.status,
+      outcome: options.outcome,
       leaveTypeId: options.leaveTypeId,
       from: options.from,
       to: options.to,
+      filedFrom: options.filedFrom,
+      filedTo: options.filedTo,
       others: options.others ? 'true' : undefined,
     }),
 

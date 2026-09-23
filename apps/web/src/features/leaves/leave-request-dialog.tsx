@@ -46,15 +46,18 @@ function describeDates(startDate: string, endDate: string): string {
 /**
  * One leave request, and what the reader may do about it.
  *
- * Three readers, three sets of controls. The person who filed it may edit or withdraw it
- * while it waits, cancel it outright once approved, and answer their manager's suggestion.
- * Their manager may record the handover, suggest different dates, or call the leave off.
- * Everybody else reads it. The server enforces every one of these; this only stops the
- * interface offering a button that would be refused.
+ * Three readers, three sets of controls, and they barely overlap:
  *
- * "Their manager" is decided from the request itself, which names who oversees it. HR sees
- * leave that approved itself but does not get the manager's controls on it, unless the
- * employee has no manager and it fell to them.
+ * - **The employee** may edit or withdraw it while it waits, cancel it outright once it is
+ *   approved -- needing nobody's agreement -- and answer whatever their manager or HR asked.
+ * - **HR and the administrators** decide it: approve, which carries no note because there is
+ *   nothing to say beyond yes; decline, which requires one; and, on leave already granted,
+ *   ask the employee to cancel, which they may refuse.
+ * - **The line manager** answers the handover and may suggest different dates. They decide
+ *   nothing -- that moved to HR -- and they read everything their reports file.
+ *
+ * "Their manager" is decided from the request itself, which names who oversees it. The server
+ * enforces every one of these; this only stops the interface offering a refused button.
  */
 export function LeaveRequestDialog({
   onClose,
@@ -73,33 +76,31 @@ export function LeaveRequestDialog({
 
   const isOwner = request.employeeId === user.id;
   /*
-   * Their named manager, and nobody else. HR and the administrators read the leave; the
-   * handover, the suggested dates and the request to cancel are not theirs, whatever they
-   * hold -- and somebody with no manager named has nobody to hand over to.
+   * Their named manager, and nobody else. The handover and the suggested dates are theirs
+   * whatever anybody else holds, and somebody with no manager named has nobody to hand over
+   * to -- the question does not exist for them rather than falling to HR.
    */
   const isManager = request.manager?.id === user.id;
-  /*
-   * Who decides a request that is still pending. The manager; or HR for somebody with no
-   * manager named, whose request would otherwise have nobody to answer it.
-   */
-  const isApprover = request.manager ? isManager : can(user, 'leave:approve');
+  /** Whoever decides leave: HR and the administrators. No longer the line manager. */
+  const isApprover = can(user, 'leave:approve');
   const approved = request.status === 'approved';
 
   const editable = request.status === 'pending' && isOwner;
   const canCancelOwn = isOwner && (request.status === 'pending' || approved);
   /*
-   * The manager's controls, and only the manager's.
+   * The manager's two controls, and only the manager's.
    *
-   * Not on their own leave: somebody who is their own manager cancels or refiles it like
-   * anybody else, and the server refuses a proposal to oneself.
+   * Not on their own leave: somebody who is their own manager hands nothing over, and the
+   * server refuses a suggestion made to oneself.
    */
   const manages = isManager && !isOwner && approved;
+  /** HR asking the employee to give granted days back. A question, not a cancellation. */
+  const mayAskCancel = isApprover && !isOwner && approved;
   /*
    * A request waiting on this reader's decision.
    *
-   * Only their own reports': HR and the administrators see a managed employee's pending
-   * request here as news, with the manager named, and the server would refuse them the
-   * buttons in any case.
+   * The line manager sees it as news, with no buttons: they are told every request their
+   * reports file, and the decision is HR's. The server would refuse them in any case.
    */
   const decides = isApprover && !isOwner && request.status === 'pending';
   const proposalPending = request.proposal?.outcome === 'PENDING';
@@ -120,6 +121,16 @@ export function LeaveRequestDialog({
   const [showManagerCancel, setShowManagerCancel] = useState(false);
   const [declineReason, setDeclineReason] = useState('');
   const [showDecline, setShowDecline] = useState(false);
+  /*
+   * The handover answer as the manager has just given it, before the server has confirmed.
+   *
+   * The radio is otherwise bound to `request`, which is a snapshot the page captured when
+   * the dialog was opened and never replaces -- so the dot did not move until the dialog was
+   * closed and opened again, and clicking "Yes" looked like nothing had happened at all. This
+   * holds the answer locally in the meantime, and is dropped again if the save fails so that
+   * the control goes back to telling the truth rather than to a lie the reader chose.
+   */
+  const [handoverChoice, setHandoverChoice] = useState<boolean | null>(null);
 
   const busy =
     updateRequest.isPending ||
@@ -129,6 +140,16 @@ export function LeaveRequestDialog({
     respond.isPending ||
     proposeCancel.isPending ||
     review.isPending;
+
+  /** What the radios show: the answer just given, or the one the request arrived with. */
+  const handoverDone = handoverChoice ?? request.handover?.done ?? false;
+  /*
+   * Everything else locks the handover, but saving the handover itself does not.
+   *
+   * The answer is already on screen by then, and greying the control out at that exact
+   * moment is what makes a click read as having missed.
+   */
+  const handoverBusy = busy && !setHandover.isPending;
 
   function fail(fallback: string, title: string, cause: unknown): void {
     const message = cause instanceof ApiError ? cause.message : fallback;
@@ -178,6 +199,8 @@ export function LeaveRequestDialog({
 
   async function handleHandover(done: boolean): Promise<void> {
     setError(null);
+    // On screen before the request leaves: see `handoverChoice`.
+    setHandoverChoice(done);
 
     try {
       await setHandover.mutateAsync({ id: request.id, done });
@@ -187,6 +210,7 @@ export function LeaveRequestDialog({
           : 'It costs ten points on their leave score until it is confirmed.',
       });
     } catch (cause) {
+      setHandoverChoice(null);
       fail('Could not record the handover.', 'Not recorded', cause);
     }
   }
@@ -260,6 +284,7 @@ export function LeaveRequestDialog({
       await review.mutateAsync({
         id: request.id,
         decision,
+        // Approving carries nothing: the decision is the whole of it.
         ...(decision === 'reject' ? { comment: declineReason.trim() } : {}),
       });
       onClose();
@@ -280,13 +305,13 @@ export function LeaveRequestDialog({
       : isOwner && approved
         ? 'Approved. You can cancel it at any time; the days come straight back.'
         : manages
-          ? 'Approved. As their manager you can confirm the handover, suggest other dates, or ask them to cancel.'
+          ? 'Approved. As their manager you can confirm the handover and suggest other dates.'
           : isOwner
             ? 'Already decided, so it is shown as it stands.'
             : decides
               ? 'Waiting on your decision.'
               : request.status === 'pending'
-                ? `Waiting on ${request.manager ? request.manager.name : 'HR'} to decide. Shown here so you know it was asked for.`
+                ? 'Waiting on HR to decide. Shown here so you know it was asked for.'
                 : 'Read-only, and already decided.';
 
   return (
@@ -621,14 +646,14 @@ export function LeaveRequestDialog({
           {request.handover ? (
             <Row term="Work handed over">
               {manages ? (
-                <fieldset className="flex flex-wrap gap-4" disabled={busy}>
+                <fieldset className="flex flex-wrap gap-4" disabled={handoverBusy}>
                   <legend className="sr-only">Was the work handed over?</legend>
                   <label className="flex items-center gap-2 text-base text-ink-800">
                     <input
                       type="radio"
                       name="handover"
                       className="size-4 accent-brand-500"
-                      checked={request.handover.done}
+                      checked={handoverDone}
                       onChange={() => void handleHandover(true)}
                     />
                     Yes
@@ -638,7 +663,7 @@ export function LeaveRequestDialog({
                       type="radio"
                       name="handover"
                       className="size-4 accent-brand-500"
-                      checked={!request.handover.done}
+                      checked={!handoverDone}
                       onChange={() => void handleHandover(false)}
                     />
                     No
@@ -666,8 +691,8 @@ export function LeaveRequestDialog({
         </dl>
       )}
 
-      {/* The manager's two other powers, each behind a button so the dialog is not a wall. */}
-      {manages ? (
+      {/* The powers that are not a decision, each behind a button so the dialog is not a wall. */}
+      {manages || mayAskCancel ? (
         <div className="mt-5 flex flex-col gap-4 border-t border-line-300 pt-5">
           {showProposal ? (
             <form
@@ -769,24 +794,28 @@ export function LeaveRequestDialog({
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={busy || proposalPending}
-                onClick={() => setShowProposal(true)}
-              >
-                Suggest different dates
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={busy || proposalPending}
-                onClick={() => setShowManagerCancel(true)}
-              >
-                Ask to cancel this leave
-              </Button>
+              {manages ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy || proposalPending}
+                  onClick={() => setShowProposal(true)}
+                >
+                  Suggest different dates
+                </Button>
+              ) : null}
+              {mayAskCancel ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy || proposalPending}
+                  onClick={() => setShowManagerCancel(true)}
+                >
+                  Ask to cancel this leave
+                </Button>
+              ) : null}
             </div>
           )}
         </div>

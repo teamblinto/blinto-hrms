@@ -24,6 +24,7 @@ import {
 import type {
   LeaveBalance,
   LeaveRequest,
+  LeaveRequestSummary,
   LeaveScore,
   LeaveType,
   PaginatedResponse,
@@ -123,9 +124,12 @@ export class LeaveController {
       othersThan: query.others ? actor.id : undefined,
       search: query.search,
       status: query.status,
+      outcome: query.outcome,
       leaveTypeId: query.leaveTypeId,
       from: query.from,
       to: query.to,
+      filedFrom: query.filedFrom,
+      filedTo: query.filedTo,
       page: query.page,
       pageSize: query.pageSize,
     });
@@ -137,6 +141,34 @@ export class LeaveController {
       pageSize: query.pageSize,
       totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
     };
+  }
+
+  /*
+   * Ahead of `requests/:id`, which would otherwise take "summary" for an identifier. Every
+   * literal route in this controller sits above the parameterised ones for that reason.
+   */
+  @Get('requests/summary')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiOperation({
+    summary: 'How the same filtered history breaks down by outcome',
+    description:
+      'The numbers on the cards above the history, counted across the whole result rather than the page being shown. Scoped exactly as the list is: the counts can never include a request the caller could not open.',
+  })
+  async summary(
+    @Query() query: ListLeaveRequestsDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<LeaveRequestSummary> {
+    return this.leave.summary({
+      userId: query.userId,
+      visibleUserIds: (await this.leave.visibleUserIds(actor)) ?? undefined,
+      othersThan: query.others ? actor.id : undefined,
+      search: query.search,
+      leaveTypeId: query.leaveTypeId,
+      from: query.from,
+      to: query.to,
+      page: 1,
+      pageSize: 1,
+    });
   }
 
   @Get('requests/export')
@@ -158,9 +190,13 @@ export class LeaveController {
       othersThan: query.others ? actor.id : undefined,
       search: query.search,
       status: query.status,
+      outcome: query.outcome,
       leaveTypeId: query.leaveTypeId,
       from: query.from,
       to: query.to,
+      // The day sections export themselves through these: one card, one window of filings.
+      filedFrom: query.filedFrom,
+      filedTo: query.filedTo,
       page: 1,
       pageSize: EXPORT_ROW_LIMIT,
     });
@@ -325,33 +361,34 @@ export class LeaveController {
   }
 
   /*
-   * The narrow capability, on purpose. The decision belongs to the employee's manager, who
-   * holds `leave:approve:reports` by managing somebody and nothing broader; HR gets through on
-   * the strength of `leave:approve`, which implies it. Who may decide *this* request is the
-   * service's call (`mayDecide`), not the guard's -- the guard only says "somebody who decides
-   * leave at all".
+   * `leave:approve`, which is HR and the administrators. The line manager is told about every
+   * request their reports file and answers the handover on the ones that are granted, but the
+   * decision is one desk's -- so the capability a manager holds by managing somebody
+   * (`leave:approve:reports`) opens the handover and the suggested dates, and no decision.
+   * Which of the requests in reach is *this* actor's to answer is the service's call
+   * (`mayDecide`); the guard only says "somebody who decides leave at all".
    */
   @Post('requests/:id/approve')
-  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @Permissions(Permission.LEAVE_APPROVE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Approve a pending request (the employee’s manager; HR for the unmanaged)',
+    summary: 'Approve a pending request (HR and administrators). Takes no note.',
+    description:
+      'Approving says yes and nothing else, so it carries no comment: there is nothing for the employee to read beyond the decision itself. Rejecting does, because being told no without a reason is not an answer.',
   })
   @ApiConflictResponse({ description: 'The request was already processed.' })
   approve(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ReviewLeaveRequestDto,
     @CurrentUser() actor: RequestUser,
   ): Promise<LeaveRequest> {
-    return this.leave.approve(id, actor, dto.comment);
+    return this.leave.approve(id, actor);
   }
 
   @Post('requests/:id/reject')
-  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @Permissions(Permission.LEAVE_APPROVE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary:
-      'Reject a pending request (the employee’s manager; HR for the unmanaged); a reason is required',
+    summary: 'Reject a pending request (HR and administrators); a reason is required',
   })
   reject(
     @Param('id', ParseUUIDPipe) id: string,
@@ -443,10 +480,11 @@ export class LeaveController {
   }
 
   @Post('requests/:id/propose-cancel')
-  @Permissions(Permission.LEAVE_APPROVE_REPORTS)
+  @Permissions(Permission.LEAVE_APPROVE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Ask the employee to cancel approved leave (their manager); a reason is required',
+    summary:
+      'Ask the employee to cancel approved leave (HR and administrators); a reason is required',
     description:
       'The leave stays approved until the employee agrees. Answered through the same endpoint as a suggested change of dates; agreeing cancels the leave and returns the days.',
   })

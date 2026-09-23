@@ -1,7 +1,7 @@
+import type { LeaveOutcome } from '@repo/types';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-import downloadIcon from '@/assets/icons/download.svg';
 import eyeIcon from '@/assets/icons/eye.svg';
 import { Button, IconButton } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -12,16 +12,27 @@ import { PageHeader, SectionHeading } from '@/components/ui/page-header';
 import { EmptyState } from '@/components/ui/states';
 import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
-import { toLeaveRequest } from '@/data/adapters';
-import { exportsApi, type LeaveHistoryFilters } from '@/data/api';
-import { useEmployees, useLeaveHistory, useLeaveRequestById, useLeaveTypes } from '@/data/queries';
+import { toLeaveRequest, toTeamLeaveRequest } from '@/data/adapters';
+import type { LeaveHistoryFilters } from '@/data/api';
+import {
+  useEmployees,
+  useLeaveHistory,
+  useLeaveRequestById,
+  useLeaveSummary,
+  useLeaveTypes,
+  usePendingLeaveRequests,
+} from '@/data/queries';
 import type { LeaveRequest } from '@/data/types';
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
+import { useClearLeaveNotifications } from '@/features/notifications/use-clear-section';
 import { formatLongDate } from '@/lib/format';
-import { useExport } from '@/lib/use-export';
 
+import { groupByFilingDay } from './leave-day-sections';
+import { LeaveExportButton } from './leave-export-button';
+import { LeaveOutcomeCards } from './leave-outcome-cards';
 import { LeaveRequestDialog } from './leave-request-dialog';
+import { PendingLeaveCard } from './pending-leave-card';
 import { LeaveStatusBadge } from './leave-status-badge';
 
 const PAGE_SIZE = 20;
@@ -78,6 +89,8 @@ export function LeaveHistoryPage(): React.JSX.Element {
   const [search, setSearch] = useState('');
   const [leaveTypeId, setLeaveTypeId] = useState('');
   const [status, setStatus] = useState('');
+  /** The card that is pressed, and the finer filter it stands for. '' is All. */
+  const [outcome, setOutcome] = useState<LeaveOutcome | ''>('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
 
@@ -92,9 +105,18 @@ export function LeaveHistoryPage(): React.JSX.Element {
    */
   const seesEveryone = can(user, 'leave:read:any');
   const canPickEmployee = can(user, 'user:list');
+  /*
+   * What is waiting on this reader, above the record it is about to join.
+   *
+   * Read from the queue endpoint rather than filtered out of the table, because the two
+   * answer different questions: the table is "what has been asked for", scoped to who may
+   * read it, and this is "what is waiting on you", scoped to who may decide it. A line
+   * manager reads the table and has no queue at all -- the decision is HR's.
+   */
+  const queue = usePendingLeaveRequests(can(user, 'leave:approve'));
+  const waiting = (queue.data ?? []).map(toTeamLeaveRequest);
   const employees = useEmployees({ pageSize: 100 }, canPickEmployee);
   const leaveTypes = useLeaveTypes();
-  const csv = useExport();
 
   /*
    * The filters as the API takes them: empty strings become absent.
@@ -111,15 +133,45 @@ export function LeaveHistoryPage(): React.JSX.Element {
       search: search.trim() || undefined,
       leaveTypeId: leaveTypeId || undefined,
       status: (status || undefined) as LeaveHistoryFilters['status'],
+      outcome: outcome || undefined,
       from: from || undefined,
       to: to || undefined,
       others: true,
     }),
-    [page, userId, search, leaveTypeId, status, from, to],
+    [page, userId, search, leaveTypeId, status, outcome, from, to],
   );
 
+  /*
+   * The same filters the table is under, less the page and less the card itself.
+   *
+   * Without the page because a count is of the whole result, and re-counting on every page
+   * turn would make the cards flicker through numbers that never changed. Without the
+   * outcome because each card is counted as though it were the one pressed -- a row where
+   * every card but the pressed one reads zero says nothing about where to go next.
+   */
+  const summaryFilters = useMemo<LeaveHistoryFilters>(
+    () => ({
+      userId: userId || undefined,
+      search: search.trim() || undefined,
+      leaveTypeId: leaveTypeId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+      others: true,
+    }),
+    [userId, search, leaveTypeId, from, to],
+  );
+
+  const summary = useLeaveSummary(summaryFilters);
   const history = useLeaveHistory(filters);
   const requests = (history.data?.items ?? []).map(toLeaveRequest);
+  /*
+   * Reading somebody else's leave retires the notifications about it -- the queue above and
+   * the page of history below, and nothing the reader has not scrolled to.
+   */
+  useClearLeaveNotifications([
+    ...waiting.map((request) => request.id),
+    ...requests.map((request) => request.id),
+  ]);
   const total = history.data?.total ?? 0;
   const pageCount = history.data?.totalPages ?? 1;
 
@@ -129,7 +181,9 @@ export function LeaveHistoryPage(): React.JSX.Element {
     setPage(1);
   }
 
-  const filtered = Boolean(userId || search || leaveTypeId || status || from || to);
+  const filtered = Boolean(userId || search || leaveTypeId || status || outcome || from || to);
+  /** The page of rows under the day each was filed on. */
+  const sections = groupByFilingDay(requests);
 
   return (
     <>
@@ -141,6 +195,15 @@ export function LeaveHistoryPage(): React.JSX.Element {
             : 'Leave requests from the people who report to you, newest first -- who asked, why, and when, including requests since withdrawn or cancelled. Narrow it by name, type, date, or how it ended. Your own are under My Leaves.'
         }
       />
+
+      {/*
+        What is waiting on a decision, before the record of everything already decided.
+        Absent entirely when there is nothing waiting: a panel announcing that it has nothing
+        to announce is a screenful between the reader and the filters below it.
+      */}
+      {waiting.length > 0 ? (
+        <PendingLeaveCard requests={waiting} totalPending={waiting.length} />
+      ) : null}
 
       <Card className="flex flex-col gap-5 p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
@@ -253,6 +316,7 @@ export function LeaveHistoryPage(): React.JSX.Element {
                   setSearch('');
                   setLeaveTypeId('');
                   setStatus('');
+                  setOutcome('');
                   setFrom('');
                   setTo('');
                 });
@@ -264,31 +328,35 @@ export function LeaveHistoryPage(): React.JSX.Element {
         ) : null}
       </Card>
 
+      {/*
+        What the filtered history is made of, and a way into each part of it. Above the table
+        rather than inside it, because pressing one changes what the table holds.
+      */}
+      <LeaveOutcomeCards
+        summary={summary.data}
+        selected={outcome}
+        onSelect={(next) => {
+          narrow(() => {
+            setOutcome(next);
+          });
+        }}
+      />
+
       <Card className="flex flex-col gap-5 p-5 sm:p-6">
         <SectionHeading
           title={`${String(total)} ${total === 1 ? 'request' : 'requests'}`}
           description="Most recent leave first."
           action={
-            <Button
-              variant="secondary"
-              className="w-full rounded-lg sm:w-auto"
-              disabled={csv.isPending}
-              onClick={() => {
-                // The same filters the table is showing, so the file matches the screen.
-                csv.run(() => exportsApi.leaveRequests(filters));
-              }}
-            >
-              <Icon src={downloadIcon} size={14} />
-              {csv.isPending ? 'Preparing…' : 'Export CSV'}
-            </Button>
+            /*
+             * The whole of what the filters match, across every day and every page --
+             * including the card that is pressed, which is why it takes `filters` whole.
+             */
+            <LeaveExportButton
+              filters={filters}
+              describes={outcome ? 'these leave requests' : 'the whole leave history'}
+            />
           }
         />
-
-        {csv.error ? (
-          <p role="alert" className="text-sm text-danger-500">
-            {csv.error}
-          </p>
-        ) : null}
 
         {history.isPending ? (
           <p role="status" className="py-10 text-center text-sm text-ink-400">
@@ -303,74 +371,129 @@ export function LeaveHistoryPage(): React.JSX.Element {
                 : 'No leave has been requested yet.'
             }
           />
-        ) : (
-          <>
-            <DataTable
-              label="Leave history"
-              minWidth={900}
-              head={
-                <TableHeadRow>
-                  <Th variant="caps">Employee</Th>
-                  <Th variant="caps">Leave Type</Th>
-                  <Th variant="caps">Dates</Th>
-                  <Th variant="caps">Days</Th>
-                  <Th variant="caps">Applied</Th>
-                  <Th variant="caps">Status</Th>
-                  <Th variant="caps">Details</Th>
-                </TableHeadRow>
-              }
-            >
-              {requests.map((request) => (
-                <TableRow key={request.id}>
-                  <Td label="Employee">
-                    <strong className="font-semibold text-ink-800">{request.employeeName}</strong>
-                  </Td>
-                  <Td label="Leave type">{request.label}</Td>
-                  <Td label="Dates" className="whitespace-nowrap">
-                    {request.startDate === request.endDate
-                      ? formatLongDate(request.startDate)
-                      : `${formatLongDate(request.startDate)} – ${formatLongDate(request.endDate)}`}
-                  </Td>
-                  <Td label="Days" className="tabular-nums">
-                    {request.durationDays}
-                  </Td>
-                  <Td label="Applied" className="text-ink-400">
-                    {formatLongDate(request.appliedOn)}
-                  </Td>
-                  <Td label="Status">
-                    <LeaveStatusBadge status={request.status} />
-                  </Td>
-                  <Td>
-                    {/*
-                      A button rather than a clickable row: a `tr` with an `onClick` cannot be
-                      reached from the keyboard, and this is the same control My Leaves puts
-                      at the end of its own rows.
-                    */}
-                    <IconButton
-                      label={`View ${request.employeeName}'s ${request.label} request`}
-                      onClick={() => {
-                        setOpenRequest(request);
-                      }}
-                    >
-                      <Icon src={eyeIcon} size={18} />
-                    </IconButton>
-                  </Td>
-                </TableRow>
-              ))}
-            </DataTable>
-
-            <TableFooter
-              page={page}
-              pageCount={pageCount}
-              pageSize={PAGE_SIZE}
-              total={total}
-              onPageChange={setPage}
-              variant="compact"
-              className="px-0"
-            />
-          </>
-        )}
+        ) : null}
       </Card>
+
+      {/*
+        One card per day, each holding the requests filed on it.
+
+        A card is the page's unit of "one thing to read", and the days are separate things:
+        what came in today is a different question from what came in last week, and a reader
+        scanning for one of them should be able to stop at its edge rather than at a heading
+        halfway down a panel. Within a card the table is a table of its own for the same
+        reason a heading row would be wrong -- a `tr` that is not a row of data reads as an
+        empty record -- and the page's own order, newest filed first, is what puts the cards
+        in sequence.
+      */}
+      {sections.map((section) => (
+        <Card key={section.label} className="flex flex-col gap-4 p-5 sm:p-6">
+          {/*
+            The day's own colour, on a span rather than through `className`, which the
+            heading applies to its wrapper. The accessible name is still the day.
+          */}
+          <SectionHeading
+            title={<span className={section.tone}>{section.label}</span>}
+            description={`${String(section.requests.length)} ${section.requests.length === 1 ? 'request' : 'requests'}`}
+            action={
+              /*
+               * This day, under everything else the page is narrowed by.
+               *
+               * The window is on when the request was filed, which is what the section is
+               * grouped by, so the file holds the whole day rather than the rows that
+               * happened to fit on this page -- and consecutive days never overlap, because
+               * the window is half-open.
+               */
+              <LeaveExportButton
+                filters={{
+                  ...filters,
+                  filedFrom: section.filedFrom ?? undefined,
+                  filedTo: section.filedTo ?? undefined,
+                }}
+                describes={`leave filed ${section.label.toLowerCase()}`}
+              />
+            }
+          />
+
+          <DataTable
+            label={`Leave filed ${section.label.toLowerCase()}`}
+            minWidth={900}
+            head={
+              <TableHeadRow>
+                <Th variant="caps">Employee</Th>
+                <Th variant="caps">Leave Type</Th>
+                <Th variant="caps">Dates</Th>
+                <Th variant="caps">Days</Th>
+                <Th variant="caps">Applied</Th>
+                <Th variant="caps">Status</Th>
+                <Th variant="caps">Details</Th>
+              </TableHeadRow>
+            }
+          >
+            {section.requests.map((request) => (
+              <TableRow key={request.id}>
+                {/*
+                  The row's own hierarchy, in three weights of the same ink: the name is what
+                  a reader scans for, the kind of leave is the same handful of words over and
+                  over, and the rest sits between them.
+                */}
+                <Td label="Employee">
+                  <strong className="font-semibold text-ink-900">{request.employeeName}</strong>
+                </Td>
+                <Td label="Leave type" className="text-ink-500">
+                  {request.label}
+                </Td>
+                <Td label="Dates" className="whitespace-nowrap">
+                  {request.startDate === request.endDate
+                    ? formatLongDate(request.startDate)
+                    : `${formatLongDate(request.startDate)} – ${formatLongDate(request.endDate)}`}
+                </Td>
+                <Td label="Days" className="font-semibold text-ink-900 tabular-nums">
+                  {request.durationDays}
+                </Td>
+                <Td label="Applied" className="text-ink-400">
+                  {formatLongDate(request.appliedOn)}
+                </Td>
+                <Td label="Status">
+                  <LeaveStatusBadge status={request.status} />
+                </Td>
+                <Td>
+                  {/*
+                    A button rather than a clickable row: a `tr` with an `onClick` cannot be
+                    reached from the keyboard, and this is the same control My Leaves puts at
+                    the end of its own rows.
+                  */}
+                  <IconButton
+                    label={`View ${request.employeeName}'s ${request.label} request`}
+                    onClick={() => {
+                      setOpenRequest(request);
+                    }}
+                  >
+                    <Icon src={eyeIcon} size={18} />
+                  </IconButton>
+                </Td>
+              </TableRow>
+            ))}
+          </DataTable>
+        </Card>
+      ))}
+
+      {/*
+        The pages of the whole result, under the last day rather than inside it: it moves
+        every card above it, not the one it happens to sit beneath.
+      */}
+      {sections.length > 0 ? (
+        <Card className="p-5 sm:p-6">
+          <TableFooter
+            page={page}
+            pageCount={pageCount}
+            pageSize={PAGE_SIZE}
+            total={total}
+            onPageChange={setPage}
+            variant="compact"
+            className="px-0"
+          />
+        </Card>
+      ) : null}
 
       {shown ? (
         <LeaveRequestDialog

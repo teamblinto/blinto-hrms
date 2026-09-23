@@ -1,7 +1,6 @@
 import type { LeaveRequest } from '@repo/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,7 +11,6 @@ import {
   buildUser,
   LEAVE_TYPES,
   mockApi,
-  requestedUrl,
   LEAVE_REQUEST_POLICY_DEFAULTS,
 } from '@/test/api-mock';
 
@@ -78,97 +76,23 @@ function renderQueue(user = buildUser('HR'), pending: LeaveRequest[] = [buildPen
   );
 }
 
-/** The request the queue sent, once it has been sent. */
-async function sentTo(suffix: string): Promise<Record<string, unknown>> {
-  return waitFor(() => {
-    const call = vi
-      .mocked(fetch)
-      .mock.calls.find(
-        ([url, init]) => requestedUrl(url).endsWith(suffix) && init?.method === 'POST',
-      );
-
-    expect(call).toBeDefined();
-
-    const body = call?.[1]?.body;
-
-    return JSON.parse(typeof body === 'string' ? body : '{}') as Record<string, unknown>;
-  });
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('the approval queue', () => {
-  it('shows who is asking, for what, and for how long', async () => {
-    renderQueue();
-
-    expect(await screen.findByText('Nusrat Jahan')).toBeInTheDocument();
-    expect(screen.getByText('Annual Leave')).toBeInTheDocument();
-    expect(screen.getByText('Family trip')).toBeInTheDocument();
-  });
-
-  it('approves through the approve endpoint', async () => {
-    renderQueue();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
-
-    await expect(sentTo(`/leave/requests/${REQUEST_ID}/approve`)).resolves.toBeDefined();
-  });
-
-  it('asks for a reason before it will decline, because the API requires one', async () => {
+describe('the decision queue that used to live here', () => {
+  it('is gone: the manager keeps the handover and nothing that decides', async () => {
     /*
-     * A rejection with no reason is refused by the server, so sending one and surfacing the
-     * error would be a round trip to learn what the form already knows. The dialog collects
-     * it first.
+     * The decision moved to HR, and with it the queue -- to Employee Leaves, which carries
+     * the history it becomes. What is left on this page is the one leave question only the
+     * person responsible for the work can answer.
      */
-    renderQueue();
+    renderQueue(buildUser('HR'), [buildPending()]);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
-
-    const dialog = await screen.findByRole('dialog');
-
-    await userEvent.type(within(dialog).getByRole('textbox'), 'Cover is already thin that week.');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes' }));
-
-    const body = await sentTo(`/leave/requests/${REQUEST_ID}/reject`);
-
-    expect(body.comment).toBe('Cover is already thin that week.');
-  });
-
-  it('names the buttons for what they do over a cancellation', async () => {
-    /*
-     * One queue holds both kinds. "Approve" above a cancellation request reads as approving
-     * the leave -- the opposite of its effect -- so the wording changes with the row.
-     */
-    renderQueue(buildUser('HR'), [
-      buildPending({
-        // The status the server derives while a cancellation is outstanding. The row is
-        // still APPROVED underneath -- the leave is still spent and the person still away --
-        // and this is what every client reads to tell the two kinds of queue item apart.
-        status: 'CANCELLATION_REQUESTED',
-        cancellation: {
-          requestedAt: '2026-09-05T04:00:00.000Z',
-          reason: 'Trip called off.',
-          outcome: 'PENDING',
-          reviewedBy: null,
-          reviewedAt: null,
-          comment: null,
-        },
-      }),
-    ]);
-
-    expect(await screen.findByRole('button', { name: 'Cancel leave' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Keep leave' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /team operations/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Leave Requests' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
-  });
-
-  it('says so plainly when there is nothing to decide', async () => {
-    // Unlike the dashboard panel, this screen keeps its empty state: somebody who navigated
-    // here has asked the question and deserves an answer.
-    renderQueue(buildUser('HR'), []);
-
-    expect(await screen.findByText(/nothing waiting on you/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Decline' })).not.toBeInTheDocument();
   });
 });
 
