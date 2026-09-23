@@ -1,8 +1,12 @@
+import navAnnouncementsActive from '@/assets/icons/nav-announcements-active.svg';
 import navAnnouncements from '@/assets/icons/nav-announcements.svg';
 import navAttendance from '@/assets/icons/nav-attendance.svg';
+import navCalendarActive from '@/assets/icons/nav-calendar-active.svg';
 import navCalendar from '@/assets/icons/nav-calendar.svg';
+import navDashboardActive from '@/assets/icons/nav-dashboard-active.svg';
 import navDashboard from '@/assets/icons/nav-dashboard.svg';
 import navLeaveHistory from '@/assets/icons/nav-leave-history.svg';
+import navLeavesActive from '@/assets/icons/nav-leaves-active.svg';
 import navLeaves from '@/assets/icons/nav-leaves.svg';
 import navManagers from '@/assets/icons/nav-managers.svg';
 import navPermissions from '@/assets/icons/nav-permissions.svg';
@@ -93,8 +97,23 @@ export interface NavItem {
    * The 24px glyph beside the label, and the *only* thing identifying the item once the
    * sidebar is collapsed to its rail. Required for that reason: an item added without one
    * would be an unlabelled blank square rather than a missing decoration.
+   *
+   * The resting state: a grey outline, `#45474C`, as the design draws it.
    */
   icon: string;
+  /**
+   * The same glyph filled in, shown while the item is the page you are on.
+   *
+   * A second file rather than a colour applied to the first, because the design's selected
+   * icon is a different drawing: the outline becomes one solid shape in the brand blue, with
+   * the detail knocked out of it rather than stroked. No filter over the outline version
+   * produces that, and tinting an outline blue is not the same signal.
+   *
+   * Optional only because the design does not yet draw a filled version of every glyph this
+   * application needs. An item without one keeps its outline while selected; it still gets
+   * the white card and the bolder label, so it is never ambiguous which page you are on.
+   */
+  activeIcon?: string;
   /**
    * The capability that opens the entry; omitted means everyone signed in.
    *
@@ -118,7 +137,7 @@ export interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { icon: navDashboard, label: 'Dashboard', to: ROUTES.dashboard },
+  { activeIcon: navDashboardActive, icon: navDashboard, label: 'Dashboard', to: ROUTES.dashboard },
   /*
    * No notification category, deliberately. `ATTENDANCE` notifications are every clock-in
    * and clock-out in the organisation, delivered to everybody; a count of those beside this
@@ -152,7 +171,13 @@ const NAV_ITEMS: NavItem[] = [
    * pages, because they are read for different reasons: one to file and follow your own,
    * the other to see what the people you oversee asked for.
    */
-  { category: 'LEAVE', icon: navLeaves, label: 'My Leaves', to: ROUTES.leaves },
+  {
+    activeIcon: navLeavesActive,
+    category: 'LEAVE',
+    icon: navLeaves,
+    label: 'My Leaves',
+    to: ROUTES.leaves,
+  },
   /*
    * The report-scoped capability rather than `leave:read:any`, which is what opens this to a
    * manager. The page is scoped by the server: a manager sees their reports' leave, HR and
@@ -165,8 +190,15 @@ const NAV_ITEMS: NavItem[] = [
     requires: 'leave:approve:reports',
     to: ROUTES.leaveHistory,
   },
-  { category: 'CALENDAR', icon: navCalendar, label: 'Calendar', to: ROUTES.calendar },
   {
+    activeIcon: navCalendarActive,
+    category: 'CALENDAR',
+    icon: navCalendar,
+    label: 'Calendar',
+    to: ROUTES.calendar,
+  },
+  {
+    activeIcon: navAnnouncementsActive,
     category: 'ANNOUNCEMENT',
     icon: navAnnouncements,
     label: 'Announcements',

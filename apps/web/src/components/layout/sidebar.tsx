@@ -1,6 +1,7 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 
 import navLogout from '@/assets/icons/nav-logout.svg';
+import navSettingsActive from '@/assets/icons/nav-settings-active.svg';
 import navSettings from '@/assets/icons/nav-settings.svg';
 import { navItemsFor, ROUTES } from '@/app/navigation';
 import { Icon } from '@/components/ui/icon';
@@ -29,32 +30,19 @@ export interface SidebarProps {
  * The active item is a white card on the sidebar's tinted ground, which is the design's own
  * treatment and does the work an accent bar used to: white against `#fafafa` is legible from
  * the corner of the eye at any width, and it survives the collapse to a rail where a 3px bar
- * beside a centred icon would not.
+ * beside a centred icon would not. Flat white, with no shadow: the design lifts the card by
+ * contrast alone, and a shadow under a 40px pill only muddies the edge it is meant to define.
  *
- * Icons are exported Figma SVGs rendered as images, so they carry their own `#45474C`.
- * `brightness-0` is what turns that into the black the active item uses — a filter rather
- * than a second export, so every item needs exactly one asset.
+ * The measurements are the design's: 16px of padding across and 8px down, a 10px gap to the
+ * label, an 8px radius. Nothing here scales them — the sidebar is a fixed 240px column with
+ * 32px of padding, so the item is 176px wide wherever it is drawn.
  */
 function itemClass(isActive: boolean, collapsed: boolean): string {
   return cn(
     'group relative flex items-center rounded-lg transition-all duration-200 ease-out',
-    /*
-     * Tighter than the design's `px-16`, and the labels are why.
-     *
-     * The Figma sidebar carries five short words — Dashboard, Leaves, Payroll, Calendar,
-     * Announcements — while this application has eight, two of which ("Team Operations",
-     * "Leave History") are a good deal longer, and several also carry an unread count. At
-     * 16px with 16px of padding inside a 240px column they truncated to "Team Ope…", which
-     * reads as a rendering fault rather than as a design.
-     *
-     * Narrowing the padding and dropping the label a point buys the ~30px that makes every
-     * item fit whole, at a width the design fixes. The alternative was abbreviating the
-     * sections, which would have made the sidebar disagree with the page headings they lead
-     * to.
-     */
-    collapsed ? 'justify-center px-3 py-3' : 'gap-2 px-3 py-2',
+    collapsed ? 'justify-center px-3 py-3' : 'gap-2.5 px-4 py-2',
     isActive
-      ? 'bg-white font-semibold text-ink-900 shadow-card'
+      ? 'bg-white font-semibold text-ink-900'
       : 'font-normal text-ink-600 hover:bg-white/70 hover:text-ink-900',
   );
 }
@@ -95,7 +83,10 @@ export function Sidebar({ collapsed, onNavigate, open, user }: SidebarProps): Re
         'fixed inset-y-0 left-0 z-40 w-66 rounded-none p-6 shadow-float',
         'lg:sticky lg:top-[calc(var(--spacing-topbar)+1.5rem)] lg:z-auto lg:rounded-2xl lg:shadow-none',
         'lg:h-[calc(100dvh-var(--spacing-topbar)-3rem)] lg:translate-x-0',
-        collapsed ? 'lg:w-21 lg:p-3' : 'lg:w-60 lg:p-5',
+        // 240px wide with 32px of padding, which is what leaves the 176px item the design
+        // draws. The same 240 as the wordmark block in the bar above, over the same left
+        // edge, so the two read as one column.
+        collapsed ? 'lg:w-21 lg:p-3' : 'lg:w-60 lg:p-8',
         open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
       )}
     >
@@ -120,10 +111,15 @@ export function Sidebar({ collapsed, onNavigate, open, user }: SidebarProps): Re
                   {({ isActive }) => (
                     <>
                       <span className="relative flex shrink-0 items-center justify-center">
+                        {/*
+                          Filled while you are on the page, outlined otherwise -- two
+                          drawings, not one drawing tinted. An item the design has not drawn
+                          a filled version of keeps its outline and says which page you are
+                          on through the white card and the bolder label instead.
+                        */}
                         <Icon
-                          src={item.icon}
+                          src={isActive ? (item.activeIcon ?? item.icon) : item.icon}
                           size={24}
-                          className={cn(isActive && 'brightness-0')}
                         />
                         {/*
                           Collapsed, the count has nowhere to sit without covering the glyph,
@@ -176,7 +172,9 @@ export function Sidebar({ collapsed, onNavigate, open, user }: SidebarProps): Re
         deliberate rather than a slip here, because the conventional arrangement puts the
         destructive item last.
       */}
-      <div className="mt-6 flex flex-col gap-2">
+      {/* 16px apart, as the design spaces them -- twice the gap between the sections above,
+          which is what keeps these two from reading as one more section. */}
+      <div className="mt-6 flex flex-col gap-4">
         <button
           type="button"
           onClick={signOutAndLeave}
@@ -201,7 +199,7 @@ export function Sidebar({ collapsed, onNavigate, open, user }: SidebarProps): Re
         >
           {({ isActive }) => (
             <>
-              <Icon src={navSettings} size={24} className={cn(isActive && 'brightness-0')} />
+              <Icon src={isActive ? navSettingsActive : navSettings} size={24} />
               <span className={cn('text-sm', collapsed && 'lg:hidden')}>Settings</span>
             </>
           )}
