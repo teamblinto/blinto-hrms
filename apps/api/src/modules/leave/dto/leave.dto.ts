@@ -1,9 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
+import type { LeaveOutcome } from '@repo/types';
+import { LEAVE_OUTCOME_VALUES } from '@repo/types';
 import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -118,6 +121,19 @@ export class ListLeaveRequestsDto {
   @IsOptional()
   @IsEnum(LeaveRequestStatus)
   status?: LeaveRequestStatus;
+
+  /**
+   * A finer answer than `status`, and the one the history's cards send.
+   *
+   * It separates the two pairs a status cannot: leave the policy approved on the spot from
+   * leave a person in HR agreed to, and a request withdrawn while it waited from leave that
+   * had been granted and was then called off. Given, it replaces `status` rather than
+   * narrowing it, so the two can never contradict each other.
+   */
+  @ApiPropertyOptional({ enum: LEAVE_OUTCOME_VALUES })
+  @IsOptional()
+  @IsIn(LEAVE_OUTCOME_VALUES)
+  outcome?: LeaveOutcome;
 
   @ApiPropertyOptional({
     format: 'uuid',

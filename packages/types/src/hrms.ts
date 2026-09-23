@@ -444,6 +444,45 @@ export type LeaveRequestStatus =
 export type LeaveUrgency = 'REGULAR' | 'EMERGENCY';
 
 /**
+ * What became of a request, as somebody reading a history asks about it.
+ *
+ * Finer than the status, and deliberately so: the status says a request is `APPROVED`, but
+ * "the policy let it through on the spot" and "a person in HR agreed to it" are different
+ * facts about the organisation, and the same is true of a request withdrawn while it waited
+ * against leave that had been granted and was then called off. Both distinctions are already
+ * in the row -- `autoApproved`, and whether anybody had reviewed it before it was cancelled
+ * -- and this is the name for the combination so that every reader uses the same one.
+ *
+ * `DRAFT` and `CANCELLATION_REQUESTED` have no outcome of their own: a draft was never asked
+ * for, and leave with a cancellation outstanding is still approved until somebody rules on it.
+ */
+export type LeaveOutcome =
+  'PENDING' | 'AUTO_APPROVED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'WITHDRAWN';
+
+/** Every outcome, in the order a request travels through them. */
+export const LEAVE_OUTCOME_VALUES = [
+  'PENDING',
+  'AUTO_APPROVED',
+  'APPROVED',
+  'REJECTED',
+  'CANCELLED',
+  'WITHDRAWN',
+] as const satisfies readonly LeaveOutcome[];
+
+/**
+ * How a filtered history breaks down, for the cards above it.
+ *
+ * Counted by the server across the whole result rather than by the client across the page it
+ * happens to be showing: a card reading "3 pending" beside a list paged twenty at a time has
+ * to mean three in total, or it is worse than no number.
+ */
+export interface LeaveRequestSummary {
+  /** Every request the filters match, whatever became of it. */
+  total: number;
+  byOutcome: Record<LeaveOutcome, number>;
+}
+
+/**
  * One leave type's position for a user in a leave year.
  *
  * `remaining` is the number the interface shows large and `allocated` is the

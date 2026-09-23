@@ -17,8 +17,10 @@ import type {
   LateReport,
   LeaveBalance as ApiLeaveBalance,
   LeaveAutoApproval,
+  LeaveOutcome,
   LeavePolicyTier,
   LeaveRequest as ApiLeaveRequest,
+  LeaveRequestSummary,
   LeaveScore,
   LeaveType,
   NamedOption,
@@ -143,6 +145,14 @@ export interface LeaveHistoryFilters {
   search?: string | undefined;
   leaveTypeId?: string | undefined;
   status?: ApiLeaveRequest['status'] | undefined;
+  /**
+   * A finer answer than `status`, and what the cards above the history send.
+   *
+   * It separates leave the policy approved on the spot from leave HR agreed to, and a
+   * request withdrawn while it waited from leave that was granted and then called off. The
+   * server treats it as replacing `status`, not narrowing it.
+   */
+  outcome?: LeaveOutcome | undefined;
   from?: string | undefined;
   to?: string | undefined;
   /** Everybody you may see except yourself, and no drafts: the Employee Leaves page. */
@@ -195,6 +205,25 @@ export const leaveApi = {
         search: filters.search,
         leaveTypeId: filters.leaveTypeId,
         status: filters.status,
+        outcome: filters.outcome,
+        from: filters.from,
+        to: filters.to,
+        others: filters.others ? 'true' : undefined,
+      },
+    }),
+
+  /**
+   * How the same filtered history breaks down, for the cards above it.
+   *
+   * The outcome is deliberately not sent: every card is counted under the filters that are
+   * actually set, so choosing one card does not empty the others.
+   */
+  summary: (filters: LeaveHistoryFilters = {}): Promise<LeaveRequestSummary> =>
+    apiRequest('/leave/requests/summary', {
+      query: {
+        userId: filters.userId,
+        search: filters.search,
+        leaveTypeId: filters.leaveTypeId,
         from: filters.from,
         to: filters.to,
         others: filters.others ? 'true' : undefined,

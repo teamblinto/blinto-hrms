@@ -1,3 +1,4 @@
+import type { LeaveOutcome } from '@repo/types';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -18,6 +19,7 @@ import {
   useEmployees,
   useLeaveHistory,
   useLeaveRequestById,
+  useLeaveSummary,
   useLeaveTypes,
   usePendingLeaveRequests,
 } from '@/data/queries';
@@ -28,6 +30,8 @@ import { useClearLeaveNotifications } from '@/features/notifications/use-clear-s
 import { formatLongDate } from '@/lib/format';
 import { useExport } from '@/lib/use-export';
 
+import { groupByFilingDay } from './leave-day-sections';
+import { LeaveOutcomeCards } from './leave-outcome-cards';
 import { LeaveRequestDialog } from './leave-request-dialog';
 import { PendingLeaveCard } from './pending-leave-card';
 import { LeaveStatusBadge } from './leave-status-badge';
@@ -86,6 +90,8 @@ export function LeaveHistoryPage(): React.JSX.Element {
   const [search, setSearch] = useState('');
   const [leaveTypeId, setLeaveTypeId] = useState('');
   const [status, setStatus] = useState('');
+  /** The card that is pressed, and the finer filter it stands for. '' is All. */
+  const [outcome, setOutcome] = useState<LeaveOutcome | ''>('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
 
@@ -129,13 +135,35 @@ export function LeaveHistoryPage(): React.JSX.Element {
       search: search.trim() || undefined,
       leaveTypeId: leaveTypeId || undefined,
       status: (status || undefined) as LeaveHistoryFilters['status'],
+      outcome: outcome || undefined,
       from: from || undefined,
       to: to || undefined,
       others: true,
     }),
-    [page, userId, search, leaveTypeId, status, from, to],
+    [page, userId, search, leaveTypeId, status, outcome, from, to],
   );
 
+  /*
+   * The same filters the table is under, less the page and less the card itself.
+   *
+   * Without the page because a count is of the whole result, and re-counting on every page
+   * turn would make the cards flicker through numbers that never changed. Without the
+   * outcome because each card is counted as though it were the one pressed -- a row where
+   * every card but the pressed one reads zero says nothing about where to go next.
+   */
+  const summaryFilters = useMemo<LeaveHistoryFilters>(
+    () => ({
+      userId: userId || undefined,
+      search: search.trim() || undefined,
+      leaveTypeId: leaveTypeId || undefined,
+      from: from || undefined,
+      to: to || undefined,
+      others: true,
+    }),
+    [userId, search, leaveTypeId, from, to],
+  );
+
+  const summary = useLeaveSummary(summaryFilters);
   const history = useLeaveHistory(filters);
   const requests = (history.data?.items ?? []).map(toLeaveRequest);
   /*
@@ -155,7 +183,9 @@ export function LeaveHistoryPage(): React.JSX.Element {
     setPage(1);
   }
 
-  const filtered = Boolean(userId || search || leaveTypeId || status || from || to);
+  const filtered = Boolean(userId || search || leaveTypeId || status || outcome || from || to);
+  /** The page of rows under the day each was filed on. */
+  const sections = groupByFilingDay(requests);
 
   return (
     <>
@@ -288,6 +318,7 @@ export function LeaveHistoryPage(): React.JSX.Element {
                   setSearch('');
                   setLeaveTypeId('');
                   setStatus('');
+                  setOutcome('');
                   setFrom('');
                   setTo('');
                 });
@@ -298,6 +329,20 @@ export function LeaveHistoryPage(): React.JSX.Element {
           </div>
         ) : null}
       </Card>
+
+      {/*
+        What the filtered history is made of, and a way into each part of it. Above the table
+        rather than inside it, because pressing one changes what the table holds.
+      */}
+      <LeaveOutcomeCards
+        summary={summary.data}
+        selected={outcome}
+        onSelect={(next) => {
+          narrow(() => {
+            setOutcome(next);
+          });
+        }}
+      />
 
       <Card className="flex flex-col gap-5 p-5 sm:p-6">
         <SectionHeading
@@ -340,59 +385,80 @@ export function LeaveHistoryPage(): React.JSX.Element {
           />
         ) : (
           <>
-            <DataTable
-              label="Leave history"
-              minWidth={900}
-              head={
-                <TableHeadRow>
-                  <Th variant="caps">Employee</Th>
-                  <Th variant="caps">Leave Type</Th>
-                  <Th variant="caps">Dates</Th>
-                  <Th variant="caps">Days</Th>
-                  <Th variant="caps">Applied</Th>
-                  <Th variant="caps">Status</Th>
-                  <Th variant="caps">Details</Th>
-                </TableHeadRow>
-              }
-            >
-              {requests.map((request) => (
-                <TableRow key={request.id}>
-                  <Td label="Employee">
-                    <strong className="font-semibold text-ink-800">{request.employeeName}</strong>
-                  </Td>
-                  <Td label="Leave type">{request.label}</Td>
-                  <Td label="Dates" className="whitespace-nowrap">
-                    {request.startDate === request.endDate
-                      ? formatLongDate(request.startDate)
-                      : `${formatLongDate(request.startDate)} – ${formatLongDate(request.endDate)}`}
-                  </Td>
-                  <Td label="Days" className="tabular-nums">
-                    {request.durationDays}
-                  </Td>
-                  <Td label="Applied" className="text-ink-400">
-                    {formatLongDate(request.appliedOn)}
-                  </Td>
-                  <Td label="Status">
-                    <LeaveStatusBadge status={request.status} />
-                  </Td>
-                  <Td>
-                    {/*
-                      A button rather than a clickable row: a `tr` with an `onClick` cannot be
-                      reached from the keyboard, and this is the same control My Leaves puts
-                      at the end of its own rows.
-                    */}
-                    <IconButton
-                      label={`View ${request.employeeName}'s ${request.label} request`}
-                      onClick={() => {
-                        setOpenRequest(request);
-                      }}
-                    >
-                      <Icon src={eyeIcon} size={18} />
-                    </IconButton>
-                  </Td>
-                </TableRow>
-              ))}
-            </DataTable>
+            {/*
+              One table per day, under a heading naming the day.
+
+              A heading row inside a single table would be a `tr` that is not a row of data,
+              which a screen reader reads as an empty record and a sort would scatter. Separate
+              tables keep each section a table of its own, and the page's own order -- newest
+              filed first -- is what puts them in sequence.
+            */}
+            {sections.map((section) => (
+              <div key={section.label} className="flex flex-col gap-3">
+                <h3 className="flex items-baseline gap-2 text-sm font-bold text-ink-800">
+                  {section.label}
+                  <span className="text-xs font-normal text-ink-400">
+                    {`${String(section.requests.length)} ${section.requests.length === 1 ? 'request' : 'requests'}`}
+                  </span>
+                </h3>
+
+                <DataTable
+                  label={`Leave filed ${section.label.toLowerCase()}`}
+                  minWidth={900}
+                  head={
+                    <TableHeadRow>
+                      <Th variant="caps">Employee</Th>
+                      <Th variant="caps">Leave Type</Th>
+                      <Th variant="caps">Dates</Th>
+                      <Th variant="caps">Days</Th>
+                      <Th variant="caps">Applied</Th>
+                      <Th variant="caps">Status</Th>
+                      <Th variant="caps">Details</Th>
+                    </TableHeadRow>
+                  }
+                >
+                  {section.requests.map((request) => (
+                    <TableRow key={request.id}>
+                      <Td label="Employee">
+                        <strong className="font-semibold text-ink-800">
+                          {request.employeeName}
+                        </strong>
+                      </Td>
+                      <Td label="Leave type">{request.label}</Td>
+                      <Td label="Dates" className="whitespace-nowrap">
+                        {request.startDate === request.endDate
+                          ? formatLongDate(request.startDate)
+                          : `${formatLongDate(request.startDate)} – ${formatLongDate(request.endDate)}`}
+                      </Td>
+                      <Td label="Days" className="tabular-nums">
+                        {request.durationDays}
+                      </Td>
+                      <Td label="Applied" className="text-ink-400">
+                        {formatLongDate(request.appliedOn)}
+                      </Td>
+                      <Td label="Status">
+                        <LeaveStatusBadge status={request.status} />
+                      </Td>
+                      <Td>
+                        {/*
+                          A button rather than a clickable row: a `tr` with an `onClick`
+                          cannot be reached from the keyboard, and this is the same control
+                          My Leaves puts at the end of its own rows.
+                        */}
+                        <IconButton
+                          label={`View ${request.employeeName}'s ${request.label} request`}
+                          onClick={() => {
+                            setOpenRequest(request);
+                          }}
+                        >
+                          <Icon src={eyeIcon} size={18} />
+                        </IconButton>
+                      </Td>
+                    </TableRow>
+                  ))}
+                </DataTable>
+              </div>
+            ))}
 
             <TableFooter
               page={page}

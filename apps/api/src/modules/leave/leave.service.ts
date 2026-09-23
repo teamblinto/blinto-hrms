@@ -9,11 +9,13 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import type {
   LeaveBalance,
+  LeaveOutcome,
+  LeaveRequestSummary,
   LeaveType,
   LeaveEntitlementBreakdown,
   LeaveRequest as LeaveRequestResponse,
 } from '@repo/types';
-import { leaveApprovalScope, Permission } from '@repo/types';
+import { LEAVE_OUTCOME_VALUES, leaveApprovalScope, Permission } from '@repo/types';
 import {
   DataSource,
   ILike,
@@ -142,12 +144,50 @@ export interface ListLeaveRequestsOptions {
   /** A name fragment, matched case-insensitively against first and last names. */
   search?: string | undefined;
   status?: LeaveRequestStatus | undefined;
+  /**
+   * A finer answer than `status`, and the one the history's cards are built from.
+   *
+   * Given, it replaces `status` entirely rather than narrowing it: the two would otherwise
+   * be able to contradict each other, and an outcome already names a status.
+   */
+  outcome?: LeaveOutcome | undefined;
   leaveTypeId?: string | undefined;
   /** Inclusive window, matched by overlap. Either end stands on its own. */
   from?: string | undefined;
   to?: string | undefined;
   page: number;
   pageSize: number;
+}
+
+/**
+ * The rows one outcome covers.
+ *
+ * Stated once, here, because the same rule has to decide which requests a card counts and
+ * which requests clicking it lists -- and a card whose number disagrees with the rows it
+ * opens is worse than no card.
+ *
+ * Both of the pairs are told apart by a column that is already there. Approved leave carries
+ * `autoApproved`, which says whether the policy let it through or a person agreed to it. And
+ * `reviewedAt` is set the moment anything is decided, the policy's own approvals included, so
+ * on a cancelled row it answers "had this ever been granted": a request cancelled before
+ * anybody ruled on it was withdrawn, and one cancelled afterwards was leave somebody had
+ * already been told they were having.
+ */
+export function outcomeWhere(outcome: LeaveOutcome): FindOptionsWhere<LeaveRequestEntity> {
+  switch (outcome) {
+    case 'PENDING':
+      return { status: LeaveRequestStatus.PENDING };
+    case 'AUTO_APPROVED':
+      return { status: LeaveRequestStatus.APPROVED, autoApproved: true };
+    case 'APPROVED':
+      return { status: LeaveRequestStatus.APPROVED, autoApproved: false };
+    case 'REJECTED':
+      return { status: LeaveRequestStatus.REJECTED };
+    case 'CANCELLED':
+      return { status: LeaveRequestStatus.CANCELLED, reviewedAt: Not(IsNull()) };
+    case 'WITHDRAWN':
+      return { status: LeaveRequestStatus.CANCELLED, reviewedAt: IsNull() };
+  }
 }
 
 const REQUEST_RELATIONS = {
@@ -400,11 +440,13 @@ export class LeaveService {
           : others
             ? { userId: Not(others) }
             : {}),
-      ...(options.status
-        ? { status: options.status }
-        : others
-          ? { status: Not(LeaveRequestStatus.DRAFT) }
-          : {}),
+      ...(options.outcome
+        ? outcomeWhere(options.outcome)
+        : options.status
+          ? { status: options.status }
+          : others
+            ? { status: Not(LeaveRequestStatus.DRAFT) }
+            : {}),
       ...(options.leaveTypeId ? { leaveTypeId: options.leaveTypeId } : {}),
       ...(options.to ? { startDate: LessThanOrEqual(options.to) } : {}),
       ...(options.from ? { endDate: MoreThanOrEqual(options.from) } : {}),
@@ -440,6 +482,36 @@ export class LeaveService {
     });
 
     return { items: items.map(toLeaveRequestResponse), total };
+  }
+
+  /**
+   * How the same filtered history breaks down, for the cards that sit above it.
+   *
+   * Counted here rather than on the page the client is showing, which is the whole reason it
+   * exists: a card saying "3 pending" above a list paged twenty at a time has to mean three
+   * in total. Each outcome is counted with the caller's own filters applied except the
+   * outcome itself, so the numbers say what clicking each card would produce.
+   *
+   * Six counts rather than one grouped query, because the filter can be a name search -- an
+   * OR across two columns expressed as two `where` objects -- and counting each outcome
+   * through exactly the same builder the list uses is what stops a card disagreeing with the
+   * rows it opens.
+   */
+  async summary(options: ListLeaveRequestsOptions): Promise<LeaveRequestSummary> {
+    const counts = await Promise.all(
+      LEAVE_OUTCOME_VALUES.map(async (outcome) => {
+        const { total } = await this.list({ ...options, outcome, page: 1, pageSize: 1 });
+
+        return [outcome, total] as const;
+      }),
+    );
+
+    const byOutcome = Object.fromEntries(counts) as LeaveRequestSummary['byOutcome'];
+
+    return {
+      total: Object.values(byOutcome).reduce((sum, count) => sum + count, 0),
+      byOutcome,
+    };
   }
 
   /**

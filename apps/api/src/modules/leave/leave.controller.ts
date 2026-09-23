@@ -24,6 +24,7 @@ import {
 import type {
   LeaveBalance,
   LeaveRequest,
+  LeaveRequestSummary,
   LeaveScore,
   LeaveType,
   PaginatedResponse,
@@ -123,6 +124,7 @@ export class LeaveController {
       othersThan: query.others ? actor.id : undefined,
       search: query.search,
       status: query.status,
+      outcome: query.outcome,
       leaveTypeId: query.leaveTypeId,
       from: query.from,
       to: query.to,
@@ -137,6 +139,34 @@ export class LeaveController {
       pageSize: query.pageSize,
       totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
     };
+  }
+
+  /*
+   * Ahead of `requests/:id`, which would otherwise take "summary" for an identifier. Every
+   * literal route in this controller sits above the parameterised ones for that reason.
+   */
+  @Get('requests/summary')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiOperation({
+    summary: 'How the same filtered history breaks down by outcome',
+    description:
+      'The numbers on the cards above the history, counted across the whole result rather than the page being shown. Scoped exactly as the list is: the counts can never include a request the caller could not open.',
+  })
+  async summary(
+    @Query() query: ListLeaveRequestsDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<LeaveRequestSummary> {
+    return this.leave.summary({
+      userId: query.userId,
+      visibleUserIds: (await this.leave.visibleUserIds(actor)) ?? undefined,
+      othersThan: query.others ? actor.id : undefined,
+      search: query.search,
+      leaveTypeId: query.leaveTypeId,
+      from: query.from,
+      to: query.to,
+      page: 1,
+      pageSize: 1,
+    });
   }
 
   @Get('requests/export')

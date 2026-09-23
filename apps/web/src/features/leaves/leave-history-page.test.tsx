@@ -62,6 +62,7 @@ function renderHistory(
     }),
   ],
   path = '/leave-history',
+  extraRoutes: Record<string, unknown> = {},
 ): void {
   mockApi({
     user: typeof role === 'string' ? buildUser(role) : role,
@@ -77,6 +78,7 @@ function renderHistory(
       '/leave/requests/req-1/approve': request('req-1', MUKTA, 'APPROVED'),
       '/leave/requests/req-1/reject': request('req-1', MUKTA, 'REJECTED'),
       '/leave/requests/req-2': request('req-2', ANWAR, 'CANCELLED'),
+      ...extraRoutes,
     },
   });
 
@@ -105,8 +107,129 @@ function leaveRequestUrls(): string[] {
     .filter((url) => url.includes('/leave/requests'));
 }
 
+/** An ISO instant a whole number of days before now, for the day sections. */
+function daysBefore(days: number): string {
+  const when = new Date();
+  when.setDate(when.getDate() - days);
+  when.setHours(9, 0, 0, 0);
+
+  return when.toISOString();
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('the cards above the history', () => {
+  const SUMMARY = {
+    total: 12,
+    byOutcome: {
+      PENDING: 3,
+      AUTO_APPROVED: 4,
+      APPROVED: 2,
+      REJECTED: 1,
+      CANCELLED: 1,
+      WITHDRAWN: 1,
+    },
+  };
+
+  it('counts every outcome, including the two a status cannot tell apart', async () => {
+    /*
+     * "Auto approved" and "Approved by HR" are both `APPROVED` in the database, and
+     * "Withdrawn" and "Cancelled" are both `CANCELLED` -- but they are four different things
+     * to somebody reading a history, so they are four different cards.
+     */
+    renderHistory('HR', undefined, '/leave-history', { '/leave/requests/summary': SUMMARY });
+
+    const cards = await screen.findByRole('group', { name: /what became of the request/i });
+
+    // Awaited: the cards are drawn before the counts arrive, showing a dash until they do.
+    await waitFor(() => {
+      expect(within(cards).getByRole('button', { name: /auto approved/i })).toHaveTextContent('4');
+    });
+    expect(within(cards).getByRole('button', { name: /approved by hr/i })).toHaveTextContent('2');
+    expect(within(cards).getByRole('button', { name: /withdrawn/i })).toHaveTextContent('1');
+    expect(within(cards).getByRole('button', { name: /^12All/ })).toBeInTheDocument();
+  });
+
+  it('narrows the table to the card that was pressed, and back again', async () => {
+    const user = userEvent.setup();
+    renderHistory('HR', undefined, '/leave-history', { '/leave/requests/summary': SUMMARY });
+
+    const cards = await screen.findByRole('group', { name: /what became of the request/i });
+    const pending = within(cards).getByRole('button', { name: /pending/i });
+
+    await user.click(pending);
+
+    await waitFor(() => {
+      expect(leaveRequestUrls().at(-1)).toMatch(/outcome=PENDING/);
+    });
+    expect(pending).toHaveAttribute('aria-pressed', 'true');
+
+    // Pressing it again is the way back: the row of cards is its own "show everything".
+    await user.click(pending);
+
+    await waitFor(() => {
+      expect(leaveRequestUrls().at(-1)).not.toMatch(/outcome=/);
+    });
+  });
+
+  it('counts under the other filters but not under the chosen card', async () => {
+    /*
+     * A card is counted as though it were the one pressed, so the row never collapses to a
+     * single non-zero number that says nothing about where to go next. The summary request
+     * therefore carries every filter except the outcome.
+     */
+    const user = userEvent.setup();
+    renderHistory('HR', undefined, '/leave-history', { '/leave/requests/summary': SUMMARY });
+
+    const cards = await screen.findByRole('group', { name: /what became of the request/i });
+
+    await user.click(within(cards).getByRole('button', { name: /rejected/i }));
+
+    await waitFor(() => {
+      expect(leaveRequestUrls().at(-1)).toMatch(/outcome=REJECTED/);
+    });
+
+    const summaryUrls = leaveRequestUrls().filter((url) => url.includes('/requests/summary'));
+
+    expect(summaryUrls).not.toHaveLength(0);
+    expect(summaryUrls.every((url) => !url.includes('outcome='))).toBe(true);
+  });
+});
+
+describe('the history by the day each request was filed', () => {
+  it('puts today, yesterday and two days ago under headings of their own', async () => {
+    /*
+     * The list is already ordered newest-filed-first, so the sections fall out of the order
+     * the rows are in. A day nothing was filed on gets no heading rather than an empty one --
+     * here, nothing was filed yesterday.
+     */
+    renderHistory('HR', [
+      { ...request('req-1', MUKTA, 'APPROVED'), appliedAt: daysBefore(0) },
+      { ...request('req-2', ANWAR, 'PENDING'), appliedAt: daysBefore(2) },
+      { ...request('req-3', MUKTA, 'REJECTED'), appliedAt: daysBefore(30) },
+    ]);
+
+    expect(await screen.findByRole('heading', { name: /^Today/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^2 days ago/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Earlier/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^Yesterday/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps each day’s requests under its own heading', async () => {
+    renderHistory('HR', [
+      { ...request('req-1', MUKTA, 'APPROVED'), appliedAt: daysBefore(0) },
+      { ...request('req-2', ANWAR, 'PENDING'), appliedAt: daysBefore(1) },
+    ]);
+
+    expect(await screen.findByRole('table', { name: 'Leave filed today' })).toBeInTheDocument();
+
+    const yesterday = screen.getByRole('table', { name: 'Leave filed yesterday' });
+
+    expect(within(yesterday).getByRole('cell', { name: 'Anwar Hossain' })).toBeInTheDocument();
+    expect(within(yesterday).queryByRole('cell', { name: 'Mukta Rahman' })).not.toBeInTheDocument();
+  });
 });
 
 describe('the organisation’s leave history', () => {
