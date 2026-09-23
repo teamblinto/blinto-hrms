@@ -512,6 +512,18 @@ export function mockApi(options: MockOptions = {}): void {
     '/leave/balances/me': buildDashboard().balances,
     '/leave/requests': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
     '/leave/requests/pending': [],
+    // Nothing, in the shape the cards above the history read. A test about the cards fills it.
+    '/leave/requests/summary': {
+      total: 0,
+      byOutcome: {
+        PENDING: 0,
+        AUTO_APPROVED: 0,
+        APPROVED: 0,
+        REJECTED: 0,
+        CANCELLED: 0,
+        WITHDRAWN: 0,
+      },
+    },
     '/configuration/leave-types': LEAVE_TYPES,
     '/configuration/employee-types': EMPLOYEE_TYPES,
     // Reminders on, with a bot configured: the interesting screens are the ones that say

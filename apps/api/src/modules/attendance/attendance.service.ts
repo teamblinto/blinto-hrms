@@ -516,7 +516,7 @@ export class AttendanceService {
 
   /** Whether this actor is the named manager of this employee, for a read the guard cannot judge. */
   async manages(actor: { id: string }, employeeId: string): Promise<boolean> {
-    return mayManage(actor.id, await this.users.routeLeaveFor(employeeId));
+    return mayManage(actor.id, employeeId, await this.users.managerIdOf(employeeId));
   }
 
   private async assertManages(actor: { id: string }, employeeId: string): Promise<void> {

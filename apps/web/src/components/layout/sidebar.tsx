@@ -4,7 +4,8 @@ import navLogout from '@/assets/icons/nav-logout.svg';
 import navSettings from '@/assets/icons/nav-settings.svg';
 import { navItemsFor, ROUTES } from '@/app/navigation';
 import { Icon } from '@/components/ui/icon';
-import { useNotificationCounts } from '@/data/queries';
+import { usePendingLeaveRequests, useNotificationCounts } from '@/data/queries';
+import { can } from '@/features/auth/permissions';
 import { useSession } from '@/features/auth/session-context';
 import type { CurrentUser } from '@/data/types';
 import { cn } from '@/lib/cn';
@@ -60,6 +61,16 @@ function itemClass(isActive: boolean, collapsed: boolean): string {
 
 export function Sidebar({ collapsed, onNavigate, open, user }: SidebarProps): React.JSX.Element {
   const counts = useNotificationCounts();
+  /*
+   * Leave waiting on this reader, counted beside Employee Leaves.
+   *
+   * Asked only of somebody who decides leave: a line manager reaches that page but has no
+   * queue, and the endpoint would answer them with an empty list anyway. The number is the
+   * queue itself rather than unread notifications, so reading My Leaves does not empty it
+   * and a request filed while the tab sat open still shows up -- the live stream invalidates
+   * it the moment the notification lands.
+   */
+  const queue = usePendingLeaveRequests(can(user, 'leave:approve'));
   const { signOut } = useSession();
   const navigate = useNavigate();
 
@@ -92,6 +103,8 @@ export function Sidebar({ collapsed, onNavigate, open, user }: SidebarProps): Re
         <ul className="flex flex-col gap-2">
           {navItemsFor(user).map((item) => {
             const unread = item.category ? (counts.data?.byCategory[item.category] ?? 0) : 0;
+            const waiting = item.badge === 'LEAVE_QUEUE' ? (queue.data?.length ?? 0) : 0;
+            const count = item.badge ? waiting : unread;
 
             return (
               <li key={item.to}>
@@ -118,7 +131,7 @@ export function Sidebar({ collapsed, onNavigate, open, user }: SidebarProps): Re
                           is the part that matters at this width; the number returns with the
                           label.
                         */}
-                        {collapsed && unread > 0 ? (
+                        {collapsed && count > 0 ? (
                           <span
                             aria-hidden="true"
                             className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-brand-500 ring-2 ring-surface-muted"
@@ -130,17 +143,20 @@ export function Sidebar({ collapsed, onNavigate, open, user }: SidebarProps): Re
                         {item.label}
                       </span>
 
-                      {/* Unread in this section. Cleared by visiting the page, which is what
-                          the number is claiming there is a reason to do. */}
-                      {unread > 0 ? (
+                      {/* Unread in this section, or -- on Employee Leaves -- the requests
+                          waiting to be decided. Either way it is claiming there is a reason
+                          to open the page, and opening the page is what retires it. */}
+                      {count > 0 ? (
                         <span
-                          aria-label={`${String(unread)} unread`}
+                          aria-label={
+                            item.badge ? `${String(count)} waiting` : `${String(count)} unread`
+                          }
                           className={cn(
                             'flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-500 px-1.5 text-xs font-bold text-white shadow-brand',
                             collapsed && 'lg:hidden',
                           )}
                         >
-                          {unread > 9 ? '9+' : unread}
+                          {count > 9 ? '9+' : count}
                         </span>
                       ) : null}
                     </>

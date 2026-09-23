@@ -44,10 +44,8 @@ function matches(where: Record<string, unknown>, candidate: object): boolean {
 function harnessFor(
   people: Row[],
   overrides: Override[] = [],
-  route:
-    { to: 'MANAGER'; managerUserId: string } | { to: 'SELF'; userId: string } | { to: 'HR' } = {
-    to: 'HR',
-  },
+  route: { to: 'SELF'; userId: string } | { to: 'ADMIN' } | { to: 'HR' } = { to: 'HR' },
+  managerUserId: string | null = null,
 ): NotificationAudienceService {
   return new NotificationAudienceService(
     {
@@ -58,7 +56,10 @@ function harnessFor(
       find: ({ where }: { where: Record<string, unknown> }) =>
         Promise.resolve(overrides.filter((row) => row.permission === where.permission)),
     } as never,
-    { routeLeaveFor: () => Promise.resolve(route) } as never,
+    {
+      routeLeaveFor: () => Promise.resolve(route),
+      managerIdOf: () => Promise.resolve(managerUserId),
+    } as never,
   );
 }
 
@@ -124,18 +125,22 @@ describe('who holds a capability', () => {
 });
 
 describe('who is told about a leave request', () => {
-  it('is the manager alone when the request routes to one', async () => {
+  it('is everybody who decides leave, and not the line manager', async () => {
     /*
-     * The narrowing the reporting line is for. Telling every `leave:approve` holder instead
-     * is correct in the sense that they can all see it, and wrong in the sense that matters:
-     * five people pinged for a decision belonging to one is how a bell gets ignored.
+     * The decision is HR's, so HR is who is asked. The manager is told too -- see the
+     * overseers below -- but asking somebody for a decision they cannot give is the fastest
+     * way to teach them to ignore the bell.
      */
-    const audience = harnessFor([ADMIN, HR, EMPLOYEE], [], {
-      to: 'MANAGER',
-      managerUserId: 'manager-1',
-    });
+    const audience = harnessFor([ADMIN, HR, EMPLOYEE], [], { to: 'HR' }, 'manager-1');
 
-    await expect(audience.leaveApprovers('report-1')).resolves.toEqual(['manager-1']);
+    await expect(audience.leaveApprovers('report-1')).resolves.toEqual(['admin', 'hr']);
+  });
+
+  it('is the administrators alone for the request of somebody who decides leave', async () => {
+    // An HR user's own leave cannot be waved through by the colleague sitting next to them.
+    const audience = harnessFor([ADMIN, HR, EMPLOYEE], [], { to: 'ADMIN' });
+
+    await expect(audience.leaveApprovers('hr')).resolves.toEqual(['admin']);
   });
 
   it('tells only the person themselves when they are their own manager', async () => {
@@ -156,6 +161,21 @@ describe('who is told about a leave request', () => {
     const audience = harnessFor([ADMIN, HR], [], { to: 'HR' });
 
     await expect(audience.leaveApprovers('hr')).resolves.toEqual(['admin']);
+  });
+
+  it('tells the line manager as well as HR, though only HR is asked to act', async () => {
+    /*
+     * The whole point of the wider list: a manager who never heard that somebody reporting
+     * to them had asked for a week away cannot plan around it, and it is their handover
+     * question to answer once it is granted.
+     */
+    const audience = harnessFor([ADMIN, HR, EMPLOYEE], [], { to: 'HR' }, 'manager-1');
+
+    await expect(audience.leaveOverseers('report-1')).resolves.toEqual([
+      'admin',
+      'hr',
+      'manager-1',
+    ]);
   });
 });
 

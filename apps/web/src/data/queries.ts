@@ -256,6 +256,22 @@ export function useLeaveHistory(filters: LeaveHistoryFilters) {
 }
 
 /**
+ * The counts on the cards above the history.
+ *
+ * Kept as a query of its own rather than derived from the page below it, because the page is
+ * twenty rows of a result that may be hundreds: a card has to count the whole thing or it is
+ * saying something untrue.
+ */
+export function useLeaveSummary(filters: LeaveHistoryFilters, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'requests', 'summary', filters],
+    queryFn: () => leaveApi.summary(filters),
+    placeholderData: (previous) => previous,
+    enabled,
+  });
+}
+
+/**
  * One request by id, for a page opened on it -- from a notification, say -- so the dialog
  * can show it without waiting for it to turn up in a list it may not be on the first page of.
  */
@@ -480,9 +496,7 @@ export function useReviewLeaveRequest() {
           : leaveApi.rejectCancellation(id, comment ?? '');
       }
 
-      return decision === 'approve'
-        ? leaveApi.approve(id, comment)
-        : leaveApi.reject(id, comment ?? '');
+      return decision === 'approve' ? leaveApi.approve(id) : leaveApi.reject(id, comment ?? '');
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.leave });

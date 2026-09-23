@@ -1,7 +1,7 @@
 import type { NotificationCategory } from '@repo/types';
 import { useEffect, useRef } from 'react';
 
-import { useMarkNotificationsRead, useNotificationCounts } from '@/data/queries';
+import { useMarkNotificationsRead, useNotificationCounts, useNotifications } from '@/data/queries';
 
 /**
  * Clears a section's backlog once, when its page is opened.
@@ -44,4 +44,52 @@ export function useClearSection(category: NotificationCategory): void {
       markRead.mutate({ category });
     }
   }, [loaded, unread, category, markRead]);
+}
+
+/**
+ * Retires the leave notifications that point at the requests a page is actually showing.
+ *
+ * `useClearSection` clears a whole category, which was right while one page stood for one
+ * section. Leave now has three -- your own, the ones you decide, the ones you oversee -- and
+ * clearing the category from any one of them retired the lot. Opening My Leaves marked every
+ * notification about everybody else's leave as read *and seen*, so the bell badge and the
+ * sidebar count for requests the reader had never looked at both disappeared on the way past:
+ * six leave notifications delivered, none of them ever counted.
+ *
+ * So a page clears only what it put on screen, matched by the request each notification
+ * names. Whatever it did not show stays unread, which is the whole point of the number.
+ */
+export function useClearLeaveNotifications(requestIds: readonly string[]): void {
+  const notifications = useNotifications('LEAVE');
+  const markRead = useMarkNotificationsRead();
+  // What has already been sent, so the refetch that follows does not send it again.
+  const cleared = useRef(new Set<string>());
+
+  const items = notifications.data;
+  // A string, because a fresh array on every render would re-run the effect forever.
+  const shown = requestIds.join(' ');
+
+  useEffect(() => {
+    const onScreen = new Set(shown ? shown.split(' ') : []);
+    const ids = (items ?? [])
+      .filter(
+        (item) =>
+          item.readAt === null &&
+          item.entityType === 'leave_request' &&
+          item.entityId !== null &&
+          onScreen.has(item.entityId) &&
+          !cleared.current.has(item.id),
+      )
+      .map((item) => item.id);
+
+    if (ids.length === 0) {
+      return;
+    }
+
+    for (const id of ids) {
+      cleared.current.add(id);
+    }
+
+    markRead.mutate({ ids });
+  }, [items, shown, markRead]);
 }

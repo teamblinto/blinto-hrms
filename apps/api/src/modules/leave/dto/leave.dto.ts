@@ -1,9 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
+import type { LeaveOutcome } from '@repo/types';
+import { LEAVE_OUTCOME_VALUES } from '@repo/types';
 import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -119,6 +122,19 @@ export class ListLeaveRequestsDto {
   @IsEnum(LeaveRequestStatus)
   status?: LeaveRequestStatus;
 
+  /**
+   * A finer answer than `status`, and the one the history's cards send.
+   *
+   * It separates the two pairs a status cannot: leave the policy approved on the spot from
+   * leave a person in HR agreed to, and a request withdrawn while it waited from leave that
+   * had been granted and was then called off. Given, it replaces `status` rather than
+   * narrowing it, so the two can never contradict each other.
+   */
+  @ApiPropertyOptional({ enum: LEAVE_OUTCOME_VALUES })
+  @IsOptional()
+  @IsIn(LEAVE_OUTCOME_VALUES)
+  outcome?: LeaveOutcome;
+
   @ApiPropertyOptional({
     format: 'uuid',
     description: 'Restrict to one employee. Requires permission to read others.',
@@ -166,6 +182,27 @@ export class ListLeaveRequestsDto {
   @IsOptional()
   @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
   to?: string;
+
+  /**
+   * When the request was *filed*, which is a different question from when the leave is.
+   *
+   * `from` and `to` above are about the absence -- which days somebody is away. These two
+   * are about the paperwork, and they are what the day sections on the employee-leaves page
+   * are built from: "everything filed today" is a window on `appliedAt`, not on the leave.
+   *
+   * Full instants rather than dates, because the boundary is midnight in the reader's own
+   * timezone and the server stores UTC. `filedFrom` is inclusive and `filedTo` exclusive, so
+   * consecutive days can be asked for without a request landing in both or in neither.
+   */
+  @ApiPropertyOptional({ format: 'date-time', example: '2026-09-23T00:00:00.000Z' })
+  @IsOptional()
+  @IsDateString({ strict: false }, { message: 'must be an ISO date-time' })
+  filedFrom?: string;
+
+  @ApiPropertyOptional({ format: 'date-time', example: '2026-09-24T00:00:00.000Z' })
+  @IsOptional()
+  @IsDateString({ strict: false }, { message: 'must be an ISO date-time' })
+  filedTo?: string;
 }
 
 export class LeaveYearDto {
