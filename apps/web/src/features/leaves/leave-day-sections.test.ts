@@ -68,4 +68,28 @@ describe('grouping a page of requests by the day they were filed', () => {
   it('has nothing to say about an empty page', () => {
     expect(groupByFilingDay([], NOW)).toEqual([]);
   });
+
+  it('gives each day a colour, quieter the older it is', () => {
+    /*
+     * The cards are otherwise identical, so the colour is the only thing telling one day's
+     * heading from another's while scrolling. Today is the one that carries the brand blue;
+     * everything past the three named days shares the quietest tone.
+     */
+    const sections = groupByFilingDay(
+      [
+        filedAt('2026-09-23T09:00:00', 'a'),
+        filedAt('2026-09-22T09:00:00', 'b'),
+        filedAt('2026-09-21T09:00:00', 'c'),
+        filedAt('2026-06-01T09:00:00', 'd'),
+      ],
+      NOW,
+    );
+
+    expect(sections.map((section) => section.tone)).toEqual([
+      'text-brand-700',
+      'text-ink-900',
+      'text-ink-600',
+      'text-ink-400',
+    ]);
+  });
 });

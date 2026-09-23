@@ -383,95 +383,111 @@ export function LeaveHistoryPage(): React.JSX.Element {
                 : 'No leave has been requested yet.'
             }
           />
-        ) : (
-          <>
-            {/*
-              One table per day, under a heading naming the day.
-
-              A heading row inside a single table would be a `tr` that is not a row of data,
-              which a screen reader reads as an empty record and a sort would scatter. Separate
-              tables keep each section a table of its own, and the page's own order -- newest
-              filed first -- is what puts them in sequence.
-            */}
-            {sections.map((section) => (
-              <div key={section.label} className="flex flex-col gap-3">
-                <h3 className="flex items-baseline gap-2 text-sm font-bold text-ink-800">
-                  {section.label}
-                  <span className="text-xs font-normal text-ink-400">
-                    {`${String(section.requests.length)} ${section.requests.length === 1 ? 'request' : 'requests'}`}
-                  </span>
-                </h3>
-
-                <DataTable
-                  label={`Leave filed ${section.label.toLowerCase()}`}
-                  minWidth={900}
-                  head={
-                    <TableHeadRow>
-                      <Th variant="caps">Employee</Th>
-                      <Th variant="caps">Leave Type</Th>
-                      <Th variant="caps">Dates</Th>
-                      <Th variant="caps">Days</Th>
-                      <Th variant="caps">Applied</Th>
-                      <Th variant="caps">Status</Th>
-                      <Th variant="caps">Details</Th>
-                    </TableHeadRow>
-                  }
-                >
-                  {section.requests.map((request) => (
-                    <TableRow key={request.id}>
-                      <Td label="Employee">
-                        <strong className="font-semibold text-ink-800">
-                          {request.employeeName}
-                        </strong>
-                      </Td>
-                      <Td label="Leave type">{request.label}</Td>
-                      <Td label="Dates" className="whitespace-nowrap">
-                        {request.startDate === request.endDate
-                          ? formatLongDate(request.startDate)
-                          : `${formatLongDate(request.startDate)} – ${formatLongDate(request.endDate)}`}
-                      </Td>
-                      <Td label="Days" className="tabular-nums">
-                        {request.durationDays}
-                      </Td>
-                      <Td label="Applied" className="text-ink-400">
-                        {formatLongDate(request.appliedOn)}
-                      </Td>
-                      <Td label="Status">
-                        <LeaveStatusBadge status={request.status} />
-                      </Td>
-                      <Td>
-                        {/*
-                          A button rather than a clickable row: a `tr` with an `onClick`
-                          cannot be reached from the keyboard, and this is the same control
-                          My Leaves puts at the end of its own rows.
-                        */}
-                        <IconButton
-                          label={`View ${request.employeeName}'s ${request.label} request`}
-                          onClick={() => {
-                            setOpenRequest(request);
-                          }}
-                        >
-                          <Icon src={eyeIcon} size={18} />
-                        </IconButton>
-                      </Td>
-                    </TableRow>
-                  ))}
-                </DataTable>
-              </div>
-            ))}
-
-            <TableFooter
-              page={page}
-              pageCount={pageCount}
-              pageSize={PAGE_SIZE}
-              total={total}
-              onPageChange={setPage}
-              variant="compact"
-              className="px-0"
-            />
-          </>
-        )}
+        ) : null}
       </Card>
+
+      {/*
+        One card per day, each holding the requests filed on it.
+
+        A card is the page's unit of "one thing to read", and the days are separate things:
+        what came in today is a different question from what came in last week, and a reader
+        scanning for one of them should be able to stop at its edge rather than at a heading
+        halfway down a panel. Within a card the table is a table of its own for the same
+        reason a heading row would be wrong -- a `tr` that is not a row of data reads as an
+        empty record -- and the page's own order, newest filed first, is what puts the cards
+        in sequence.
+      */}
+      {sections.map((section) => (
+        <Card key={section.label} className="flex flex-col gap-4 p-5 sm:p-6">
+          {/*
+            The day's own colour, on a span rather than through `className`, which the
+            heading applies to its wrapper. The accessible name is still the day.
+          */}
+          <SectionHeading
+            title={<span className={section.tone}>{section.label}</span>}
+            description={`${String(section.requests.length)} ${section.requests.length === 1 ? 'request' : 'requests'}`}
+          />
+
+          <DataTable
+            label={`Leave filed ${section.label.toLowerCase()}`}
+            minWidth={900}
+            head={
+              <TableHeadRow>
+                <Th variant="caps">Employee</Th>
+                <Th variant="caps">Leave Type</Th>
+                <Th variant="caps">Dates</Th>
+                <Th variant="caps">Days</Th>
+                <Th variant="caps">Applied</Th>
+                <Th variant="caps">Status</Th>
+                <Th variant="caps">Details</Th>
+              </TableHeadRow>
+            }
+          >
+            {section.requests.map((request) => (
+              <TableRow key={request.id}>
+                {/*
+                  The row's own hierarchy, in three weights of the same ink: the name is what
+                  a reader scans for, the kind of leave is the same handful of words over and
+                  over, and the rest sits between them.
+                */}
+                <Td label="Employee">
+                  <strong className="font-semibold text-ink-900">{request.employeeName}</strong>
+                </Td>
+                <Td label="Leave type" className="text-ink-500">
+                  {request.label}
+                </Td>
+                <Td label="Dates" className="whitespace-nowrap">
+                  {request.startDate === request.endDate
+                    ? formatLongDate(request.startDate)
+                    : `${formatLongDate(request.startDate)} – ${formatLongDate(request.endDate)}`}
+                </Td>
+                <Td label="Days" className="font-semibold text-ink-900 tabular-nums">
+                  {request.durationDays}
+                </Td>
+                <Td label="Applied" className="text-ink-400">
+                  {formatLongDate(request.appliedOn)}
+                </Td>
+                <Td label="Status">
+                  <LeaveStatusBadge status={request.status} />
+                </Td>
+                <Td>
+                  {/*
+                    A button rather than a clickable row: a `tr` with an `onClick` cannot be
+                    reached from the keyboard, and this is the same control My Leaves puts at
+                    the end of its own rows.
+                  */}
+                  <IconButton
+                    label={`View ${request.employeeName}'s ${request.label} request`}
+                    onClick={() => {
+                      setOpenRequest(request);
+                    }}
+                  >
+                    <Icon src={eyeIcon} size={18} />
+                  </IconButton>
+                </Td>
+              </TableRow>
+            ))}
+          </DataTable>
+        </Card>
+      ))}
+
+      {/*
+        The pages of the whole result, under the last day rather than inside it: it moves
+        every card above it, not the one it happens to sit beneath.
+      */}
+      {sections.length > 0 ? (
+        <Card className="p-5 sm:p-6">
+          <TableFooter
+            page={page}
+            pageCount={pageCount}
+            pageSize={PAGE_SIZE}
+            total={total}
+            onPageChange={setPage}
+            variant="compact"
+            className="px-0"
+          />
+        </Card>
+      ) : null}
 
       {shown ? (
         <LeaveRequestDialog

@@ -42,8 +42,28 @@ export function filingSection(iso: string, now: Date = new Date()): string {
   return NAMED_DAYS[ago] ?? OLDER;
 }
 
+/**
+ * How loudly each day's heading reads, as a colour.
+ *
+ * The cards are otherwise identical, so a reader scrolling a long history has nothing to
+ * tell one day's heading from another's at a glance. Colour does it without a second size
+ * or a rule: today carries the brand blue and is the one thing on the page that does, and
+ * each older day steps back a shade until "Earlier" sits at the weight of a caption --
+ * which is about how much attention a fortnight-old request deserves.
+ *
+ * Every one of these is a text colour on white from the palette's own scale, so the
+ * quietest is still darker than the muted text beside it.
+ */
+const TONES: Record<string, string> = {
+  Today: 'text-brand-700',
+  Yesterday: 'text-ink-900',
+  '2 days ago': 'text-ink-600',
+};
+
 export interface LeaveDaySection {
   label: string;
+  /** The heading's text colour, by how recent the day is. See {@link TONES}. */
+  tone: string;
   requests: LeaveRequest[];
 }
 
@@ -68,7 +88,7 @@ export function groupByFilingDay(
     if (last?.label === label) {
       last.requests.push(request);
     } else {
-      sections.push({ label, requests: [request] });
+      sections.push({ label, tone: TONES[label] ?? 'text-ink-400', requests: [request] });
     }
   }
 
