@@ -1,17 +1,24 @@
 import navAnnouncementsActive from '@/assets/icons/nav-announcements-active.svg';
 import navAnnouncements from '@/assets/icons/nav-announcements.svg';
+import navAttendanceActive from '@/assets/icons/nav-attendance-active.svg';
 import navAttendance from '@/assets/icons/nav-attendance.svg';
 import navCalendarActive from '@/assets/icons/nav-calendar-active.svg';
 import navCalendar from '@/assets/icons/nav-calendar.svg';
 import navDashboardActive from '@/assets/icons/nav-dashboard-active.svg';
 import navDashboard from '@/assets/icons/nav-dashboard.svg';
+import navLeaveHistoryActive from '@/assets/icons/nav-leave-history-active.svg';
 import navLeaveHistory from '@/assets/icons/nav-leave-history.svg';
 import navLeavesActive from '@/assets/icons/nav-leaves-active.svg';
 import navLeaves from '@/assets/icons/nav-leaves.svg';
+import navManagersActive from '@/assets/icons/nav-managers-active.svg';
 import navManagers from '@/assets/icons/nav-managers.svg';
+import navPermissionsActive from '@/assets/icons/nav-permissions-active.svg';
 import navPermissions from '@/assets/icons/nav-permissions.svg';
+import navPollsActive from '@/assets/icons/nav-polls-active.svg';
 import navPolls from '@/assets/icons/nav-polls.svg';
+import navTeamOperationsActive from '@/assets/icons/nav-team-operations-active.svg';
 import navTeamOperations from '@/assets/icons/nav-team-operations.svg';
+import navWorkforceActive from '@/assets/icons/nav-workforce-active.svg';
 import navWorkforce from '@/assets/icons/nav-workforce.svg';
 import type { Permission } from '@repo/types';
 
@@ -109,9 +116,11 @@ export interface NavItem {
    * the detail knocked out of it rather than stroked. No filter over the outline version
    * produces that, and tinting an outline blue is not the same signal.
    *
-   * Optional only because the design does not yet draw a filled version of every glyph this
-   * application needs. An item without one keeps its outline while selected; it still gets
-   * the white card and the bolder label, so it is never ambiguous which page you are on.
+   * Every item has one. The five the design draws come from Figma; the rest are the same two
+   * cuts taken from the glyphs already here -- see `nav-*-active.svg` and the note in the
+   * sidebar. Still optional in the type so that adding an entry is never blocked on artwork:
+   * an item without one keeps its outline while selected and says which page you are on
+   * through the white card and the bolder label instead.
    */
   activeIcon?: string;
   /**
@@ -143,8 +152,14 @@ const NAV_ITEMS: NavItem[] = [
    * and clock-out in the organisation, delivered to everybody; a count of those beside this
    * item would be a number in the dozens by mid-morning and would mean nothing.
    */
-  { icon: navAttendance, label: 'Attendance', to: ROUTES.attendance },
   {
+    activeIcon: navAttendanceActive,
+    icon: navAttendance,
+    label: 'Attendance',
+    to: ROUTES.attendance,
+  },
+  {
+    activeIcon: navWorkforceActive,
     category: 'WORKFORCE',
     icon: navWorkforce,
     label: 'Workforce',
@@ -157,6 +172,7 @@ const NAV_ITEMS: NavItem[] = [
    * it; what changes is that the page is scoped to whatever the viewer may actually decide.
    */
   {
+    activeIcon: navTeamOperationsActive,
     category: 'LEAVE',
     icon: navTeamOperations,
     label: 'Team Operations',
@@ -184,6 +200,7 @@ const NAV_ITEMS: NavItem[] = [
    * the administrators see everybody's -- and never the reader's own.
    */
   {
+    activeIcon: navLeaveHistoryActive,
     badge: 'LEAVE_QUEUE',
     icon: navLeaveHistory,
     label: 'Employee Leaves',
@@ -212,7 +229,7 @@ const NAV_ITEMS: NavItem[] = [
    * poll produces no notifications yet -- an entry carrying a badge that could never appear
    * would be a promise the sidebar cannot keep.
    */
-  { icon: navPolls, label: 'Polls', to: ROUTES.polls },
+  { activeIcon: navPollsActive, icon: navPolls, label: 'Polls', to: ROUTES.polls },
   /*
    * Administrators only, by the one capability that is never handed out. The entry lists
    * people; the switches themselves are on each person's page.
@@ -223,12 +240,14 @@ const NAV_ITEMS: NavItem[] = [
    * than like an employee detail -- and can be granted to HR from the permission editor.
    */
   {
+    activeIcon: navManagersActive,
     icon: navManagers,
     label: 'Managers',
     requires: 'user:manage:manager',
     to: ROUTES.managers,
   },
   {
+    activeIcon: navPermissionsActive,
     icon: navPermissions,
     label: 'Permissions',
     requires: 'permission:manage',
