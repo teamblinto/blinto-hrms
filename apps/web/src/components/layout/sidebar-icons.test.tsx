@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
+import { navItemsFor } from '@/app/navigation';
 import { SessionProvider } from '@/features/auth/session-provider';
 import { buildUser, mockApi } from '@/test/api-mock';
 
@@ -65,6 +66,28 @@ describe('the sidebar glyphs', () => {
 
     expect(await glyphFor(/calendar/i)).toContain(FILLED);
     expect(await glyphFor(/dashboard/i)).toContain(OUTLINE);
+  });
+
+  it('leaves no item without a filled glyph of its own', async () => {
+    /*
+     * The rule has to hold for the whole list or it reads as a rendering fault: one item
+     * filling while its neighbour merely turns bold looks like the neighbour failed to load.
+     * Five of these come from Figma and the rest were cut from the glyphs already here, but
+     * from the sidebar's point of view there is no difference and this is what says so.
+     */
+    renderAt('/dashboard');
+
+    const nav = await screen.findByRole('navigation', { name: /main/i });
+    const outlines = [...nav.querySelectorAll('img')].map((image) =>
+      decodeURIComponent(image.getAttribute('src') ?? '').toLowerCase(),
+    );
+
+    // Everything but the one you are on, which is already filled.
+    expect(outlines.filter((glyph) => glyph.includes(OUTLINE))).toHaveLength(outlines.length - 1);
+
+    for (const item of navItemsFor(buildUser('ADMIN'))) {
+      expect(item.activeIcon).toBeDefined();
+    }
   });
 
   it('draws every glyph at the 24px the design sets', async () => {
