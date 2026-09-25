@@ -111,11 +111,29 @@ export async function downloadFile(path: string, query: QueryParams = {}): Promi
   link.href = url;
   // The server names the file in `Content-Disposition`; this is only the fallback for
   // browsers that ignore it on a blob URL.
-  link.download = filenameFrom(response) ?? 'export.csv';
+  link.download = filenameFrom(response) ?? fallbackFilename(response);
   document.body.append(link);
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+/**
+ * What to call the file when the server's own name cannot be read.
+ *
+ * It usually can: the API exposes `Content-Disposition` through CORS for exactly this. But a
+ * proxy is free to drop a header, and the name has to stay truthful when one does -- the
+ * previous fallback was the literal string `export.csv`, so a certificate arrived as a
+ * spreadsheet and opened in one. Named from what the response actually is instead, which is
+ * the one thing still readable.
+ */
+function fallbackFilename(response: Response): string {
+  const type = response.headers.get('Content-Type') ?? '';
+
+  if (type.includes('pdf')) return 'download.pdf';
+  if (type.includes('csv')) return 'download.csv';
+
+  return 'download';
 }
 
 /** Reads the filename the server chose, if it sent one. */

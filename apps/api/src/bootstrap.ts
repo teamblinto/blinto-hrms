@@ -18,6 +18,16 @@ export function configureApplication(app: INestApplication): void {
     // Credentials plus an explicit origin allowlist. Combined with SameSite cookies this
     // is what stands in for a CSRF token; a wildcard origin would defeat both.
     credentials: true,
+    /*
+     * The one response header a download has to be able to read.
+     *
+     * A cross-origin response exposes only the handful of headers CORS safelists, and
+     * `Content-Disposition` is not among them -- so the browser receives the filename the
+     * server chose and then hides it from the page, which saves every export under whatever
+     * the client guessed instead. Same-origin deployments never noticed; in development the
+     * web app is on another port, which is exactly where people look at the file.
+     */
+    exposedHeaders: ['Content-Disposition'],
     origin: parseCorsOrigins(config.get('CORS_ORIGINS', { infer: true })),
   });
   app.enableShutdownHooks();

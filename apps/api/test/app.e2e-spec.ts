@@ -46,6 +46,21 @@ describe('API (e2e)', () => {
     expect(response.body).toMatchObject({ name: 'api', status: 'running' });
   });
 
+  it('lets a cross-origin page read the filename a download was given', async () => {
+    /*
+     * CORS exposes only a safelist of response headers, and `Content-Disposition` is not on
+     * it. Without this the browser receives the name the server chose and hides it from the
+     * page, which saved every export under whatever the client guessed -- a PDF certificate
+     * arrived as `export.csv` and opened in a spreadsheet.
+     */
+    const response = await request(app.getHttpServer() as Server)
+      .get('/api/v1/health')
+      .set('Origin', 'http://localhost:5173')
+      .expect(200);
+
+    expect(response.headers['access-control-expose-headers']).toContain('Content-Disposition');
+  });
+
   it('GET /api/v1/health', async () => {
     const response = await request(app.getHttpServer() as Server)
       .get('/api/v1/health')

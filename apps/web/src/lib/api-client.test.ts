@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { apiRequest, setSessionExpiredHandler } from './api-client';
+import { apiRequest, downloadFile, setSessionExpiredHandler } from './api-client';
 
 /** The path part of whatever the client was asked to fetch. */
 function pathOf(call: unknown[]): string {
@@ -96,5 +96,52 @@ describe('requests that must not be retried', () => {
     ).rejects.toThrow();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * A download, with the browser plumbing stubbed out.
+ *
+ * Only the anchor matters here: its `download` is the name the file lands under, and that
+ * is the whole of what these two assert.
+ */
+async function downloadWith(headers: Record<string, string>): Promise<string> {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('body', { status: 200, headers })));
+  // Only the two statics, assigned onto the real `URL`: replacing the global outright takes
+  // the constructor with it, and the client builds every request URL with `new URL()`.
+  Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
+
+  const anchor = document.createElement('a');
+
+  anchor.click = () => undefined;
+  const created = vi.spyOn(document, 'createElement').mockReturnValue(anchor);
+
+  await downloadFile('/leave/requests/1/noc');
+
+  created.mockRestore();
+
+  return anchor.download;
+}
+
+describe('what a downloaded file is called', () => {
+  it('takes the name the server chose', async () => {
+    await expect(
+      downloadWith({
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': 'attachment; filename="NOC-BL-11-2026-10-05.pdf"',
+      }),
+    ).resolves.toBe('NOC-BL-11-2026-10-05.pdf');
+  });
+
+  it('falls back to what the file actually is, not to a spreadsheet', async () => {
+    /*
+     * The bug this replaced. `Content-Disposition` is not exposed across origins unless the
+     * server says so, and the fallback here was the literal string `export.csv` -- so a
+     * certificate downloaded in development arrived as a spreadsheet and opened in one.
+     */
+    await expect(downloadWith({ 'Content-Type': 'application/pdf' })).resolves.toBe('download.pdf');
+    await expect(downloadWith({ 'Content-Type': 'text/csv; charset=utf-8' })).resolves.toBe(
+      'download.csv',
+    );
   });
 });
