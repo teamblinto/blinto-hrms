@@ -79,6 +79,18 @@
    * few pixels under the bar is exactly the kind of thing nobody notices until it scrolls.
    */
   --spacing-topbar: 78px;
+  /*
+   * The navigation column once it is collapsed to its rail.
+   *
+   * One token because two things have to agree on it: the sidebar, and the wordmark block
+   * in the bar above it, whose collapse control sits on this column's right edge. The page
+   * begins immediately past that edge, so if the two ever disagreed the control would sit
+   * over the content or short of it.
+   *
+   * The design's rail is 120px. This is 152 because the wordmark here is set larger than
+   * the design sets it, and "HRMS" beside the control clips below 144.
+   */
+  --spacing-rail: 152px;
   --shadow-field: 5px 2px 10px 3px rgb(0 0 0 / 0.05);
 
   /*

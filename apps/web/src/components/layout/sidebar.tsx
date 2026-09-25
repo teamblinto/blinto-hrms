@@ -83,15 +83,27 @@ export function Sidebar({ collapsed, onNavigate, open, user }: SidebarProps): Re
         'fixed inset-y-0 left-0 z-40 w-66 rounded-none p-6 shadow-float',
         'lg:sticky lg:top-[calc(var(--spacing-topbar)+1.5rem)] lg:z-auto lg:rounded-2xl lg:shadow-none',
         'lg:h-[calc(100dvh-var(--spacing-topbar)-3rem)] lg:translate-x-0',
-        // 240px wide with 32px of padding, which is what leaves the 176px item the design
-        // draws. The same 240 as the wordmark block in the bar above, over the same left
-        // edge, so the two read as one column.
-        collapsed ? 'lg:w-21 lg:p-3' : 'lg:w-60 lg:p-8',
+        /*
+         * The same width as the wordmark block in the bar above, in both states, over the
+         * same left edge -- so the two read as one column and the page beside them starts
+         * immediately past the collapse control rather than under it.
+         *
+         * Open, that is the design's 240 with 32px of padding, which leaves the 176px item
+         * it draws. Collapsed, the design's rail is 120; this one is 152 because the
+         * wordmark here is set larger than the design sets it and "HRMS" clips below 144.
+         * Whatever the number, it is `--spacing-rail` and the bar reads the same token.
+         */
+        collapsed ? 'lg:w-rail lg:p-8' : 'lg:w-60 lg:p-8',
         open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
       )}
     >
       <nav aria-label="Main">
-        <ul className="flex flex-col gap-2">
+        {/*
+          Centred on the rail, because the items stop being full-width rows there: the design
+          draws the collapsed entry as a 56px square, and a pill stretched across the rail
+          around a 24px glyph reads as a bar rather than as a button.
+        */}
+        <ul className={cn('flex flex-col gap-2', collapsed && 'lg:items-center')}>
           {navItemsFor(user).map((item) => {
             const unread = item.category ? (counts.data?.byCategory[item.category] ?? 0) : 0;
             const waiting = item.badge === 'LEAVE_QUEUE' ? (queue.data?.length ?? 0) : 0;
@@ -106,7 +118,9 @@ export function Sidebar({ collapsed, onNavigate, open, user }: SidebarProps): Re
                   // row of unnamed buttons to a screen reader. `title` gives sighted users
                   // the same thing on hover once the text is gone.
                   title={collapsed ? item.label : undefined}
-                  className={({ isActive }) => cn(itemClass(isActive, collapsed), 'lg:w-full')}
+                  className={({ isActive }) =>
+                    cn(itemClass(isActive, collapsed), collapsed ? 'lg:size-14' : 'lg:w-full')
+                  }
                 >
                   {({ isActive }) => (
                     <>

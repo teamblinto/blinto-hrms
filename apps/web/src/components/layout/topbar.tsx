@@ -66,7 +66,9 @@ export function Topbar({
       <div
         className={cn(
           'flex min-w-0 items-center gap-3 lg:shrink-0 lg:gap-0',
-          collapsed ? 'lg:w-auto' : 'lg:w-60',
+          // The same width as the sidebar under it in both states, so the toggle lands on
+          // that column's right edge and the page beside it starts just past the icon.
+          collapsed ? 'lg:w-rail' : 'lg:w-60',
         )}
       >
         <div className="flex min-w-0 flex-1 flex-col gap-1">

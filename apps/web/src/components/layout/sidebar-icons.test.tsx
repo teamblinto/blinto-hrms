@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -88,6 +89,41 @@ describe('the sidebar glyphs', () => {
     for (const item of navItemsFor(buildUser('ADMIN'))) {
       expect(item.activeIcon).toBeDefined();
     }
+  });
+
+  it('gives the rail and the wordmark block above it one width', async () => {
+    /*
+     * The invariant the whole collapsed layout rests on. The collapse control sits on the
+     * right edge of the wordmark block, and the page begins immediately past the sidebar's
+     * right edge -- so if the two widths ever drifted apart, the control would sit either
+     * over the content or short of it. They read the same token, and this is what says they
+     * must keep doing so.
+     */
+    const user = userEvent.setup();
+
+    /*
+     * The shell asks the viewport which of the control's two jobs it is doing -- collapse to
+     * the rail above `lg`, open the drawer below it -- and jsdom has no `matchMedia` to ask.
+     * Answered as a desktop, which is the width the rail exists at.
+     */
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+
+    renderAt('/dashboard');
+
+    await user.click(await screen.findByRole('button', { name: /collapse navigation/i }));
+
+    const rail = document.getElementById('app-sidebar');
+    const block = screen
+      .getByRole('button', { name: /expand navigation/i })
+      .closest('[class*="lg:w-"]');
+
+    expect(rail?.className).toContain('lg:w-rail');
+    expect(block?.className).toContain('lg:w-rail');
   });
 
   it('draws every glyph at the 24px the design sets', async () => {
