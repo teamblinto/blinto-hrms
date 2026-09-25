@@ -13,6 +13,7 @@ import {
   Put,
   Query,
   Res,
+  StreamableFile,
 } from '@nestjs/common';
 import {
   ApiConflictResponse,
@@ -53,6 +54,7 @@ import {
   ReviewLeaveRequestDto,
 } from './dto/leave.dto';
 import { LeaveEntitlementService, type EntitlementRunSummary } from './leave-entitlement.service';
+import { LeaveNocService } from './leave-noc.service';
 import { LeaveScoreService } from './leave-score.service';
 import { LeaveService } from './leave.service';
 
@@ -70,6 +72,7 @@ export class LeaveController {
     private readonly leave: LeaveService,
     private readonly entitlements: LeaveEntitlementService,
     private readonly leaveScores: LeaveScoreService,
+    private readonly certificates: LeaveNocService,
   ) {}
 
   @Get('balances/me')
@@ -312,6 +315,45 @@ export class LeaveController {
     }
 
     return request;
+  }
+
+  /**
+   * A draft No Objection Certificate for one approved leave request.
+   *
+   * Read by exactly the people who may read the request itself: its owner, the manager who
+   * oversees it, and whoever may read anybody's leave. The check is the one `findOne` above
+   * makes, and it is made the same way here rather than trusted to be equivalent -- a
+   * certificate is a document that leaves the building, so the reader has to be the reader.
+   */
+  @Get('requests/:id/noc')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiProduces('application/pdf')
+  @ApiOperation({
+    summary: 'A draft No Objection Certificate for approved leave',
+    description:
+      'One page, generated from the leave record. Marked as a draft until the company seal and the authorised signature are applied, and refused for anything that is not settled approved leave.',
+  })
+  async noc(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: RequestUser,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    const request = await this.leave.findOne(id);
+
+    if (
+      request.employee.id !== actor.id &&
+      !hasPermission(actor, Permission.LEAVE_READ_ANY) &&
+      !(await this.leave.oversees(actor, request.employee.id))
+    ) {
+      throw new ForbiddenException('You may only download a certificate for your own leave.');
+    }
+
+    const certificate = await this.certificates.certificateFor(request);
+
+    response.setHeader('Content-Type', 'application/pdf');
+    response.setHeader('Content-Disposition', `attachment; filename="${certificate.filename}"`);
+
+    return new StreamableFile(certificate.pdf);
   }
 
   @Post('requests')

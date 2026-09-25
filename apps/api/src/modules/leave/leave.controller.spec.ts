@@ -43,4 +43,14 @@ describe('who the leave decision routes let through', () => {
   it('answering a proposal is the employee’s own', () => {
     expect(required('respondToProposal')).toEqual([Permission.LEAVE_SELF]);
   });
+
+  it('the certificate opens on the capability every employee has', () => {
+    /*
+     * Deliberately the broad one. An employee downloading the certificate for their own
+     * approved leave is the ordinary case, so the guard cannot be the capability that reads
+     * everybody's -- the narrowing to "yours, your reports', or everybody's" happens inside
+     * the handler, against the request that was actually asked for.
+     */
+    expect(required('noc')).toEqual([Permission.LEAVE_SELF]);
+  });
 });

@@ -640,6 +640,15 @@ export const exportsApi = {
 
   calendar: (from: string, to: string): Promise<void> =>
     downloadFile('/calendar/export', { from, to }),
+
+  /**
+   * The No Objection Certificate for one approved leave request, as a PDF.
+   *
+   * Grouped with the exports rather than with the leave calls because of how it travels:
+   * this is a file the browser saves, not JSON a screen renders, and it goes through the
+   * same download path that names the file from what the server sent.
+   */
+  leaveNoc: (requestId: string): Promise<void> => downloadFile(`/leave/requests/${requestId}/noc`),
 };
 
 export interface LeaveTypeBody {

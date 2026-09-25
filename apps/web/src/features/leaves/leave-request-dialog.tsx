@@ -1,9 +1,11 @@
 import { type FormEvent, useState } from 'react';
 
+import downloadIcon from '@/assets/icons/download.svg';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input, Select, Textarea } from '@/components/ui/input';
+import { Icon } from '@/components/ui/icon';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast-context';
 import {
@@ -16,11 +18,13 @@ import {
   useSetLeaveHandover,
   useUpdateLeaveRequest,
 } from '@/data/queries';
+import { exportsApi } from '@/data/api';
 import type { LeaveRequest } from '@/data/types';
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
 import { formatLongDate } from '@/lib/format';
+import { useExport } from '@/lib/use-export';
 
 import { LeaveStatusBadge } from './leave-status-badge';
 
@@ -73,6 +77,7 @@ export function LeaveRequestDialog({
   const proposeCancel = useProposeLeaveCancellation();
   const review = useReviewLeaveRequest();
   const toast = useToast();
+  const certificate = useExport();
 
   const isOwner = request.employeeId === user.id;
   /*
@@ -690,6 +695,48 @@ export function LeaveRequestDialog({
           ) : null}
         </dl>
       )}
+
+      {/*
+        The certificate, offered to whoever can already read the request -- the employee whose
+        leave it is, their manager, HR. It is a statement of something the company has already
+        decided, not a decision of its own, so nothing here gates it further than the dialog
+        does; the server applies the same rule again on the way out.
+
+        Only on approved leave, and not while a cancellation is outstanding: a letter saying
+        the company has no objection is the wrong thing to hand somebody in the hours before
+        the company withdraws it.
+      */}
+      {approved ? (
+        <div className="mt-5 flex flex-col gap-3 border-t border-line-300 pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-ink-800">No Objection Certificate</p>
+              <p className="text-xs text-ink-400">
+                A one-page letter recording this leave. Draft until the company seal and signature
+                are applied.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={certificate.isPending}
+              onClick={() => {
+                certificate.run(() => exportsApi.leaveNoc(request.id));
+              }}
+            >
+              <Icon src={downloadIcon} size={14} />
+              {certificate.isPending ? 'Preparing…' : 'Download NOC'}
+            </Button>
+          </div>
+
+          {certificate.error ? (
+            <p role="alert" className="text-sm text-danger-500">
+              {certificate.error}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* The powers that are not a decision, each behind a button so the dialog is not a wall. */}
       {manages || mayAskCancel ? (
