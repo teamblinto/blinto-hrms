@@ -94,7 +94,14 @@ export function AnnouncementsPage(): React.JSX.Element {
               <TableRow key={announcement.id}>
                 <Td label="Subject" className="max-w-[420px] pl-6">
                   <p className="font-bold text-ink-800">{announcement.subject}</p>
-                  <p className="mt-1 text-sm text-ink-500">{announcement.summary}</p>
+                  {/*
+                    The same 16px as the subject above it rather than a size down. This is the
+                    announcement itself, not a caption on it -- the first stretch of what was
+                    actually broadcast -- and the reader came to this page to read it. The
+                    hierarchy is carried by weight and ink instead, which is enough when the
+                    two sit a line apart.
+                  */}
+                  <p className="mt-1 text-base text-ink-500">{announcement.summary}</p>
                 </Td>
                 <Td label="Audience" className="text-ink-700">
                   {announcement.audience}

@@ -134,8 +134,12 @@ function AnnouncementRow({ announcement, onOpen }: AnnouncementRowProps): React.
           Two lines and then it stops. The summary is the first stretch of the body, so left
           alone it would set the height of this whole panel from whichever broadcast happened
           to be the longest.
+
+          16px, matching the page this card links to: at 12px it was the smallest text on the
+          dashboard and the one thing on the card anybody actually reads. The leading opens
+          with it so two lines still read as two lines rather than as a block.
         */}
-        <p className="line-clamp-2 text-xs leading-4 text-ink-500">{announcement.summary}</p>
+        <p className="line-clamp-2 text-base leading-6 text-ink-500">{announcement.summary}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
