@@ -24,9 +24,29 @@ function escape(value: string | number | null | undefined): string {
   }
 
   const text = String(value);
-  const guarded = /^[=+\-@\t\r]/.test(text) ? `\t${text}` : text;
+  // A value already opening with a tab is already text to a spreadsheet, so it needs no
+  // second one -- see `asText`, which is the other reason a value arrives here tabbed.
+  const guarded = /^[=+\-@\r]/.test(text) ? `\t${text}` : text;
 
   return `"${guarded.replaceAll('"', '""')}"`;
+}
+
+/**
+ * Marks a value as text, so a spreadsheet shows it rather than interpreting it.
+ *
+ * This exists for one specific failure. Excel reads `2026-09-01` as a date, renders it in
+ * the reader's own locale -- `01/09/2026`, ten characters -- and its default column is 8.43
+ * characters wide. A date too wide for its column is not truncated or wrapped: it is
+ * replaced by `#####`, and the reader sees a row of hashes where a date should be. Text is
+ * exempt, because text too wide for a column simply spills into the next one or clips.
+ *
+ * The tab is the same mechanism {@link escape} uses against formula injection, and it is
+ * invisible in the cell. The cost is real and worth stating: the value is text now, so a
+ * spreadsheet will not do date arithmetic on it. Sorting still works, because an ISO date
+ * sorts identically as text and as a date, and sorting is what these columns are for.
+ */
+export function asText(value: string): string {
+  return `\t${value}`;
 }
 
 /**

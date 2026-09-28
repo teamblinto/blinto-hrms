@@ -1,5 +1,7 @@
 import type { AttendanceStatus } from '@repo/types';
 
+import { asText } from '../../common/csv';
+
 /**
  * One day of one person's attendance, already resolved for the spreadsheet.
  *
@@ -103,10 +105,16 @@ export function buildSummaryRows(
   for (const employee of employees) {
     for (const day of employee.days) {
       rows.push([
-        day.date,
+        /*
+         * Text, not a date, and not a time. Left as values a spreadsheet interprets, each of
+         * these is rendered in the reader's locale and then replaced by `#####` whenever the
+         * result is wider than the column -- which for a date it always is, at the default
+         * width of 8.43 characters. See `asText`.
+         */
+        asText(day.date),
         employee.employeeName,
-        day.firstClockIn ?? '',
-        day.lastClockOut ?? '',
+        day.firstClockIn ? asText(day.firstClockIn) : '',
+        day.lastClockOut ? asText(day.lastClockOut) : '',
         yesNo(isLate(day.status)),
         yesNo(isInTime(day.status)),
         yesNo(isOnLeave(day.status)),

@@ -92,7 +92,7 @@ describe('the sheet', () => {
   });
 
   it('puts one row per day, oldest first, before the totals', () => {
-    expect(rows.slice(0, 5).map((row) => row[0])).toEqual([
+    expect(rows.slice(0, 5).map((row) => String(row[0]).trimStart())).toEqual([
       '2026-09-01',
       '2026-09-02',
       '2026-09-03',
@@ -126,26 +126,35 @@ describe('the sheet', () => {
     expect(rows[4]?.[3]).toBe('');
   });
 
-  it('keeps every date and time short enough for a spreadsheet to show', () => {
+  it('hands the date and the times over as text, so neither can render as hashes', () => {
     /*
-     * The whole reason times are `HH:MM` rather than instants. Excel reads a date or a
-     * date-time and renders `#####` when the column is too narrow for it -- and a full ISO
-     * instant is twenty-four characters, which no default column fits. Ten and five do.
+     * The bug this was written for, twice. A spreadsheet replaces a date or a time with
+     * `#####` whenever the rendered value is wider than its column -- and a date in the
+     * reader's own locale is ten characters against a default column of 8.43, so it always
+     * is. Shortening the values was not enough; they have to stop being dates at all, which
+     * the leading tab is what does.
      */
-    // The day rows only: below them the first column is a name, which is text and never
-    // renders as hashes however long it is.
     for (const row of rows.slice(0, SHEET[0]?.days.length ?? 0)) {
-      expect(String(row[0] ?? '').length).toBeLessThanOrEqual(10);
-      expect(String(row[2] ?? '').length).toBeLessThanOrEqual(5);
-      expect(String(row[3] ?? '').length).toBeLessThanOrEqual(5);
+      expect(String(row[0]).startsWith('	')).toBe(true);
+
+      for (const cell of [row[2], row[3]]) {
+        expect(cell === '' || String(cell).startsWith('	')).toBe(true);
+      }
     }
+  });
+
+  it('leaves the names and the totals alone', () => {
+    // Only the columns a spreadsheet would otherwise interpret are coerced. A name is
+    // already text, and a count is a number somebody may well want to total.
+    expect(String(rows[0]?.[1])).toBe('Mukta Rahman');
+    expect(rows[8]?.slice(1, 7)).toEqual([1, 2, 1, 1, 5, 80]);
   });
 
   it('survives a round trip through the CSV writer', () => {
     const file = toCsv([...SUMMARY_HEADERS], rows);
 
     expect(file).toContain('"Date","Employee","First Clock In"');
-    expect(file).toContain('"2026-09-02","Mukta Rahman","09:12","17:40","Yes","No","No"');
+    expect(file).toContain('"	2026-09-02","Mukta Rahman","	09:12","	17:40","Yes","No","No"');
     expect(file).toContain('"Mukta Rahman","1","2","1","1","5","80"');
   });
 });
