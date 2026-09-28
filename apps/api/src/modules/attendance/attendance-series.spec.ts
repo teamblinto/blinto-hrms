@@ -120,14 +120,15 @@ describe('filling an attendance history', () => {
     });
   });
 
-  it('does not charge a gap before the day the score went live', () => {
-    // Still an absence in the history -- nothing is hidden -- but not one that costs.
-    const [tuesday, monday] = fillAttendanceSeries(
-      build({ from: '2026-08-03', to: '2026-08-04', scoredFrom: '2026-08-04' }),
-    );
+  it('charges every unexplained gap in the range, however far back', () => {
+    /*
+     * The series once took a floor -- a gap before the day the score went live was an
+     * absence in the history but not a charged one -- and it no longer does. The month is
+     * counted whole, so both of these days cost.
+     */
+    const [tuesday, monday] = fillAttendanceSeries(build({ from: '2026-08-03', to: '2026-08-04' }));
 
-    expect(monday?.attendanceStatus).toBe(AttendanceStatus.ABSENT);
-    expect(monday?.unauthorizedAbsence).toBeNull();
+    expect(monday?.unauthorizedAbsence?.source).toBe('NO_REQUEST');
     expect(tuesday?.unauthorizedAbsence?.source).toBe('NO_REQUEST');
   });
 
