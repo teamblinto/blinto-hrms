@@ -16,7 +16,6 @@ function day(date: string, overrides: Partial<SummaryDay> = {}): SummaryDay {
     firstClockIn: null,
     lastClockOut: null,
     status: 'ABSENT',
-    score: 80,
     ...overrides,
   };
 }
@@ -24,6 +23,7 @@ function day(date: string, overrides: Partial<SummaryDay> = {}): SummaryDay {
 const SHEET: SummaryEmployee[] = [
   {
     employeeName: 'Mukta Rahman',
+    score: 80,
     days: [
       day('2026-09-01', { status: 'ON_TIME', firstClockIn: '08:24', lastClockOut: '17:31' }),
       day('2026-09-02', { status: 'LATE', firstClockIn: '09:12', lastClockOut: '17:40' }),
@@ -106,7 +106,18 @@ describe('the sheet', () => {
     expect(rows[5]?.every((cell) => cell === '')).toBe(true);
     expect(rows[6]?.[0]).toBe('Summary');
     expect(rows[7]?.[0]).toBe('Employee');
-    expect(rows[8]).toEqual(['Mukta Rahman', 1, 2, 1, 1, 5, 80, '']);
+    expect(rows[8]).toEqual(['Mukta Rahman', 1, 2, 1, 1, 5, 80]);
+  });
+
+  it('reports the score once, with the totals, and never against a day', () => {
+    /*
+     * A score is a figure for a month. Against each day it said the same thing twenty times
+     * and put a column of identical numbers in front of somebody who might reasonably try to
+     * sum it. It belongs with the other totals.
+     */
+    expect(SUMMARY_HEADERS).not.toContain('Attendance Score');
+    expect(rows[7]).toContain('Attendance Score');
+    expect(rows[8]?.at(-1)).toBe(80);
   });
 
   it('writes nothing rather than "null" where there is no clock-in', () => {
@@ -134,7 +145,7 @@ describe('the sheet', () => {
     const file = toCsv([...SUMMARY_HEADERS], rows);
 
     expect(file).toContain('"Date","Employee","First Clock In"');
-    expect(file).toContain('"2026-09-02","Mukta Rahman","09:12","17:40","Yes","No","No","80"');
-    expect(file).toContain('"Mukta Rahman","1","2","1","1","5","80",""');
+    expect(file).toContain('"2026-09-02","Mukta Rahman","09:12","17:40","Yes","No","No"');
+    expect(file).toContain('"Mukta Rahman","1","2","1","1","5","80"');
   });
 });

@@ -22,7 +22,7 @@ import type {
 import { Between, DataSource, In, IsNull, Repository, type EntityManager } from 'typeorm';
 
 import { policyVersionOn } from '../leave/working-calendar';
-import type { SummaryDay, SummaryEmployee } from './attendance-summary-csv';
+import type { SummaryEmployee } from './attendance-summary-csv';
 import { fillAttendanceSeries } from './attendance-series';
 import {
   attendanceScore,
@@ -587,13 +587,22 @@ export class AttendanceService {
     userIds: readonly string[],
   ): Promise<SummaryEmployee[]> {
     const timezone = await this.settings.timezone();
-    const scores = new Map<string, number | null>();
 
-    const sheets = await Promise.all(
+    return Promise.all(
       userIds.map(async (userId) => {
-        const [user, days] = await Promise.all([
+        const [user, days, score] = await Promise.all([
           this.users.getById(userId),
           this.history(userId, from, to),
+          /*
+           * One score per person, for the month the range ends in.
+           *
+           * A score is a monthly figure, so it is reported once at the foot rather than
+           * repeated against every day of that month -- which said the same thing twenty
+           * times over and invited a reader to total a column that must not be totalled.
+           * The closing month rather than the opening one: asked for a range, people mean
+           * "and where do they stand now".
+           */
+          this.scoreFor(userId, monthOf(to)),
         ]);
 
         // Oldest first: a sheet is read down the page, and the series answers newest first.
@@ -601,34 +610,19 @@ export class AttendanceService {
           left.attendanceDate.localeCompare(right.attendanceDate),
         );
 
-        const resolved: SummaryDay[] = [];
-
-        for (const day of ordered) {
-          const month = monthOf(day.attendanceDate);
-          const key = `${userId}:${month}`;
-
-          if (!scores.has(key)) {
-            scores.set(key, (await this.scoreFor(userId, month)).score);
-          }
-
-          resolved.push({
+        return {
+          employeeName: `${user.firstName} ${user.lastName}`.trim(),
+          score: score.score,
+          days: ordered.map((day) => ({
             date: day.attendanceDate,
             // `HH:MM` in the office's timezone, not the instant. See `SummaryDay`.
             firstClockIn: clockLabel(timezone, day.firstClockInAt),
             lastClockOut: clockLabel(timezone, day.lastClockOutAt),
             status: day.attendanceStatus,
-            score: scores.get(key) ?? null,
-          });
-        }
-
-        return {
-          employeeName: `${user.firstName} ${user.lastName}`.trim(),
-          days: resolved,
+          })),
         };
       }),
     );
-
-    return sheets;
   }
 
   /**

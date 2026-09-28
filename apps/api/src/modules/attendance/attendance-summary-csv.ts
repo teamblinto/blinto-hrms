@@ -15,13 +15,19 @@ export interface SummaryDay {
   firstClockIn: string | null;
   lastClockOut: string | null;
   status: AttendanceStatus | null;
-  /** The score for the month this day belongs to, or null where there is none to report. */
-  score: number | null;
 }
 
 export interface SummaryEmployee {
   employeeName: string;
   days: SummaryDay[];
+  /**
+   * The attendance score, once for the person rather than once per row.
+   *
+   * A score is a figure for a whole month, so repeating it against each of that month's days
+   * said the same thing twenty times and invited a reader to total a column that must not be
+   * totalled. It belongs with the other totals, at the foot.
+   */
+  score: number | null;
 }
 
 export const SUMMARY_HEADERS = [
@@ -32,7 +38,6 @@ export const SUMMARY_HEADERS = [
   'Late',
   'In Time',
   'On Leave',
-  'Attendance Score',
 ] as const;
 
 /** Empty cells to the width of the sheet, so no row is ragged. */
@@ -105,7 +110,6 @@ export function buildSummaryRows(
         yesNo(isLate(day.status)),
         yesNo(isInTime(day.status)),
         yesNo(isOnLeave(day.status)),
-        day.score ?? '',
       ]);
     }
   }
@@ -120,14 +124,10 @@ export function buildSummaryRows(
     'Days Absent',
     'Days Recorded',
     'Attendance Score',
-    '',
   ]);
 
   for (const employee of employees) {
     const counts = tally(employee.days);
-    // The score is the month's, so it is the same on every row; the last day in the range
-    // carries the most recent month, which is the one a reader means by "their score".
-    const score = employee.days.at(-1)?.score ?? '';
 
     rows.push([
       employee.employeeName,
@@ -136,8 +136,7 @@ export function buildSummaryRows(
       counts.onLeave,
       counts.absent,
       employee.days.length,
-      score,
-      '',
+      employee.score ?? '',
     ]);
   }
 
