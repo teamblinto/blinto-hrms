@@ -18,16 +18,6 @@ export const STARTING_SCORE = 100;
  */
 export const FREE_LATE_ARRIVALS = 2;
 
-/**
- * The day the score went live. Nothing before it is scored.
- *
- * The same protection the leave score has: the days before this were lived under no
- * announced rule, and a clock-in nobody was asked for cannot be held against anybody
- * afterwards. Fixed in code rather than configured, because it is a fact about this
- * deployment's history and not a policy anybody should be able to move.
- */
-export const SCORE_STARTS_ON = '2026-09-18';
-
 /** What each kind of departure costs. */
 export const PENALTY = {
   /** Per late arrival beyond the monthly allowance. */
@@ -104,18 +94,19 @@ export function countMonth(days: readonly AttendanceDay[]): ScoreCounts {
  * dropped. Under-reporting a month nobody can reconstruct beats inventing absences from a
  * start date that was never recorded.
  *
- * And nothing before `startsOn`, whoever they are: the day the score went live is the first
- * day anybody can be scored on.
+ * The whole month counts, back to its first day. The score carried a floor for a while --
+ * nothing before the day it went live was scored -- and that floor is deliberately gone: a
+ * month's score is now a statement about the whole month, so a reader comparing two people
+ * is comparing the same number of days.
  */
 export function countableDays(
   days: readonly AttendanceDay[],
   joinedOn: string | null,
-  startsOn = SCORE_STARTS_ON,
 ): AttendanceDay[] {
   // The series answers newest first, and this reasons about "before" and "after".
-  const ordered = [...days]
-    .filter((day) => day.attendanceDate >= startsOn)
-    .sort((left, right) => left.attendanceDate.localeCompare(right.attendanceDate));
+  const ordered = [...days].sort((left, right) =>
+    left.attendanceDate.localeCompare(right.attendanceDate),
+  );
 
   if (joinedOn) {
     return ordered.filter((day) => day.attendanceDate >= joinedOn);
@@ -127,16 +118,18 @@ export function countableDays(
 }
 
 /**
- * The first day of a month that counts for somebody: the later of the month's first day,
- * their joining date and the day the score went live. Published on the score so the card can
- * say "counted from the 18th" rather than leave a reader to wonder why a bad month reads 100.
+ * The first day of a month that counts for somebody: the later of the month's first day and
+ * their joining date.
+ *
+ * Still published on the score, and still worth publishing, though it is now the month's own
+ * first day for nearly everybody: somebody who joined on the tenth is scored on the days they
+ * were employed for, and the card says so rather than leaving a reader to wonder why a short
+ * month reads the way it does.
  */
-export function countedFrom(
-  month: string,
-  joinedOn: string | null,
-  startsOn = SCORE_STARTS_ON,
-): string {
-  return [monthRange(month).from, joinedOn ?? '', startsOn].sort().at(-1) ?? startsOn;
+export function countedFrom(month: string, joinedOn: string | null): string {
+  const monthStart = monthRange(month).from;
+
+  return joinedOn && joinedOn > monthStart ? joinedOn : monthStart;
 }
 
 /** `2026-09` for a date inside that month, in the organisation's own timezone. */
