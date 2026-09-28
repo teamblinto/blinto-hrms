@@ -28,11 +28,6 @@ export interface AttendanceSeriesInput {
    * refused. An absence on one of these was asked for, and does not count on its own.
    */
   requestedLeaveDates?: ReadonlySet<string>;
-  /**
-   * The first day the score counts. A gap before it is still an absence in the history, but
-   * not an unauthorised one: the day was lived before anybody was told it would be scored.
-   */
-  scoredFrom?: string;
 }
 
 /**
@@ -75,10 +70,6 @@ export function fillAttendanceSeries(input: AttendanceSeriesInput): AttendanceDa
    * refused -- is answered by the request, not by this.
    */
   const unauthorised = (date: string, recorded: boolean): UnauthorizedAbsence | null => {
-    if (input.scoredFrom !== undefined && date < input.scoredFrom) {
-      return null;
-    }
-
     const marked = input.markedAbsences?.get(date);
 
     if (marked) {

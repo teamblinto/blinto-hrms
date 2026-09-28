@@ -19,6 +19,23 @@ export class AttendanceRangeDto {
  * reconcile against a payslip. Validated here so the service can do arithmetic on it without
  * checking the shape again.
  */
+/**
+ * The month a report covers, where asking for none means the one in progress.
+ *
+ * Optional on purpose: this is polled by another system on a schedule, and a caller that has
+ * to compute "this month" in the office's timezone before it can ask a question will
+ * eventually ask the wrong one on the first of the month.
+ */
+export class PunctualityQueryDto {
+  @ApiPropertyOptional({
+    example: '2026-09',
+    description: 'Calendar month as YYYY-MM. Defaults to the current month in the office timezone.',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'must be a YYYY-MM month' })
+  month?: string;
+}
+
 export class LateReportDto {
   @ApiProperty({ example: '2026-08', description: 'Calendar month as YYYY-MM.' })
   @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'must be a YYYY-MM month' })

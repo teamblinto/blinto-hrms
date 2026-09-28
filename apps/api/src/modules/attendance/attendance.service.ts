@@ -12,6 +12,7 @@ import type {
   AttendanceScore,
   LateArrivalsToday,
   LateReport,
+  PunctualityReport,
   LateReportRow,
   PresenceState,
   TodayAttendance,
@@ -21,9 +22,9 @@ import type {
 } from '@repo/types';
 import { Between, DataSource, In, IsNull, Repository, type EntityManager } from 'typeorm';
 
-import { policyVersionOn } from '../leave/working-calendar';
-import type { SummaryEmployee } from './attendance-summary-csv';
+import { countOfficeWorkingDays, policyVersionOn } from '../leave/working-calendar';
 import { fillAttendanceSeries } from './attendance-series';
+import type { SummaryEmployee } from './attendance-summary-csv';
 import {
   attendanceScore,
   countableDays,
@@ -33,8 +34,8 @@ import {
   FREE_LATE_ARRIVALS,
   monthOf,
   monthRange,
-  SCORE_STARTS_ON,
 } from './attendance-score';
+import { buildPunctualityReport, type PunctualityInput } from './punctuality';
 import { countToday, shiftHasStarted, todayStateOf } from './today-overview';
 
 import {
@@ -419,7 +420,6 @@ export class AttendanceService {
           .filter((day) => day.leaveRequest.status !== LeaveRequestStatus.APPROVED)
           .map((day) => day.leaveDate),
       ),
-      scoredFrom: SCORE_STARTS_ON,
       markedAbsences: new Map(
         marks.map((mark) => [
           mark.absenceDate,
@@ -463,13 +463,6 @@ export class AttendanceService {
       throw new BadRequestException({
         code: 'ABSENCE_NOT_YET',
         message: 'A day can only be marked as an absence once it has passed.',
-      });
-    }
-
-    if (date < SCORE_STARTS_ON) {
-      throw new BadRequestException({
-        code: 'ABSENCE_BEFORE_SCORING',
-        message: `Days before ${SCORE_STARTS_ON} are not scored, so there is nothing to mark.`,
       });
     }
 
@@ -797,6 +790,96 @@ export class AttendanceService {
       (left, right) =>
         left.score - right.score || left.employee.fullName.localeCompare(right.employee.fullName),
     );
+  }
+
+  /**
+   * Everybody's punctuality for a month, in four bands, for a system outside this one.
+   *
+   * Counted in four queries rather than one per employee. The organisation-wide score walks
+   * each person's day series because it needs the days themselves; this needs only how many
+   * fell into each class, which the database can group in one pass -- and a report an
+   * external system polls should not cost thirty round trips to answer.
+   *
+   * "Late" is not re-derived here. Every record was classified against the policy version in
+   * force on its own date when it was written, so this reads `attendance_status` and inherits
+   * that judgement: change the cut-off next month and this month still reports what the rules
+   * were at the time, which is the only thing a report about the past can honestly say.
+   */
+  async punctuality(month?: string): Promise<PunctualityReport> {
+    const timezone = await this.settings.timezone();
+    const today = businessDate(timezone);
+    const target = month ?? monthOf(today);
+    const { from, to } = monthRange(target);
+
+    /*
+     * The month so far, not the whole month.
+     *
+     * On the third of September nobody has worked twenty-two days, and a denominator that
+     * says they have reports the entire workforce as two-thirds absent. A month already
+     * finished is unaffected, since `to` is then the earlier of the two anyway.
+     */
+    const until = to < today ? to : today;
+
+    if (until < from) {
+      // A month that has not started. Nothing to count, and counting it backwards would
+      // report every employee as absent for a negative number of days.
+      return buildPunctualityReport(target, []);
+    }
+
+    const [employees, versions, holidays, counts] = await Promise.all([
+      this.users.findWorkforce(),
+      this.policyVersions.find({ order: { effectiveFrom: 'DESC', version: 'DESC' } }),
+      this.holidays.find({ where: { holidayDate: Between(from, until), isActive: true } }),
+      this.records
+        .createQueryBuilder('record')
+        .select('record.user_id', 'userId')
+        .addSelect('record.attendance_status', 'status')
+        .addSelect('COUNT(*)', 'days')
+        .where('record.attendance_date BETWEEN :from AND :until', { from, until })
+        .groupBy('record.user_id')
+        .addGroupBy('record.attendance_status')
+        .getRawMany<{ userId: string; status: AttendanceStatus; days: string }>(),
+    ]);
+
+    const holidayDates = new Set(holidays.map((holiday) => holiday.holidayDate));
+    const byUser = new Map<string, { late: number; onTime: number }>();
+
+    for (const row of counts) {
+      const tally = byUser.get(row.userId) ?? { late: 0, onTime: 0 };
+
+      /*
+       * Two classes, not three. `BUFFER` is the band between the on-time cut-off and the one
+       * lateness is counted from -- an arrival at 08:40 against a policy that grants until
+       * 08:45 -- so for a report about who was late it belongs with the punctual, which is
+       * also how the leave score and the late report already treat it.
+       */
+      if (row.status === AttendanceStatus.LATE) {
+        tally.late += Number(row.days);
+      } else if (
+        row.status === AttendanceStatus.ON_TIME ||
+        row.status === AttendanceStatus.BUFFER
+      ) {
+        tally.onTime += Number(row.days);
+      }
+
+      byUser.set(row.userId, tally);
+    }
+
+    const rows: PunctualityInput[] = employees.map((employee) => {
+      const tally = byUser.get(employee.id) ?? { late: 0, onTime: 0 };
+      // Somebody who joined on the tenth was not absent for the first nine days.
+      const start = employee.joinedOn && employee.joinedOn > from ? employee.joinedOn : from;
+
+      return {
+        fullName: `${employee.firstName} ${employee.lastName}`.trim(),
+        workingDays:
+          start > until ? 0 : countOfficeWorkingDays(start, until, versions, holidayDates),
+        lateDays: tally.late,
+        onTimeDays: tally.onTime,
+      };
+    });
+
+    return buildPunctualityReport(target, rows);
   }
 
   /**
