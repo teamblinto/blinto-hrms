@@ -39,6 +39,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { AttendanceSource } from '../../database/enums';
 import { hasPermission, Permission } from '../rbac/permission';
 import { UsersService } from '../users/users.service';
+import { buildSummaryRows, SUMMARY_HEADERS } from './attendance-summary-csv';
 import { AttendanceService } from './attendance.service';
 import {
   AttendanceExportDto,
@@ -167,6 +168,48 @@ export class AttendanceController {
     setCsvHeaders(response, csvFilename(`attendance-${range.from}-to-${range.to}`));
 
     return toCsv(headers, rows);
+  }
+
+  /**
+   * The day-by-day summary sheet as CSV.
+   *
+   * The same scoping as the raw export beside it: an employee gets their own, and `userId` is
+   * ignored rather than refused without the capability to read anybody's -- so the parameter
+   * cannot be used to read a colleague. Omitting it as HR or an administrator gives everybody,
+   * which is what the "All employees" option on the page sends.
+   */
+  @Get('summary-export')
+  @Permissions(Permission.ATTENDANCE_SELF)
+  @ApiProduces('text/csv')
+  @ApiOperation({
+    summary: 'Attendance summary over a date range as CSV',
+    description:
+      'One row per person per day across the range, including days with nothing recorded, with late / in time / on leave answered for each and the month’s attendance score against it. Totals for each person follow at the foot of the sheet. Times are the office’s own clock to the minute, which is what keeps a spreadsheet from showing a column of hashes.',
+  })
+  async summaryExport(
+    @Query() range: AttendanceExportDto,
+    @CurrentUser() actor: RequestUser,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<string> {
+    const mayReadAny = hasPermission(actor, Permission.ATTENDANCE_READ_ANY);
+
+    /*
+     * Whose sheet: everybody, one person, or yourself.
+     *
+     * Decided here rather than in the query, so the narrowing for an employee without the
+     * capability cannot be skipped by any shape of request.
+     */
+    const userIds = mayReadAny
+      ? range.userId
+        ? [range.userId]
+        : (await this.users.findWorkforce()).map((person) => person.id)
+      : [actor.id];
+
+    const sheets = await this.attendance.summarySheet(range.from, range.to, userIds);
+
+    setCsvHeaders(response, csvFilename(`attendance-summary-${range.from}-to-${range.to}`));
+
+    return toCsv([...SUMMARY_HEADERS], buildSummaryRows(sheets));
   }
 
   /** One person's rows, with their name repeated on each so both files share a shape. */
