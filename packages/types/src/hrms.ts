@@ -442,6 +442,17 @@ export interface PunctualityRow {
 export interface PunctualityReport {
   /** The month reported, as `YYYY-MM`. */
   month: string;
+  /**
+   * The first day actually counted, and the last.
+   *
+   * Rarely the whole month, and the caller needs to know which part it got. The window opens
+   * at the later of the month's start and the date this organisation began counting
+   * attendance against people at all, and closes at the earlier of the month's end and
+   * today -- so a month in progress reports what has happened rather than what is scheduled
+   * to. Without these two dates, "7 working days" in a 22-day month reads as a fault.
+   */
+  countedFrom: string;
+  countedTo: string;
   /** Never late. */
   A: PunctualityRow[];
   /** Late exactly once. */

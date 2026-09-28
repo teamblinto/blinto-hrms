@@ -23,7 +23,7 @@ import type {
 import { Between, DataSource, In, IsNull, Repository, type EntityManager } from 'typeorm';
 
 import { countOfficeWorkingDays, policyVersionOn } from '../leave/working-calendar';
-import { buildPunctualityReport, type PunctualityInput } from './punctuality';
+import { buildPunctualityReport, countingWindow, type PunctualityInput } from './punctuality';
 import { fillAttendanceSeries } from './attendance-series';
 import {
   attendanceScore,
@@ -761,21 +761,21 @@ export class AttendanceService {
     const timezone = await this.settings.timezone();
     const today = businessDate(timezone);
     const target = month ?? monthOf(today);
-    const { from, to } = monthRange(target);
-
+    const { from: monthStart, to: monthEnd } = monthRange(target);
     /*
-     * The month so far, not the whole month.
+     * The whole month, up to today -- not from `SCORE_STARTS_ON`.
      *
-     * On the third of September nobody has worked twenty-two days, and a denominator that
-     * says they have reports the entire workforce as two-thirds absent. A month already
-     * finished is unaffected, since `to` is then the earlier of the two anyway.
+     * The attendance score is floored at that date and this report is not, so a person can
+     * read worse here than their own score says. That is the answer that was asked for: this
+     * reports what the attendance data holds, where the score reports what the organisation
+     * holds people to. See `countingWindow`.
      */
-    const until = to < today ? to : today;
+    const { from, to: until } = countingWindow(monthStart, monthEnd, today);
 
     if (until < from) {
       // A month that has not started. Nothing to count, and counting it backwards would
       // report every employee as absent for a negative number of days.
-      return buildPunctualityReport(target, []);
+      return buildPunctualityReport(target, { countedFrom: from, countedTo: until }, []);
     }
 
     const [employees, versions, holidays, counts] = await Promise.all([
@@ -831,7 +831,7 @@ export class AttendanceService {
       };
     });
 
-    return buildPunctualityReport(target, rows);
+    return buildPunctualityReport(target, { countedFrom: from, countedTo: until }, rows);
   }
 
   /**

@@ -15,6 +15,31 @@ export interface PunctualityInput {
   onTimeDays: number;
 }
 
+/**
+ * Which part of a month a report actually covers: all of it, up to today.
+ *
+ * The whole month from its first day, deliberately, and this is the one place worth saying
+ * why. The attendance *score* refuses to look before `SCORE_STARTS_ON` -- the day this
+ * organisation decided to start counting lateness against people -- so the same employee can
+ * sit in a worse band here than his own score puts him in. That divergence was asked for:
+ * this report answers "what does the attendance data say about this month", not "what are we
+ * holding people to", and the two are different questions. Do not quietly align them.
+ *
+ * The far end is clamped, and that clamp is not optional: on the third of the month nobody
+ * has worked twenty days, and a denominator that says they have reports the entire workforce
+ * as two-thirds absent.
+ *
+ * `to` before `from` means there is nothing to count -- a month not yet begun. The caller
+ * checks for that rather than this returning a null window.
+ */
+export function countingWindow(
+  monthStart: string,
+  monthEnd: string,
+  today: string,
+): { from: string; to: string } {
+  return { from: monthStart, to: monthEnd < today ? monthEnd : today };
+}
+
 /** Where the bands fall, in late days. Category D is everything past the last of them. */
 const BAND_LIMITS = [0, 1, 2] as const;
 
@@ -70,9 +95,18 @@ export function toRow(input: PunctualityInput): PunctualityRow {
  */
 export function buildPunctualityReport(
   month: string,
+  window: { countedFrom: string; countedTo: string },
   employees: readonly PunctualityInput[],
 ): PunctualityReport {
-  const report: PunctualityReport = { month, A: [], B: [], C: [], D: [] };
+  const report: PunctualityReport = {
+    month,
+    countedFrom: window.countedFrom,
+    countedTo: window.countedTo,
+    A: [],
+    B: [],
+    C: [],
+    D: [],
+  };
 
   const ordered = [...employees].sort(
     (left, right) => right.lateDays - left.lateDays || left.fullName.localeCompare(right.fullName),
