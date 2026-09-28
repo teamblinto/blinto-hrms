@@ -26,6 +26,7 @@ import type {
   AttendanceDay,
   AttendanceScore,
   LateReport,
+  PunctualityReport,
   TodayAttendance,
   TodayOverview,
   WorkforceStatus,
@@ -45,6 +46,7 @@ import {
   AttendanceRangeDto,
   CorrectAttendanceDto,
   LateReportDto,
+  PunctualityQueryDto,
   MarkAbsenceDto,
   ScoreQueryDto,
 } from './dto/attendance.dto';
@@ -198,6 +200,27 @@ export class AttendanceController {
   })
   lateReport(@Query() query: LateReportDto): Promise<LateReport> {
     return this.attendance.lateReport(query.month);
+  }
+
+  /**
+   * Punctuality for a month, banded, for a system outside this one.
+   *
+   * Built for an API key rather than for a screen: `attendance:late-report` is one of the
+   * capabilities a key may carry, and the response is four lists of counts with no
+   * identifiers in them -- a name, how many days the office was open, how many of those the
+   * person was late, how many they were not, and what proportion they were present for.
+   * Nothing here says who reports to whom or what anybody earns, because the question being
+   * asked does not need it and a standing credential should carry out only what it asked for.
+   */
+  @Get('punctuality')
+  @Permissions(Permission.ATTENDANCE_LATE_REPORT)
+  @ApiOperation({
+    summary: 'Everybody’s punctuality for a month, in four bands',
+    description:
+      'A: never late. B: late once. C: late twice. D: late more than twice. Late means a first clock-in after the cut-off in the attendance policy that was in force on the day, so a month already past keeps reporting the rules as they were at the time. Working days are the month to date -- the office’s own weekdays, less holidays, from the employee’s joining date where they joined mid-month.',
+  })
+  punctuality(@Query() query: PunctualityQueryDto): Promise<PunctualityReport> {
+    return this.attendance.punctuality(query.month);
   }
 
   @Get('workforce')

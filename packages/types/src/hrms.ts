@@ -406,6 +406,53 @@ export interface LateReportRow {
 }
 
 /**
+ * One employee's punctuality over a month, as the external report states it.
+ *
+ * Counts only, and only these. The report is read by another system that grades people on
+ * turning up on time, so it carries the four numbers that judgement rests on and nothing
+ * else -- no identifiers, no department, no dates. Anything more would be this company's
+ * business travelling further than the question asked.
+ */
+export interface PunctualityRow {
+  fullName: string;
+  /**
+   * Days the office was open for this person in the month so far.
+   *
+   * The month to date, not the whole month: on the third of the month nobody has worked
+   * twenty days, and a denominator that pretends otherwise makes every employee look absent.
+   * Counted from their joining date where they joined mid-month, past holidays and past
+   * whatever the attendance policy calls the weekend.
+   */
+  workingDays: number;
+  /** Days they first clocked in after the policy's cut-off. */
+  lateDays: number;
+  /** Days they first clocked in on or before it. */
+  onTimeDays: number;
+  /** Days present as a percentage of working days, to one decimal place. */
+  attendanceRate: number;
+}
+
+/**
+ * Everybody's punctuality for a month, in four bands.
+ *
+ * The bands are by late days alone -- none, one, two, more -- because that is the question
+ * being asked. Absence shows in `attendanceRate` rather than moving somebody between bands:
+ * somebody who was away for a fortnight and on time whenever they came in has not been late.
+ */
+export interface PunctualityReport {
+  /** The month reported, as `YYYY-MM`. */
+  month: string;
+  /** Never late. */
+  A: PunctualityRow[];
+  /** Late exactly once. */
+  B: PunctualityRow[];
+  /** Late exactly twice. */
+  C: PunctualityRow[];
+  /** Late more than twice. */
+  D: PunctualityRow[];
+}
+
+/**
  * A month's late-arrival report.
  *
  * Reads history rather than any running total, so a month can be asked about years later and
