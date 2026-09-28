@@ -23,8 +23,8 @@ import type {
 import { Between, DataSource, In, IsNull, Repository, type EntityManager } from 'typeorm';
 
 import { countOfficeWorkingDays, policyVersionOn } from '../leave/working-calendar';
-import { buildPunctualityReport, type PunctualityInput } from './punctuality';
 import { fillAttendanceSeries } from './attendance-series';
+import type { SummaryEmployee } from './attendance-summary-csv';
 import {
   attendanceScore,
   countableDays,
@@ -35,6 +35,7 @@ import {
   monthOf,
   monthRange,
 } from './attendance-score';
+import { buildPunctualityReport, type PunctualityInput } from './punctuality';
 import { countToday, shiftHasStarted, todayStateOf } from './today-overview';
 
 import {
@@ -559,6 +560,62 @@ export class AttendanceService {
       where: { policyId },
       order: { effectiveFrom: 'DESC', version: 'DESC' },
     });
+  }
+
+  /**
+   * The day-by-day summary sheet: one row per person per day, and the totals underneath.
+   *
+   * A different file from {@link historyForAll}, which lists the raw records. This one fills
+   * the range -- a day nobody clocked in on is a row saying so, because the whole point is to
+   * see the gaps -- and answers the three questions people open it for: how many days late,
+   * how many on time, how many on leave.
+   *
+   * The score is the month's, fetched once per person per month rather than per row: it is a
+   * monthly figure and recomputing it for every day of a thirty-day range would be the same
+   * arithmetic thirty times.
+   */
+  async summarySheet(
+    from: string,
+    to: string,
+    userIds: readonly string[],
+  ): Promise<SummaryEmployee[]> {
+    const timezone = await this.settings.timezone();
+
+    return Promise.all(
+      userIds.map(async (userId) => {
+        const [user, days, score] = await Promise.all([
+          this.users.getById(userId),
+          this.history(userId, from, to),
+          /*
+           * One score per person, for the month the range ends in.
+           *
+           * A score is a monthly figure, so it is reported once at the foot rather than
+           * repeated against every day of that month -- which said the same thing twenty
+           * times over and invited a reader to total a column that must not be totalled.
+           * The closing month rather than the opening one: asked for a range, people mean
+           * "and where do they stand now".
+           */
+          this.scoreFor(userId, monthOf(to)),
+        ]);
+
+        // Oldest first: a sheet is read down the page, and the series answers newest first.
+        const ordered = [...days].sort((left, right) =>
+          left.attendanceDate.localeCompare(right.attendanceDate),
+        );
+
+        return {
+          employeeName: `${user.firstName} ${user.lastName}`.trim(),
+          score: score.score,
+          days: ordered.map((day) => ({
+            date: day.attendanceDate,
+            // `HH:MM` in the office's timezone, not the instant. See `SummaryDay`.
+            firstClockIn: clockLabel(timezone, day.firstClockInAt),
+            lastClockOut: clockLabel(timezone, day.lastClockOutAt),
+            status: day.attendanceStatus,
+          })),
+        };
+      }),
+    );
   }
 
   /**
@@ -1516,4 +1573,16 @@ function toScore(
     freeLateAllowance: FREE_LATE_ARRIVALS,
     countedFrom: from,
   };
+}
+
+/**
+ * An instant as the office's own clock reads it, to the minute.
+ *
+ * Minutes, not seconds, and not the instant: a spreadsheet column showing
+ * `2026-09-23T05:39:19.236Z` is a date-time Excel cannot fit at its default width, and what
+ * it shows instead is `#####`. Five characters fit anywhere, and nobody reading an
+ * attendance sheet wants the seconds.
+ */
+function clockLabel(timezone: string, at: string | null): string | null {
+  return at ? businessTime(timezone, new Date(at)).slice(0, 5) : null;
 }

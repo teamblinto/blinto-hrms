@@ -184,6 +184,8 @@ export function AttendancePage(): React.JSX.Element {
     range !== null,
   );
   const csv = useExport();
+  // Its own state, so exporting one person does not grey out the other button.
+  const everyoneCsv = useExport();
   /*
    * The score for whoever is on screen, for the month the chosen window ends in.
    *
@@ -230,30 +232,53 @@ export function AttendancePage(): React.JSX.Element {
             : 'Your attendance, day by day: when you clocked in, how long you worked, and how each day was classified.'
         }
         actions={
-          <Button
-            variant="secondary"
-            className="rounded-lg"
-            disabled={csv.isPending || range === null}
-            leadingIcon={<Icon src={downloadIcon} size={16} />}
-            onClick={() => {
-              if (range) {
-                /*
-                 * Always scoped to the person on screen. For a manager the export endpoint
-                 * defaults to the *whole organisation* when no `userId` is given, and a
-                 * button labelled with one person's name must not hand over everybody's.
-                 */
-                csv.run(() => exportsApi.attendance(range.from, range.to, employeeId));
-              }
-            }}
-          >
-            {csv.isPending ? 'Preparing…' : 'Export CSV'}
-          </Button>
+          <span className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              className="rounded-lg"
+              disabled={csv.isPending || range === null}
+              leadingIcon={<Icon src={downloadIcon} size={16} />}
+              onClick={() => {
+                if (range) {
+                  /*
+                   * Always scoped to the person on screen. The endpoint gives the whole
+                   * organisation when no id is sent, and a button sitting under one person's
+                   * name must not quietly hand over everybody's.
+                   */
+                  csv.run(() => exportsApi.attendanceSummary(range.from, range.to, employeeId));
+                }
+              }}
+            >
+              {csv.isPending ? 'Preparing…' : 'Export CSV'}
+            </Button>
+
+            {/*
+              The whole workforce, and only for somebody who may already read it. A separate
+              button rather than an "everyone" entry in the picker above, because that picker
+              drives the table as well -- and the table is one person's days.
+            */}
+            {seesEveryone ? (
+              <Button
+                variant="secondary"
+                className="rounded-lg"
+                disabled={everyoneCsv.isPending || range === null}
+                leadingIcon={<Icon src={downloadIcon} size={16} />}
+                onClick={() => {
+                  if (range) {
+                    everyoneCsv.run(() => exportsApi.attendanceSummary(range.from, range.to));
+                  }
+                }}
+              >
+                {everyoneCsv.isPending ? 'Preparing…' : 'Export everyone'}
+              </Button>
+            ) : null}
+          </span>
         }
       />
 
-      {csv.error ? (
+      {(csv.error ?? everyoneCsv.error) ? (
         <p role="alert" className="text-sm text-danger-500">
-          {csv.error}
+          {csv.error ?? everyoneCsv.error}
         </p>
       ) : null}
 

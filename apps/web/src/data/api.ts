@@ -641,6 +641,15 @@ export const exportsApi = {
   attendance: (from: string, to: string, userId?: string): Promise<void> =>
     downloadFile('/attendance/export', { from, to, userId }),
 
+  /**
+   * The day-by-day summary sheet: a row per person per day, then the totals.
+   *
+   * Omitting `userId` asks for the whole workforce, which the server allows only with the
+   * capability to read anybody's attendance and otherwise narrows to the caller.
+   */
+  attendanceSummary: (from: string, to: string, userId?: string): Promise<void> =>
+    downloadFile('/attendance/summary-export', { from, to, userId }),
+
   calendar: (from: string, to: string): Promise<void> =>
     downloadFile('/calendar/export', { from, to }),
 };

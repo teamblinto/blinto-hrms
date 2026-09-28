@@ -154,30 +154,72 @@ describe('the attendance page', () => {
     expect(historyRequests()).toHaveLength(before);
   });
 
-  it('exports the person on screen, never the organisation', async () => {
-    const user = userEvent.setup();
+  /** The URL of the summary export, once one has been asked for. */
+  function summaryExportCall(): string | undefined {
+    return vi
+      .mocked(fetch)
+      .mock.calls.map(([input]) => requestedUrl(input))
+      .find((url) => url.includes('/attendance/summary-export'));
+  }
+
+  function renderForHr(): ReturnType<typeof buildUser> {
     const hr = buildUser('HR');
+
     mockApi({
       user: hr,
       routes: {
         '/users': { items: [], total: 0, page: 1, pageSize: 100, totalPages: 1 },
         [`/attendance/users/${hr.id}`]: WEEK,
-        '/attendance/export': 'Employee ID,Employee,Date\n',
+        '/attendance/summary-export': 'Date,Employee\n',
       },
     });
     renderAt('/attendance');
 
+    return hr;
+  }
+
+  it('exports the person on screen, never the organisation', async () => {
+    const user = userEvent.setup();
+    const hr = renderForHr();
+
     await screen.findByRole('table');
-    await user.click(screen.getByRole('button', { name: /export csv/i }));
+    await user.click(screen.getByRole('button', { name: /^export csv$/i }));
 
-    const exportCall = vi
-      .mocked(fetch)
-      .mock.calls.map(([input]) => requestedUrl(input))
-      .find((url) => url.includes('/attendance/export'));
+    // For HR the endpoint exports everybody unless told whose; the button sitting under one
+    // person's name must always say whose.
+    expect(summaryExportCall()).toBeDefined();
+    expect(new URL(summaryExportCall() ?? '', 'http://localhost').searchParams.get('userId')).toBe(
+      hr.id,
+    );
+  });
 
-    // For HR the endpoint exports everybody unless told whose; the page must always say.
-    expect(exportCall).toBeDefined();
-    expect(new URL(exportCall ?? '', 'http://localhost').searchParams.get('userId')).toBe(hr.id);
+  it('has a separate button for the whole workforce, which names nobody', async () => {
+    /*
+     * Deliberately a second button rather than an "everyone" entry in the employee picker:
+     * that picker drives the table as well, and the table is one person's days. Sending no
+     * id is what asks the endpoint for everybody.
+     */
+    const user = userEvent.setup();
+
+    renderForHr();
+
+    await screen.findByRole('table');
+    await user.click(screen.getByRole('button', { name: /export everyone/i }));
+
+    expect(summaryExportCall()).toBeDefined();
+    expect(new URL(summaryExportCall() ?? '', 'http://localhost').searchParams.has('userId')).toBe(
+      false,
+    );
+  });
+
+  it('does not offer the workforce export to somebody who may not read it', async () => {
+    // An employee sees one button, and it is scoped to them by the server regardless.
+    mockApi({ user: ME, routes: { [`/attendance/users/${ME.id}`]: WEEK } });
+    renderAt('/attendance');
+
+    await screen.findByRole('table');
+
+    expect(screen.queryByRole('button', { name: /export everyone/i })).not.toBeInTheDocument();
   });
 
   it('labels a gap as unconfirmed, and says why a counted absence counts', async () => {
