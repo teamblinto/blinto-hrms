@@ -1,13 +1,26 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { Announcement, AnnouncementStatus, PaginatedResponse } from '@repo/types';
-import { Repository } from 'typeorm';
+import type {
+  Announcement,
+  AnnouncementStatus,
+  LifecycleStatus,
+  PaginatedResponse,
+} from '@repo/types';
+import { Repository, type SelectQueryBuilder } from 'typeorm';
 
+import { businessDate } from '../../common/time/business-date';
+import { type DaySpan, lifecycleCondition, lifecycleOf } from '../../common/time/lifecycle';
 import { AnnouncementEntity, DepartmentEntity } from '../../database/entities';
 import { AnnouncementCategory, AudienceScope } from '../../database/enums';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { NotificationEvent } from '../notifications/notification-events';
+import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { toPersonSummary } from '../users/user.mapper';
 
 /** How much of the body the list shows beneath the title. */
@@ -21,6 +34,10 @@ export interface AnnouncementInput {
   departmentId: string | null;
   /** Null publishes nothing: the announcement is saved as a draft. */
   publishAt: Date | null;
+  /** First day it is about; null means the release day. */
+  effectiveFrom: string | null;
+  /** Last day it is about; null means the same as the first. */
+  effectiveUntil: string | null;
 }
 
 export interface AnnouncementReader {
@@ -33,7 +50,29 @@ export interface AnnouncementReader {
 export interface ListAnnouncementsQuery {
   page: number;
   pageSize: number;
+  /** Only these lifecycle states. Absent means every announcement, drafts included. */
+  lifecycle?: readonly LifecycleStatus[];
 }
+
+/** Today in the organisation's timezone, and that timezone, for one request. */
+interface Clock {
+  today: string;
+  timezone: string;
+}
+
+/*
+ * The days an announcement is about, in SQL -- the twin of {@link announcementSpan}.
+ *
+ * The release day is read in the organisation's timezone, bound as `:tz`, so something
+ * released at 00:30 in Dhaka belongs to that day and not to the previous UTC one. A draft
+ * with no effective date has no release day, so both bounds are null and it matches no
+ * lifecycle filter, which is right: it is not about any day yet.
+ */
+const RELEASE_DAY_SQL = 'CAST(announcement.publish_at AT TIME ZONE :tz AS date)';
+const SPAN_SQL = {
+  start: `COALESCE(announcement.effective_from, ${RELEASE_DAY_SQL})`,
+  end: `COALESCE(announcement.effective_until, announcement.effective_from, ${RELEASE_DAY_SQL})`,
+};
 
 /**
  * Broadcast announcements.
@@ -53,6 +92,7 @@ export class AnnouncementsService {
     private readonly departments: Repository<DepartmentEntity>,
     private readonly audit: AuditService,
     private readonly events: EventEmitter2,
+    private readonly settings: OrganizationSettingsService,
   ) {}
 
   async list(
@@ -79,6 +119,12 @@ export class AnnouncementsService {
         );
     }
 
+    const clock = await this.clock();
+
+    if (query.lifecycle?.length) {
+      withClock(builder, clock).andWhere(lifecycleCondition(query.lifecycle, SPAN_SQL));
+    }
+
     const [rows, total] = await builder
       // Newest first, with drafts (which have no release time) at the very top: they are
       // the ones a manager is most likely to be coming back to finish.
@@ -89,7 +135,7 @@ export class AnnouncementsService {
       .getManyAndCount();
 
     return {
-      items: rows.map(toAnnouncement),
+      items: rows.map((row) => toAnnouncement(row, clock)),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -97,9 +143,16 @@ export class AnnouncementsService {
     };
   }
 
-  /** The few most recent live announcements, for a dashboard panel. */
+  /**
+   * The released announcements that are not over yet, for the dashboard.
+   *
+   * Current ones first, then upcoming ones soonest first. Filtered in the database rather
+   * than trimmed by the screen, so an announcement about last week never reaches the panel
+   * and a quiet week is not crowded out by a busy one's leftovers.
+   */
   async feed(limit: number, reader: AnnouncementReader): Promise<Announcement[]> {
-    const rows = await this.announcements
+    const clock = await this.clock();
+    const builder = this.announcements
       .createQueryBuilder('announcement')
       .leftJoinAndSelect('announcement.department', 'department')
       .leftJoinAndSelect('announcement.createdBy', 'createdBy')
@@ -110,11 +163,16 @@ export class AnnouncementsService {
         '(announcement.audience_scope = :all OR announcement.department_id = :departmentId)',
         { all: AudienceScope.ALL, departmentId: reader.departmentId },
       )
-      .orderBy('announcement.publishAt', 'DESC')
-      .take(limit)
-      .getMany();
+      .andWhere(lifecycleCondition(['CURRENT', 'UPCOMING'], SPAN_SQL))
+      .orderBy(SPAN_SQL.start, 'ASC')
+      .addOrderBy('announcement.publish_at', 'DESC')
+      // `limit` rather than `take`: both joins are many-to-one, so no row is repeated and a
+      // plain LIMIT is exact -- and `take` cannot order by an expression.
+      .limit(limit);
 
-    return rows.map(toAnnouncement);
+    const rows = await withClock(builder, clock).getMany();
+
+    return rows.map((row) => toAnnouncement(row, clock));
   }
 
   async findOne(id: string, reader: AnnouncementReader): Promise<Announcement> {
@@ -133,11 +191,12 @@ export class AnnouncementsService {
       throw new NotFoundException('Announcement not found.');
     }
 
-    return toAnnouncement(row);
+    return toAnnouncement(row, await this.clock());
   }
 
   async create(input: AnnouncementInput, actorUserId: string): Promise<Announcement> {
     await this.assertDepartmentExists(input.departmentId);
+    assertEffectiveOrder(input, (await this.clock()).timezone);
 
     const saved = await this.announcements.save(
       this.announcements.create({ ...input, createdById: actorUserId }),
@@ -176,6 +235,17 @@ export class AnnouncementsService {
     if (audienceScope === AudienceScope.DEPARTMENT && !departmentId) {
       throw new ForbiddenException('A departmental announcement needs a department.');
     }
+
+    assertEffectiveOrder(
+      {
+        publishAt: input.publishAt === undefined ? existing.publishAt : input.publishAt,
+        effectiveFrom:
+          input.effectiveFrom === undefined ? existing.effectiveFrom : input.effectiveFrom,
+        effectiveUntil:
+          input.effectiveUntil === undefined ? existing.effectiveUntil : input.effectiveUntil,
+      },
+      (await this.clock()).timezone,
+    );
 
     await this.assertDepartmentExists(departmentId);
     await this.announcements.update(
@@ -263,7 +333,14 @@ export class AnnouncementsService {
         where: { id },
         relations: { department: true, createdBy: true },
       }),
+      await this.clock(),
     );
+  }
+
+  private async clock(): Promise<Clock> {
+    const timezone = await this.settings.timezone();
+
+    return { today: businessDate(timezone), timezone };
   }
 
   private async assertDepartmentExists(departmentId: string | null): Promise<void> {
@@ -312,6 +389,50 @@ export function announcementStatus(row: AnnouncementEntity): AnnouncementStatus 
   return row.publishAt.getTime() > Date.now() ? 'SCHEDULED' : 'LIVE';
 }
 
+/**
+ * The days an announcement is about, or null for a draft that has not been given any.
+ *
+ * The TypeScript twin of `SPAN_SQL`: an unstated start is the release day in the
+ * organisation's timezone, and an unstated end is the start.
+ */
+export function announcementSpan(
+  row: Pick<AnnouncementEntity, 'publishAt' | 'effectiveFrom' | 'effectiveUntil'>,
+  timezone: string,
+): DaySpan | null {
+  const startDate =
+    row.effectiveFrom ?? (row.publishAt ? businessDate(timezone, row.publishAt) : null);
+
+  if (!startDate) {
+    return null;
+  }
+
+  return { startDate, endDate: row.effectiveUntil ?? startDate };
+}
+
+/**
+ * Refuses a last day before the first, including a first day only implied by the release.
+ *
+ * The database checks the pair when both are stated; this also covers "until Tuesday" on
+ * something released on Wednesday, which only the timezone can decide.
+ */
+function assertEffectiveOrder(
+  row: Pick<AnnouncementEntity, 'publishAt' | 'effectiveFrom' | 'effectiveUntil'>,
+  timezone: string,
+): void {
+  const span = announcementSpan(row, timezone);
+
+  if (span && span.endDate < span.startDate) {
+    throw new BadRequestException({
+      code: 'EFFECTIVE_RANGE_INVALID',
+      message: 'The last day cannot fall before the first day the announcement is about.',
+    });
+  }
+}
+
+function withClock<T extends SelectQueryBuilder<AnnouncementEntity>>(builder: T, clock: Clock): T {
+  return builder.setParameters({ today: clock.today, tz: clock.timezone });
+}
+
 function summarize(body: string): string {
   const flattened = body.replace(/\s+/g, ' ').trim();
 
@@ -320,7 +441,9 @@ function summarize(body: string): string {
     : `${flattened.slice(0, SUMMARY_LENGTH).trimEnd()}…`;
 }
 
-function toAnnouncement(row: AnnouncementEntity): Announcement {
+function toAnnouncement(row: AnnouncementEntity, clock: Clock): Announcement {
+  const span = announcementSpan(row, clock.timezone);
+
   return {
     id: row.id,
     title: row.title,
@@ -332,6 +455,9 @@ function toAnnouncement(row: AnnouncementEntity): Announcement {
     audienceLabel: row.department?.name ?? 'All Employees',
     status: announcementStatus(row),
     publishAt: row.publishAt?.toISOString() ?? null,
+    effectiveFrom: row.effectiveFrom,
+    effectiveUntil: row.effectiveUntil,
+    lifecycle: span ? lifecycleOf(span, clock.today) : null,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     createdBy: row.createdBy ? toPersonSummary(row.createdBy) : null,
     createdAt: row.createdAt.toISOString(),

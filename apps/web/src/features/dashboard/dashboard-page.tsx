@@ -23,6 +23,7 @@ import { cn } from '@/lib/cn';
 
 import { AnnouncementsCard } from './announcements-card';
 import { CelebrationsCard } from './celebrations-card';
+import { EventsCard } from './events-card';
 import { GreetingHero } from './greeting-hero';
 import { LateArrivalsCard } from './late-arrivals-card';
 import { AttendanceScoreCard } from './attendance-score-card';
@@ -260,9 +261,15 @@ export function DashboardPage(): React.JSX.Element {
       {/* Absent rather than a stand-in line, when the organisation has configured none. */}
       {data.quote ? <QuoteBanner quote={data.quote} /> : null}
 
+      {/*
+        Celebrations and events side by side, announcements across the full width below:
+        the two short lists pair naturally, and the announcements are the one panel whose
+        rows are text worth giving room to.
+      */}
       <div className="grid gap-4 sm:gap-6 xl:grid-cols-2">
         <CelebrationsCard />
-        <AnnouncementsCard />
+        <EventsCard />
+        <AnnouncementsCard className="xl:col-span-2" />
       </div>
     </>
   );

@@ -25,6 +25,7 @@ import {
   AnnouncementsService,
 } from './announcements.service';
 import {
+  AnnouncementFeedDto,
   CreateAnnouncementDto,
   ListAnnouncementsDto,
   UpdateAnnouncementDto,
@@ -53,13 +54,23 @@ export class AnnouncementsController {
     @Query() query: ListAnnouncementsDto,
     @CurrentUser() user: RequestUser,
   ): Promise<PaginatedResponse<Announcement>> {
-    return this.announcements.list({ page: query.page, pageSize: query.pageSize }, readerOf(user));
+    return this.announcements.list(
+      { page: query.page, pageSize: query.pageSize, lifecycle: query.lifecycle },
+      readerOf(user),
+    );
   }
 
   @Get('feed')
-  @ApiOperation({ summary: 'The most recent released announcements, for a dashboard panel' })
-  feed(@CurrentUser() user: RequestUser): Promise<Announcement[]> {
-    return this.announcements.feed(3, readerOf(user));
+  @ApiOperation({
+    summary: 'Released announcements that are current or upcoming, for a dashboard panel',
+    description:
+      'Past announcements are left out; they remain in the full list, filterable with `lifecycle=PAST`.',
+  })
+  feed(
+    @Query() query: AnnouncementFeedDto,
+    @CurrentUser() user: RequestUser,
+  ): Promise<Announcement[]> {
+    return this.announcements.feed(query.limit, readerOf(user));
   }
 
   @Get(':id')
@@ -146,6 +157,8 @@ function inputOf(dto: CreateAnnouncementDto): AnnouncementInput {
     // field is cleared here rather than relying on the client to omit it.
     departmentId: audienceScope === AudienceScope.DEPARTMENT ? (dto.departmentId ?? null) : null,
     publishAt: resolvePublishAt(dto),
+    effectiveFrom: dto.effectiveFrom ?? null,
+    effectiveUntil: dto.effectiveUntil ?? null,
   };
 }
 
@@ -157,6 +170,9 @@ function partialInputOf(dto: UpdateAnnouncementDto): Partial<AnnouncementInput> 
   if (dto.body !== undefined) input.body = dto.body;
   if (dto.audienceScope !== undefined) input.audienceScope = dto.audienceScope;
   if (dto.departmentId !== undefined) input.departmentId = dto.departmentId;
+  // Null is meaningful here -- it returns to "the release day" -- so only absence is skipped.
+  if (dto.effectiveFrom !== undefined) input.effectiveFrom = dto.effectiveFrom;
+  if (dto.effectiveUntil !== undefined) input.effectiveUntil = dto.effectiveUntil;
   if (dto.publishAt !== undefined || dto.publishNow !== undefined) {
     input.publishAt = resolvePublishAt(dto);
   }

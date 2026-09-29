@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '@/app/navigation';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/states';
-import { useAnnouncements } from '@/data/queries';
+import { useAnnouncementFeed } from '@/data/queries';
 import type { Announcement } from '@/data/types';
 import { cn } from '@/lib/cn';
 import { formatInstantTime, formatMediumDate } from '@/lib/format';
+import { formatDaySpan } from '@/lib/lifecycle';
 
 /** How many fit the panel before it starts competing with the page for height. */
 const FEED_SIZE = 4;
@@ -66,31 +67,33 @@ export interface AnnouncementsCardProps {
  */
 export function AnnouncementsCard({ className }: AnnouncementsCardProps): React.JSX.Element {
   const navigate = useNavigate();
-  const { data, isPending } = useAnnouncements(1, FEED_SIZE);
-  const items = data?.items ?? [];
+  // The server's feed: released, and current or upcoming. Past announcements never reach
+  // this panel -- the full list keeps them, one click away.
+  const { data, isPending } = useAnnouncementFeed(FEED_SIZE);
+  const items = data ?? [];
 
   return (
     <Card className={cn('flex flex-col overflow-hidden', className)}>
       <div className="flex items-start justify-between gap-4 p-5">
         <div className="min-w-0">
           <h2 className="font-display text-xl leading-tight font-semibold tracking-tight text-ink-900 sm:text-2xl">
-            Recent Announcements
+            Announcements
           </h2>
-          <p className="mt-1 text-sm text-ink-500">Stay updated with the latest company news</p>
+          <p className="mt-1 text-sm text-ink-500">What is happening now and coming up</p>
         </div>
         <button
           type="button"
           onClick={() => void navigate(ROUTES.announcements)}
           className="shrink-0 rounded-lg border border-line-200 bg-white px-2.5 py-1.5 text-sm font-medium text-ink-500 shadow-card transition-all duration-200 ease-out hover:border-brand-200 hover:text-brand-600"
         >
-          See All
+          View All Announcements
         </button>
       </div>
 
       {items.length === 0 && !isPending ? (
         <EmptyState
-          title="Nothing announced yet"
-          description="Broadcasts from HR appear here as soon as they go out."
+          title="Nothing current or upcoming"
+          description="New broadcasts appear here as soon as they go out. Earlier ones are under View All."
         />
       ) : (
         <ul className="flex flex-col gap-2.5 px-5 pb-5">
@@ -152,6 +155,11 @@ function AnnouncementRow({ announcement, onOpen }: AnnouncementRowProps): React.
         <span className="rounded-full bg-[#c0eaff] px-2 py-0.5 text-xs font-medium text-[#124b68]">
           {announcement.audience}
         </span>
+        {announcement.lifecycle === 'upcoming' && announcement.effectiveFrom ? (
+          <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">
+            Upcoming · {formatDaySpan(announcement.effectiveFrom, announcement.effectiveUntil)}
+          </span>
+        ) : null}
       </div>
     </button>
   );

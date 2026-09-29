@@ -371,7 +371,19 @@ export interface Announcement {
   /** Release time, or null while it is still a draft. */
   publishedAt: string | null;
   status: 'live' | 'scheduled' | 'draft' | 'archived';
+  /** First day it is about, or null for "the day it is released". */
+  effectiveFrom: string | null;
+  /** Last day it is about, or null for a single day. */
+  effectiveUntil: string | null;
+  /**
+   * Upcoming, current or past, as the server decided it -- never worked out here, so the
+   * dashboard and the list cannot disagree. Null for an undated draft.
+   */
+  lifecycle: Lifecycle | null;
 }
+
+/** Where something dated sits relative to today, lower-cased from the API's value. */
+export type Lifecycle = 'upcoming' | 'current' | 'past';
 
 export interface DirectoryEmployee extends Person {
   role: string;

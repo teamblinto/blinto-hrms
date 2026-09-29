@@ -11,6 +11,8 @@ export interface TabStripProps {
   tabs: readonly SettingsTab[];
   active: string;
   onChange: (id: string) => void;
+  /** What a screen reader announces the strip as. */
+  label?: string;
 }
 
 /**
@@ -20,7 +22,12 @@ export interface TabStripProps {
  * active one is in the tab order, which is what a keyboard user expects once something
  * announces itself as tabs.
  */
-export function TabStrip({ active, onChange, tabs }: TabStripProps): React.JSX.Element {
+export function TabStrip({
+  active,
+  label = 'Settings sections',
+  onChange,
+  tabs,
+}: TabStripProps): React.JSX.Element {
   function move(direction: 1 | -1): void {
     const index = tabs.findIndex((tab) => tab.id === active);
     // Wraps, so the ends of the strip are not dead keys.
@@ -34,7 +41,7 @@ export function TabStrip({ active, onChange, tabs }: TabStripProps): React.JSX.E
   return (
     <div
       role="tablist"
-      aria-label="Settings sections"
+      aria-label={label}
       // Scrolls rather than wraps on a narrow screen: a two-line tab strip stops looking
       // like one control, and the horizontal scroll keeps the row intact on a phone. The bar
       // itself is hidden because the strip is only as tall as its buttons, so there was

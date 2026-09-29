@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import pencilIcon from '@/assets/icons/pencil.svg';
 import plusWhite from '@/assets/icons/plus-white.svg';
@@ -16,6 +17,14 @@ import type { Announcement } from '@/data/types';
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { useClearSection } from '@/features/notifications/use-clear-section';
+import { TabStrip } from '@/features/settings/settings-shared';
+import {
+  formatDaySpan,
+  isLifecycleTab,
+  LIFECYCLE_TABS,
+  type LifecycleTab,
+  lifecycleQuery,
+} from '@/lib/lifecycle';
 
 import { BroadcastDialog } from './broadcast-dialog';
 
@@ -46,9 +55,20 @@ export function AnnouncementsPage(): React.JSX.Element {
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [editing, setEditing] = useState<Announcement | null>(null);
 
-  // Paging happens on the server, so the table shows one page rather than a slice of
-  // whatever the client happened to load.
-  const { data, isPending } = useAnnouncements(page, PAGE_SIZE);
+  // The tab lives in the URL, so "View all" from the dashboard, a bookmark and the back
+  // button all land on the same view.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get('when');
+  const tab: LifecycleTab = isLifecycleTab(requested) ? requested : 'all';
+
+  function changeTab(next: string): void {
+    setPage(1);
+    setSearchParams(next === 'all' ? {} : { when: next }, { replace: true });
+  }
+
+  // Paging and the lifecycle filter both happen on the server, so the table shows one page
+  // of exactly what was asked for rather than a slice of whatever the client loaded.
+  const { data, isPending } = useAnnouncements(page, PAGE_SIZE, lifecycleQuery(tab));
   const archive = useArchiveAnnouncement();
 
   const announcements = data?.items ?? [];
@@ -59,7 +79,7 @@ export function AnnouncementsPage(): React.JSX.Element {
     <>
       <PageHeader
         title="Announcements"
-        description="Everything broadcast to the organisation, newest first."
+        description="Everything broadcast to the organisation, newest first — current, upcoming and past."
         actions={
           canBroadcast ? (
             <Button
@@ -73,9 +93,18 @@ export function AnnouncementsPage(): React.JSX.Element {
         }
       />
 
+      <div className="mb-4">
+        <TabStrip
+          label="Show announcements"
+          tabs={LIFECYCLE_TABS}
+          active={tab}
+          onChange={changeTab}
+        />
+      </div>
+
       <Card className="overflow-hidden">
         <DataTable
-          label="Active announcements"
+          label="Announcements"
           minWidth={900}
           head={
             <TableHeadRow className="bg-surface-subtle">
@@ -102,9 +131,24 @@ export function AnnouncementsPage(): React.JSX.Element {
                 <Td label="Date">
                   <span className="block text-ink-700">{published.date}</span>
                   <span className="block text-sm text-ink-400">{published.time}</span>
+                  {announcement.effectiveFrom ? (
+                    <span className="mt-1 block text-sm text-ink-500">
+                      For {formatDaySpan(announcement.effectiveFrom, announcement.effectiveUntil)}
+                    </span>
+                  ) : null}
                 </Td>
                 <Td label="Status">
-                  <EnumBadge value={announcement.status} dot />
+                  <span className="flex flex-wrap gap-1.5">
+                    {/* Where it sits relative to today, which is what a reader asks first. */}
+                    {announcement.lifecycle ? (
+                      <EnumBadge value={announcement.lifecycle} dot />
+                    ) : null}
+                    {/* The release state only while it is not simply out: a draft or a
+                        scheduled item is something its author needs flagged. */}
+                    {announcement.status === 'live' ? null : (
+                      <EnumBadge value={announcement.status} />
+                    )}
+                  </span>
                 </Td>
                 <Td className="pr-6">
                   {canBroadcast ? (
@@ -133,14 +177,21 @@ export function AnnouncementsPage(): React.JSX.Element {
         </DataTable>
 
         {!isPending && announcements.length === 0 ? (
-          <EmptyState
-            title="Nothing announced yet"
-            description={
-              canBroadcast
-                ? 'Use New Announcement to broadcast something to the organisation.'
-                : 'Announcements from HR and administrators will appear here.'
-            }
-          />
+          tab === 'all' ? (
+            <EmptyState
+              title="Nothing announced yet"
+              description={
+                canBroadcast
+                  ? 'Use New Announcement to broadcast something to the organisation.'
+                  : 'Announcements from HR and administrators will appear here.'
+              }
+            />
+          ) : (
+            <EmptyState
+              title={`No ${tab} announcements`}
+              description="Try another tab to see the rest."
+            />
+          )
         ) : null}
 
         <TableFooter

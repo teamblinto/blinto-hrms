@@ -10,6 +10,9 @@ import type {
   ApiKey,
   ApproveSignupInput,
   AuthenticatedUser,
+  CompanyEvent,
+  LifecycleStatus,
+  PaginatedResponse,
   Poll,
   CreateApiKeyInput,
   CreatedApiKey,
@@ -865,6 +868,18 @@ export function useCalendarEntries(from: string, to: string): UseQueryResult<Cal
   });
 }
 
+/** Company events by lifecycle, a page at a time -- the dashboard card and the history page. */
+export function useCompanyEvents(
+  page = 1,
+  pageSize = 10,
+  lifecycle?: readonly LifecycleStatus[],
+): UseQueryResult<PaginatedResponse<CompanyEvent>> {
+  return useQuery({
+    queryKey: [...queryKeys.calendar, 'events', page, pageSize, lifecycle?.join(',') ?? 'all'],
+    queryFn: () => calendarApi.events(page, pageSize, lifecycle),
+  });
+}
+
 export function useUpcomingEvents(limit = 3): UseQueryResult<UpcomingEvent[]> {
   return useQuery({
     queryKey: [...queryKeys.calendar, 'upcoming', limit],
@@ -940,11 +955,31 @@ export interface AnnouncementPage {
   totalPages: number;
 }
 
-export function useAnnouncements(page = 1, pageSize = 6): UseQueryResult<AnnouncementPage> {
+export function useAnnouncements(
+  page = 1,
+  pageSize = 6,
+  lifecycle?: readonly LifecycleStatus[],
+): UseQueryResult<AnnouncementPage> {
   return useQuery({
-    queryKey: [...queryKeys.announcements, 'list', page, pageSize],
-    queryFn: () => announcementsApi.list(page, pageSize),
+    queryKey: [...queryKeys.announcements, 'list', page, pageSize, lifecycle?.join(',') ?? 'all'],
+    queryFn: () => announcementsApi.list(page, pageSize, lifecycle),
     select: (response) => ({ ...response, items: response.items.map(toAnnouncement) }),
+  });
+}
+
+/**
+ * The dashboard's announcements: released, and current or upcoming.
+ *
+ * Its own endpoint rather than the first page of the list, because the list also carries
+ * drafts, scheduled items and past ones for whoever manages announcements -- none of which
+ * belong on a dashboard, and trimming them here would make the screen the judge of what is
+ * past.
+ */
+export function useAnnouncementFeed(limit = 3): UseQueryResult<Announcement[]> {
+  return useQuery({
+    queryKey: [...queryKeys.announcements, 'feed', limit],
+    queryFn: () => announcementsApi.feed(limit),
+    select: (items) => items.map(toAnnouncement),
   });
 }
 
@@ -1220,6 +1255,36 @@ export function useTelegramGroupLink() {
 
 export function useTelegramLeaveGroupLink() {
   return useMutation({ mutationFn: () => configurationApi.leaveGroupLink() });
+}
+
+export function useTelegramAnnouncementGroupLink() {
+  return useMutation({ mutationFn: () => configurationApi.announcementGroupLink() });
+}
+
+export function useConnectTelegramAnnouncementGroup() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (chatId: string) => configurationApi.connectAnnouncementGroup(chatId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.configuration });
+    },
+  });
+}
+
+export function useDisconnectTelegramAnnouncementGroup() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => configurationApi.disconnectAnnouncementGroup(),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.configuration });
+    },
+  });
+}
+
+export function useTestTelegramAnnouncementGroup() {
+  return useMutation({ mutationFn: () => configurationApi.testAnnouncementGroup() });
 }
 
 export function useDisconnectTelegramLeaveGroup() {

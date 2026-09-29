@@ -117,12 +117,13 @@ export function RemindersSection({
 
       <TelegramBotPanel settings={settings} canEdit={canEditToken} />
       {/*
-        Two groups, one bot, and deliberately never the same chat. An attendance room fills
-        up with arrivals all morning; a leave summary posted into it would be missed by
-        exactly the people who needed it, so connecting one chat to both is refused.
+        Three groups, one bot. The clock-in room never shares a chat with the other two: it
+        fills up with arrivals all morning, and a leave summary or an announcement posted
+        into it would be missed by exactly the people who needed it.
       */}
       <TelegramGroupPanel settings={settings} canEdit={canEditToken} feed="attendance" />
       <TelegramGroupPanel settings={settings} canEdit={canEditToken} feed="leave" />
+      <TelegramGroupPanel settings={settings} canEdit={canEditToken} feed="announcements" />
 
       {/*
         Announcements are switched separately from reminders, because they are different

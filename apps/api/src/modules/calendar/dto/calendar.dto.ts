@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import type { LifecycleStatus } from '@repo/types';
 import { Transform } from 'class-transformer';
 import {
   IsDateString,
@@ -15,6 +16,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 
+import { LifecycleFilter } from '../../../common/validation/lifecycle-filter';
 import { AUDIENCE_SCOPE_VALUES, AudienceScope } from '../../../database/enums';
 
 /** `HH:MM` or `HH:MM:SS`, the shape a Postgres `time` column accepts. */
@@ -38,6 +40,27 @@ export class UpcomingQueryDto {
   @Min(1)
   @Max(20)
   limit = 3;
+}
+
+export class ListCompanyEventsDto {
+  @ApiPropertyOptional({ default: 1, minimum: 1 })
+  @IsOptional()
+  @Transform(({ value }) => Number(value))
+  @IsInt()
+  @Min(1)
+  page = 1;
+
+  @ApiPropertyOptional({ default: 10, minimum: 1, maximum: 100 })
+  @IsOptional()
+  @Transform(({ value }) => Number(value))
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize = 10;
+
+  /** Only events in these lifecycle states: `CURRENT,UPCOMING` for what is still to come. */
+  @LifecycleFilter()
+  lifecycle?: LifecycleStatus[];
 }
 
 export class CreateCompanyEventDto {

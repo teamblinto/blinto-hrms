@@ -59,6 +59,12 @@ const EMPHASIS: Record<string, Emphasis> = {
   LIVE: 'positive',
   ARCHIVED: 'quiet',
 
+  // Where an announcement or event sits relative to today. Past is quiet, not critical:
+  // something being over is its natural end, and it stays readable as a record.
+  CURRENT: 'positive',
+  UPCOMING: 'brand',
+  PAST: 'quiet',
+
   // A poll. `CLOSED` is quiet rather than critical: the voting finished, which is what a
   // poll is supposed to do, and a red pill would read as though something had gone wrong.
   OPEN: 'positive',

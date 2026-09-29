@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import {
+  AnnouncementEntity,
+  CompanyEventEntity,
   HolidayEntity,
   LeaveAnnouncementEntity,
   LeaveRequestDayEntity,
@@ -13,6 +15,7 @@ import { AttendanceModule } from '../attendance/attendance.module';
 import { TelegramModule } from '../telegram/telegram.module';
 import { UsersModule } from '../users/users.module';
 import { ClockAlertService } from './clock-alert.service';
+import { GroupBroadcastService } from './group-broadcast.service';
 import { LeaveAnnouncementService } from './leave-announcement.service';
 import { ShiftReminderService } from './shift-reminder.service';
 
@@ -42,12 +45,20 @@ import { ShiftReminderService } from './shift-reminder.service';
       // Read directly rather than through the leave module, which would import this one
       // back: the announcements ask one question of the per-day rows and nothing else.
       LeaveRequestDayEntity,
+      // Read for the announcement group, whose claim columns live on these rows.
+      AnnouncementEntity,
+      CompanyEventEntity,
     ]),
     AttendanceModule,
     TelegramModule,
     UsersModule,
   ],
-  providers: [ClockAlertService, LeaveAnnouncementService, ShiftReminderService],
+  providers: [
+    ClockAlertService,
+    GroupBroadcastService,
+    LeaveAnnouncementService,
+    ShiftReminderService,
+  ],
   exports: [ClockAlertService, LeaveAnnouncementService, ShiftReminderService],
 })
 export class RemindersModule {}

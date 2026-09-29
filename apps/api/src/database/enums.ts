@@ -287,6 +287,12 @@ export const TelegramLinkPurpose = {
    * and the chat already bound to one is refused for the other.
    */
   LEAVE_GROUP: 'LEAVE_GROUP',
+  /**
+   * An administrator binding the group announcements, company events and work anniversaries
+   * are posted to. A third feed rather than a reuse of either of the others, for the same
+   * reason those two are apart: news posted into a room of arrivals is news nobody reads.
+   */
+  ANNOUNCEMENT_GROUP: 'ANNOUNCEMENT_GROUP',
 } as const;
 
 export type TelegramLinkPurpose = (typeof TelegramLinkPurpose)[keyof typeof TelegramLinkPurpose];

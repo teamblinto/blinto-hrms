@@ -44,6 +44,12 @@ export const ROUTES = {
   attendanceScores: '/attendance-scores',
   calendar: '/calendar',
   dashboard: '/dashboard',
+  /**
+   * Every company event, current, upcoming and past. Reached from the dashboard's events
+   * card rather than the sidebar: the calendar is where events are browsed, and this is
+   * where they are looked back on.
+   */
+  events: '/events',
   leaves: '/leaves',
   /** The organisation's leave history, for HR and administrators. */
   leaveHistory: '/leave-history',

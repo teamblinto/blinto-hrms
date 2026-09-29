@@ -1,4 +1,5 @@
 import type {
+  LifecycleStatus,
   Announcement as ApiAnnouncement,
   AttendanceDay,
   AttendanceStatus,
@@ -23,6 +24,7 @@ import type {
   CurrentUser,
   LeaveBalance,
   LeaveRequest,
+  Lifecycle,
   Person,
   RequestStatus,
   Role,
@@ -368,7 +370,15 @@ export function toAnnouncement(announcement: ApiAnnouncement): Announcement {
     // The server derives the status from the release time; lower-casing it is the whole
     // translation, so the badge cannot disagree with what the server decided.
     status: announcement.status.toLowerCase() as Announcement['status'],
+    effectiveFrom: announcement.effectiveFrom,
+    effectiveUntil: announcement.effectiveUntil,
+    lifecycle: toLifecycle(announcement.lifecycle),
   };
+}
+
+/** The server's lifecycle, lower-cased like every other status the screens show. */
+export function toLifecycle(value: LifecycleStatus | null): Lifecycle | null {
+  return value ? (value.toLowerCase() as Lifecycle) : null;
 }
 
 /** A calendar entry rendered as a feed item, for the "Upcoming Events" panel. */

@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import type { LifecycleStatus } from '@repo/types';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
@@ -8,6 +9,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -15,12 +17,16 @@ import {
   ValidateIf,
 } from 'class-validator';
 
+import { LifecycleFilter } from '../../../common/validation/lifecycle-filter';
 import {
   ANNOUNCEMENT_CATEGORY_VALUES,
   AnnouncementCategory,
   AUDIENCE_SCOPE_VALUES,
   AudienceScope,
 } from '../../../database/enums';
+
+/** A calendar date and nothing else: a timestamp here would be read as a different day. */
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 export class CreateAnnouncementDto {
   @ApiProperty({ example: 'Q3 Company Performance & Looking Ahead', maxLength: 200 })
@@ -70,9 +76,39 @@ export class CreateAnnouncementDto {
   @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()
   publishNow?: boolean;
+
+  /**
+   * The first day the announcement is about. Omit it and it is about the day it is released,
+   * which is what most announcements mean. On an edit, `null` returns to that default.
+   */
+  @ApiPropertyOptional({ format: 'date', example: '2026-10-05', nullable: true })
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: 'must be a YYYY-MM-DD date' })
+  @IsISO8601({ strict: true }, { message: 'must be a real calendar date' })
+  effectiveFrom?: string | null;
+
+  /**
+   * The last day it is about, for something that runs over several days. Omit it for a
+   * single day. It may not fall before the first day.
+   */
+  @ApiPropertyOptional({ format: 'date', example: '2026-10-07', nullable: true })
+  @IsOptional()
+  @Matches(DATE_ONLY, { message: 'must be a YYYY-MM-DD date' })
+  @IsISO8601({ strict: true }, { message: 'must be a real calendar date' })
+  effectiveUntil?: string | null;
 }
 
 export class UpdateAnnouncementDto extends PartialType(CreateAnnouncementDto) {}
+
+export class AnnouncementFeedDto {
+  @ApiPropertyOptional({ default: 3, minimum: 1, maximum: 10 })
+  @IsOptional()
+  @Transform(({ value }) => Number(value))
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  limit = 3;
+}
 
 export class ListAnnouncementsDto {
   @ApiPropertyOptional({ default: 1, minimum: 1 })
@@ -89,4 +125,8 @@ export class ListAnnouncementsDto {
   @Min(1)
   @Max(100)
   pageSize = 6;
+
+  /** Only announcements in these lifecycle states. Drafts have none and are then left out. */
+  @LifecycleFilter()
+  lifecycle?: LifecycleStatus[];
 }

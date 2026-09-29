@@ -7,6 +7,7 @@ import { AttendancePage } from '@/features/attendance/attendance-page';
 import { AttendanceScoresPage } from '@/features/attendance/attendance-scores-page';
 import { LoginPage } from '@/features/auth/login-page';
 import { CalendarPage } from '@/features/calendar/calendar-page';
+import { EventsPage } from '@/features/calendar/events-page';
 import { DashboardPage } from '@/features/dashboard/dashboard-page';
 import { LeaveHistoryPage } from '@/features/leaves/leave-history-page';
 import { LeaveScoresPage } from '@/features/leaves/leave-scores-page';
@@ -45,6 +46,7 @@ export function App(): React.JSX.Element {
             <Route path={ROUTES.leaves} element={<LeavesPage />} />
             <Route path={ROUTES.calendar} element={<CalendarPage />} />
             <Route path={ROUTES.announcements} element={<AnnouncementsPage />} />
+            <Route path={ROUTES.events} element={<EventsPage />} />
             <Route path={ROUTES.polls} element={<PollsPage />} />
             <Route path={ROUTES.profile} element={<ProfilePage />} />
             <Route path={ROUTES.settings} element={<SettingsPage />} />
