@@ -70,6 +70,8 @@ export function BroadcastDialog({
   const [scheduledAt, setScheduledAt] = useState(
     wasScheduled && announcement?.publishedAt ? toLocalInput(announcement.publishedAt) : '',
   );
+  const [effectiveFrom, setEffectiveFrom] = useState(announcement?.effectiveFrom ?? '');
+  const [effectiveUntil, setEffectiveUntil] = useState(announcement?.effectiveUntil ?? '');
   const [error, setError] = useState<string | null>(null);
 
   // Real departments, so the audience cannot name one that does not exist.
@@ -96,6 +98,10 @@ export function BroadcastDialog({
       ...(scheduled && scheduledAt
         ? { publishAt: new Date(scheduledAt).toISOString() }
         : { publishNow: true }),
+      // Empty means "the day it goes out". On an edit that has to be said as null, or a
+      // cleared field would leave the old date in place.
+      effectiveFrom: effectiveFrom || (editing ? null : undefined),
+      effectiveUntil: effectiveUntil || (editing ? null : undefined),
     };
 
     try {
@@ -221,6 +227,40 @@ export function BroadcastDialog({
             </div>
           )}
         </Field>
+
+        <fieldset className="flex flex-col gap-3">
+          <legend className="text-base font-medium text-ink-800">
+            Which days is it about? <span className="font-normal text-ink-400">(optional)</span>
+          </legend>
+          <p className="-mt-1 text-sm text-ink-400">
+            Leave empty for news about the day it goes out. It shows on the dashboard until its last
+            day has passed, then stays here under Past.
+          </p>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field label="From">
+              {(props) => (
+                <Input
+                  {...props}
+                  type="date"
+                  value={effectiveFrom}
+                  onChange={(event) => setEffectiveFrom(event.target.value)}
+                />
+              )}
+            </Field>
+            <Field label="Until">
+              {(props) => (
+                <Input
+                  {...props}
+                  type="date"
+                  // The server refuses an end before the start; saying so here first.
+                  min={effectiveFrom || undefined}
+                  value={effectiveUntil}
+                  onChange={(event) => setEffectiveUntil(event.target.value)}
+                />
+              )}
+            </Field>
+          </div>
+        </fieldset>
 
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-surface-subtle p-4">
           <div className="flex items-start gap-3">

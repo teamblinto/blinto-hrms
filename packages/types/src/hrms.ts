@@ -193,6 +193,11 @@ export interface ReminderSettings {
    */
   telegramGroupTitle: string | null;
   /**
+   * The group announcements, company events and work anniversaries are posted to, or null
+   * when they are posted nowhere. Named rather than identified, like the other two feeds.
+   */
+  telegramAnnouncementGroupTitle: string | null;
+  /**
    * Whether the token in use was saved from these settings, rather than living in the
    * server's environment.
    *
@@ -829,6 +834,28 @@ export type AudienceScope = 'ALL' | 'DEPARTMENT';
  */
 export type AnnouncementStatus = 'DRAFT' | 'SCHEDULED' | 'LIVE' | 'ARCHIVED';
 
+/**
+ * Where something dated sits relative to today, in the organisation's timezone.
+ *
+ * Shared by announcements and company events, and derived on every read from the dates the
+ * row already stores -- never persisted, so it cannot go stale overnight:
+ *
+ *   today before the first day   -> UPCOMING
+ *   today within the span        -> CURRENT
+ *   today after the last day     -> PAST
+ *
+ * A different question from {@link AnnouncementStatus}, which is about whether an
+ * announcement has been released. A released announcement about next Friday's meeting is
+ * `LIVE` and `UPCOMING` at once.
+ */
+export type LifecycleStatus = 'UPCOMING' | 'CURRENT' | 'PAST';
+
+export const LIFECYCLE_VALUES = [
+  'UPCOMING',
+  'CURRENT',
+  'PAST',
+] as const satisfies readonly LifecycleStatus[];
+
 export interface Announcement {
   id: string;
   title: string;
@@ -843,6 +870,18 @@ export interface Announcement {
   status: AnnouncementStatus;
   /** Null while it is still a draft. */
   publishAt: string | null;
+  /**
+   * The first day the announcement is about, as `YYYY-MM-DD`. Null means the day it is
+   * released: most announcements are news on the day they go out.
+   */
+  effectiveFrom: string | null;
+  /** The last day it is about. Null means a single day. */
+  effectiveUntil: string | null;
+  /**
+   * Upcoming, current or past, from the effective days above. Null for a draft with no
+   * effective date yet, which is not about any day until it is given one or released.
+   */
+  lifecycle: LifecycleStatus | null;
   archivedAt: string | null;
   createdBy: PersonSummary | null;
   createdAt: string;
@@ -975,6 +1014,8 @@ export interface CompanyEvent {
   visibilityScope: AudienceScope;
   departmentId: string | null;
   audienceLabel: string;
+  /** Upcoming, current or past, from `startDate` and `endDate`. */
+  lifecycle: LifecycleStatus;
   cancelledAt: string | null;
   createdBy: PersonSummary | null;
   createdAt: string;

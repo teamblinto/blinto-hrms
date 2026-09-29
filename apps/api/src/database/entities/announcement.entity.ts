@@ -43,6 +43,12 @@ import { UserEntity } from './user.entity';
   'chk_announcement_audience',
   '("audience_scope" = \'DEPARTMENT\' AND "department_id" IS NOT NULL) OR ("audience_scope" = \'ALL\' AND "department_id" IS NULL)',
 )
+// Only checkable when both are stated; an end with no start is measured against the release
+// day, which the service checks because the database cannot see the timezone.
+@Check(
+  'chk_announcement_effective_order',
+  '"effective_from" IS NULL OR "effective_until" IS NULL OR "effective_until" >= "effective_from"',
+)
 export class AnnouncementEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -98,6 +104,33 @@ export class AnnouncementEntity {
    */
   @Column({ type: 'timestamptz', nullable: true })
   notifiedAt!: Date | null;
+
+  /**
+   * The first day this announcement is about. Null means the day it is released.
+   *
+   * What decides whether it is upcoming, current or past, and so whether the dashboard still
+   * shows it. Separate from `publishAt` because the two answer different questions: "Office
+   * closed on Friday", released on Monday, is about Friday. Most announcements are news on
+   * the day they go out, which is why null -- the release day -- is the default rather than
+   * a date every author has to type.
+   */
+  @Column({ type: 'date', nullable: true })
+  effectiveFrom!: string | null;
+
+  /** The last day it is about, for something that runs over several. Null means one day. */
+  @Column({ type: 'date', nullable: true })
+  effectiveUntil!: string | null;
+
+  /**
+   * When the announcement was claimed for the Telegram group, or null if it has not been.
+   *
+   * The claim is taken before sending, by an update that only succeeds while this is null,
+   * so a release and a retry sweep arriving together cannot both post it. A transient
+   * failure releases it again for the next sweep. Rows that existed before the group feed
+   * were stamped by the migration, so switching the feed on does not replay the archive.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  telegramPostedAt!: Date | null;
 
   /**
    * Withdrawn rather than deleted. An announcement is something staff have already read,

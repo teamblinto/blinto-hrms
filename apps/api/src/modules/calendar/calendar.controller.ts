@@ -20,7 +20,7 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
-import type { CalendarEntry, CompanyEvent } from '@repo/types';
+import type { CalendarEntry, CompanyEvent, PaginatedResponse } from '@repo/types';
 import type { Response } from 'express';
 
 import { csvFilename, setCsvHeaders, toCsv } from '../../common/csv';
@@ -33,6 +33,7 @@ import { CalendarService, type CalendarReader, type CompanyEventInput } from './
 import {
   CalendarRangeDto,
   CreateCompanyEventDto,
+  ListCompanyEventsDto,
   UpdateCompanyEventDto,
   UpcomingQueryDto,
 } from './dto/calendar.dto';
@@ -123,6 +124,22 @@ export class CalendarController {
     @CurrentUser() user: RequestUser,
   ): Promise<CalendarEntry[]> {
     return this.calendar.upcoming(query.limit, readerOf(user));
+  }
+
+  @Get('events')
+  @ApiOperation({
+    summary: 'Company events visible to the caller, filterable by lifecycle',
+    description:
+      'The history view reads every lifecycle; the dashboard asks for `lifecycle=CURRENT,UPCOMING`. Past events are kept, never deleted, so they stay listable with `lifecycle=PAST`.',
+  })
+  listEvents(
+    @Query() query: ListCompanyEventsDto,
+    @CurrentUser() user: RequestUser,
+  ): Promise<PaginatedResponse<CompanyEvent>> {
+    return this.calendar.listEvents(
+      { page: query.page, pageSize: query.pageSize, lifecycle: query.lifecycle },
+      readerOf(user),
+    );
   }
 
   @Get('events/:id')

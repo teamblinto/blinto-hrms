@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { CalendarEntry, CompanyEvent } from '@repo/types';
+import type { CalendarEntry, CompanyEvent, LifecycleStatus, PaginatedResponse } from '@repo/types';
 import { Repository } from 'typeorm';
 
 import { businessDate, datesBetween, isoWeekday } from '../../common/time/business-date';
+import { lifecycleCondition, lifecycleOf } from '../../common/time/lifecycle';
 import {
   AttendancePolicyEntity,
   AttendancePolicyVersionEntity,
@@ -46,6 +47,13 @@ export interface CalendarReader {
   /** Holds `leave:read:any`: sees which kind of leave a colleague is on, not only that they are. */
   readsAnyLeave: boolean;
   departmentId: string | null;
+}
+
+export interface ListCompanyEventsQuery {
+  page: number;
+  pageSize: number;
+  /** Only events in these lifecycle states. Absent means all of them. */
+  lifecycle?: readonly LifecycleStatus[];
 }
 
 export interface CompanyEventInput {
@@ -455,6 +463,58 @@ export class CalendarService {
     return this.reloadEvent((await this.requireEvent(id)).id);
   }
 
+  /**
+   * Company events visible to this reader, by lifecycle, a page at a time.
+   *
+   * The history view and the dashboard both read this, so "past" is decided once, in the
+   * database, against the organisation's today. A list of what is still to come reads
+   * soonest first; any list that includes the past reads newest first, which is how a
+   * history is read. Cancelled events are left out, as they are from the calendar.
+   */
+  async listEvents(
+    query: ListCompanyEventsQuery,
+    reader: CalendarReader,
+  ): Promise<PaginatedResponse<CompanyEvent>> {
+    const today = businessDate(await this.settings.timezone());
+    const builder = this.events
+      .createQueryBuilder('event')
+      .leftJoinAndSelect('event.department', 'department')
+      .leftJoinAndSelect('event.createdBy', 'createdBy')
+      .where('event.cancelled_at IS NULL');
+
+    if (!reader.managesEvents) {
+      builder.andWhere('(event.visibility_scope = :all OR event.department_id = :departmentId)', {
+        all: AudienceScope.ALL,
+        departmentId: reader.departmentId,
+      });
+    }
+
+    if (query.lifecycle?.length) {
+      builder
+        .andWhere(
+          lifecycleCondition(query.lifecycle, { start: 'event.start_date', end: 'event.end_date' }),
+        )
+        .setParameter('today', today);
+    }
+
+    const direction = query.lifecycle?.length && !query.lifecycle.includes('PAST') ? 'ASC' : 'DESC';
+    const [rows, total] = await builder
+      .orderBy('event.startDate', direction)
+      .addOrderBy('event.startTime', direction, direction === 'ASC' ? 'NULLS FIRST' : 'NULLS LAST')
+      .addOrderBy('event.title', 'ASC')
+      .skip((query.page - 1) * query.pageSize)
+      .take(query.pageSize)
+      .getManyAndCount();
+
+    return {
+      items: rows.map((row) => toCompanyEvent(row, today)),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+      totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+    };
+  }
+
   private async requireEvent(id: string): Promise<CompanyEventEntity> {
     const existing = await this.events.findOne({ where: { id } });
 
@@ -471,6 +531,7 @@ export class CalendarService {
         where: { id },
         relations: { department: true, createdBy: true },
       }),
+      businessDate(await this.settings.timezone()),
     );
   }
 
@@ -584,7 +645,7 @@ export function ordinal(value: number): string {
   return `${String(value)}th`;
 }
 
-function toCompanyEvent(row: CompanyEventEntity): CompanyEvent {
+function toCompanyEvent(row: CompanyEventEntity, today: string): CompanyEvent {
   return {
     id: row.id,
     title: row.title,
@@ -597,6 +658,7 @@ function toCompanyEvent(row: CompanyEventEntity): CompanyEvent {
     visibilityScope: row.visibilityScope,
     departmentId: row.departmentId,
     audienceLabel: row.department?.name ?? 'All Departments',
+    lifecycle: lifecycleOf(row, today),
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
     createdBy: row.createdBy ? toPersonSummary(row.createdBy) : null,
     createdAt: row.createdAt.toISOString(),

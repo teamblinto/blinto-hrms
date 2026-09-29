@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildUser, LEAVE_TYPES, mockApi } from '@/test/api-mock';
+import { buildUser, LEAVE_TYPES, mockApi, requestedUrl } from '@/test/api-mock';
 
 /**
  * One version's rules, which both fixtures below are built from.
@@ -648,6 +648,65 @@ describe('settings screen', () => {
 
       expect(await screen.findByRole('tab', { name: /leave types/i })).toBeInTheDocument();
       expect(screen.queryByRole('tab', { name: /integrations/i })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the announcement group', () => {
+    it('connects a group by chat id, sending the id to the server and never a token', async () => {
+      const user = userEvent.setup();
+      await openReminders('ADMIN');
+
+      await user.type(await screen.findByLabelText(/or connect by chat id/i), '  -1001234567890 ');
+      await user.click(screen.getByRole('button', { name: /save chat id/i }));
+
+      const call = vi
+        .mocked(fetch)
+        .mock.calls.find(
+          ([url, init]) =>
+            requestedUrl(url).endsWith('/configuration/telegram-announcement-group') &&
+            init?.method === 'PUT',
+        );
+
+      expect(call?.[1]).toMatchObject({ body: JSON.stringify({ chatId: '-1001234567890' }) });
+    });
+
+    it('offers a test message once a group is connected, and posts it', async () => {
+      const user = userEvent.setup();
+      await openReminders('ADMIN', {
+        enabled: true,
+        clockInReminderMinutes: 30,
+        clockOutReminderMinutes: 30,
+        telegramConfigured: true,
+        telegramBotUsername: 'blinto_hrms_bot',
+        telegramTokenManaged: true,
+        clockAlertsEnabled: true,
+        telegramGroupTitle: null,
+        telegramLeaveGroupTitle: null,
+        telegramAnnouncementGroupTitle: 'Blinto News',
+      });
+
+      expect(await screen.findByText(/posted to Blinto News/i)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /send test message/i }));
+
+      expect(
+        vi
+          .mocked(fetch)
+          .mock.calls.some(
+            ([url, init]) =>
+              requestedUrl(url).endsWith('/configuration/telegram-announcement-group/test') &&
+              init?.method === 'POST',
+          ),
+      ).toBe(true);
+    });
+
+    it('shows HR where announcements go, without the controls to change it', async () => {
+      await openReminders('HR');
+
+      expect(await screen.findByText('Announcements & events')).toBeInTheDocument();
+      expect(screen.queryByLabelText(/or connect by chat id/i)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /connect the announcement group/i }),
+      ).not.toBeInTheDocument();
     });
   });
 });

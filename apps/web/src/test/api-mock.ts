@@ -542,7 +542,12 @@ export function mockApi(options: MockOptions = {}): void {
       // Nor a leave group: the summary is opted into the same way, and a fixture that
       // arrived connected would let a screen assume every organisation has one.
       telegramLeaveGroupTitle: null,
+      // Nor an announcement group, for the same reason.
+      telegramAnnouncementGroupTitle: null,
     },
+    // The dashboard's two feeds, empty: the tests about either fill them.
+    '/announcements/feed': [],
+    '/calendar/events': { items: [], total: 0, page: 1, pageSize: 3, totalPages: 1 },
     '/configuration/departments': [],
     '/configuration/designations': [],
     '/users': { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },

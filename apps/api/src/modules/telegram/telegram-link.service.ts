@@ -13,7 +13,11 @@ import { IsNull, LessThan, Repository } from 'typeorm';
 import type { TelegramGroupLink } from '@repo/types';
 
 import type { Environment } from '../../config/environment';
-import { TelegramLinkTokenEntity, UserEntity } from '../../database/entities';
+import {
+  type OrganizationSettingsEntity,
+  TelegramLinkTokenEntity,
+  UserEntity,
+} from '../../database/entities';
 import { TelegramLinkPurpose } from '../../database/enums';
 import { hasPermission, Permission } from '../rbac/permission';
 import { effectivePermissionsFor } from '../rbac/role-permissions';
@@ -44,7 +48,12 @@ interface RedeemingChat {
  * tokens, distinct settings columns, and a refusal when somebody points both at one chat.
  */
 export type GroupPurpose =
-  typeof TelegramLinkPurpose.GROUP | typeof TelegramLinkPurpose.LEAVE_GROUP;
+  | typeof TelegramLinkPurpose.GROUP
+  | typeof TelegramLinkPurpose.LEAVE_GROUP
+  | typeof TelegramLinkPurpose.ANNOUNCEMENT_GROUP;
+
+/** The chat kinds a group feed may be pointed at: groups, and channels the bot can post in. */
+const POSTABLE_CHAT_TYPES = new Set(['group', 'supergroup', 'channel']);
 
 /** How long a connect link is good for. Long enough to switch apps, short enough to matter. */
 const LINK_TTL_MINUTES = 15;
@@ -219,6 +228,78 @@ export class TelegramLinkService implements OnApplicationBootstrap {
     });
   }
 
+  /** Stops posting announcements, events and anniversaries. The other feeds are untouched. */
+  async disconnectAnnouncementGroup(): Promise<void> {
+    await this.settings.update({
+      telegramAnnouncementGroupChatId: null,
+      telegramAnnouncementGroupTitle: null,
+    });
+  }
+
+  /**
+   * Points the announcement feed at a chat id typed into Settings.
+   *
+   * The alternative to the `/start` link, for an administrator who already knows the id --
+   * or for a channel, where a bot cannot be sent a command. Telegram is asked about the chat
+   * first, so a mistyped id, or a group the bot has not been added to, is refused while the
+   * administrator is still looking at the field rather than discovered when nothing arrives.
+   * Returns the chat's title, which is what the screen names it by.
+   */
+  async connectAnnouncementGroup(chatId: string): Promise<string> {
+    if (!(await this.telegram.isConfigured())) {
+      throw new BadRequestException({
+        code: 'TELEGRAM_NOT_CONFIGURED',
+        message: 'Add a Telegram bot first, under Settings, Reminders.',
+      });
+    }
+
+    const chat = await this.telegram.chat(chatId);
+
+    if (!chat) {
+      throw new BadRequestException({
+        code: 'TELEGRAM_CHAT_NOT_FOUND',
+        message:
+          'Telegram does not know that chat, or the bot is not in it. Add the bot to the group first, then check the id.',
+      });
+    }
+
+    if (!POSTABLE_CHAT_TYPES.has(chat.type)) {
+      throw new BadRequestException({
+        code: 'TELEGRAM_CHAT_NOT_A_GROUP',
+        message: 'That is a private chat. Announcements go to a group or a channel.',
+      });
+    }
+
+    const refusal = this.announcementClash(await this.settings.get(), chat.id);
+
+    if (refusal) {
+      throw new BadRequestException({ code: 'TELEGRAM_CHAT_IN_USE', message: refusal });
+    }
+
+    const title = chat.title ?? chat.id;
+
+    await this.settings.update({
+      telegramAnnouncementGroupChatId: chat.id,
+      telegramAnnouncementGroupTitle: title.slice(0, 150),
+    });
+    this.logger.log(`Telegram announcement group connected: ${title}`);
+
+    return title;
+  }
+
+  /**
+   * Why a chat may not be the announcement feed, or null when it may.
+   *
+   * Only the clock-in room is refused: a morning of arrivals would bury the news, which is
+   * the same reason the leave summary is kept out of it. Sharing a room with the daily leave
+   * summary is allowed -- both are a few messages a day that everybody is meant to read.
+   */
+  private announcementClash(settings: OrganizationSettingsEntity, chatId: string): string | null {
+    return settings.telegramGroupChatId === chatId
+      ? 'This group already receives clock-ins. Use a different group for announcements, or disconnect the clock-in feed first.'
+      : null;
+  }
+
   /** Disconnects a chat, which is also the way somebody turns reminders off. */
   async disconnect(userId: string): Promise<void> {
     await this.users.update(
@@ -342,6 +423,31 @@ export class TelegramLinkService implements OnApplicationBootstrap {
       return 'This group already receives clock-ins. Use a different group for the leave summary, or disconnect the clock-in feed first.';
     }
 
+    if (
+      purpose === TelegramLinkPurpose.GROUP &&
+      settings.telegramAnnouncementGroupChatId === chat.id
+    ) {
+      return 'This group already receives announcements. Use a different group for clock-ins, or disconnect the announcements first.';
+    }
+
+    if (purpose === TelegramLinkPurpose.ANNOUNCEMENT_GROUP) {
+      const refusal = this.announcementClash(settings, chat.id);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      await this.tokens.update({ id: row.id }, { usedAt: new Date() });
+      await this.settings.update({
+        telegramAnnouncementGroupChatId: chat.id,
+        telegramAnnouncementGroupTitle: chat.title,
+      });
+
+      this.logger.log(`Telegram announcement group connected: ${chat.title ?? chat.id}`);
+
+      return 'Connected. Announcements, company events and work anniversaries will be posted here.';
+    }
+
     await this.tokens.update({ id: row.id }, { usedAt: new Date() });
 
     if (purpose === TelegramLinkPurpose.LEAVE_GROUP) {
@@ -454,6 +560,16 @@ export class TelegramLinkService implements OnApplicationBootstrap {
           await this.telegram.send(
             chat.id,
             'Stopped. Clock-ins will not be posted here any more. An administrator can connect this group again from Settings, Reminders.',
+          );
+
+          return;
+        }
+
+        if (settings.telegramAnnouncementGroupChatId === chat.id) {
+          await this.disconnectAnnouncementGroup();
+          await this.telegram.send(
+            chat.id,
+            'Stopped. Announcements will not be posted here any more. An administrator can connect this group again from Settings, Reminders.',
           );
 
           return;

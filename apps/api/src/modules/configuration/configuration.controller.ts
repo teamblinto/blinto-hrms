@@ -4,14 +4,17 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
-import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
   AttendancePolicy,
   EmployeeType,
@@ -46,7 +49,9 @@ import {
   UpdateOrganizationSettingsDto,
   UpdateReminderSettingsDto,
   UpdateTelegramTokenDto,
+  ConnectTelegramGroupDto,
 } from './dto/configuration.dto';
+import { groupTestText } from '../reminders/group-broadcasts';
 
 /**
  * The configurable business data behind the dropdowns and rules.
@@ -391,6 +396,100 @@ export class ConfigurationController {
     return this.toReminderSettings(updated);
   }
 
+  @Post('telegram-announcement-group')
+  @Permissions(Permission.CONFIG_TELEGRAM)
+  @ApiOperation({
+    summary: 'Start connecting the group announcements and events are posted to (Admin)',
+    description:
+      "The same single-use link as the other two feeds. Organisation-wide announcements, organisation-wide company events and the day's work anniversaries are posted there. It may share a chat with the leave summary but not with clock-ins.",
+  })
+  @ApiOkResponse()
+  announcementGroupLink(@CurrentUser('id') userId: string): Promise<TelegramGroupLink> {
+    return this.links.createGroupLink(userId, TelegramLinkPurpose.ANNOUNCEMENT_GROUP);
+  }
+
+  @Put('telegram-announcement-group')
+  @Permissions(Permission.CONFIG_TELEGRAM)
+  @ApiOperation({
+    summary: 'Connect the announcement group by its chat id (Admin)',
+    description:
+      'For an administrator who already knows the id, or for a channel. Telegram is asked about the chat before it is saved, so the bot must already be a member.',
+  })
+  @ApiOkResponse()
+  async connectAnnouncementGroup(
+    @Body() dto: ConnectTelegramGroupDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<ReminderSettings> {
+    const title = await this.links.connectAnnouncementGroup(dto.chatId);
+    const updated = await this.settings.get();
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      newValues: { telegramAnnouncementGroup: title },
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
+  @Delete('telegram-announcement-group')
+  @Permissions(Permission.CONFIG_TELEGRAM)
+  @ApiOperation({
+    summary: 'Stop posting announcements and events to the group (Admin)',
+    description:
+      'Leaves the other feeds alone. Removing the bot from the chat has the same effect.',
+  })
+  @ApiOkResponse()
+  async disconnectAnnouncementGroup(
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<ReminderSettings> {
+    await this.links.disconnectAnnouncementGroup();
+    const updated = await this.settings.get();
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      newValues: { telegramAnnouncementGroup: null },
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
+  @Post('telegram-announcement-group/test')
+  @Permissions(Permission.CONFIG_TELEGRAM)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Send a test message to the announcement group (Admin)',
+    description: "Answers 204 when Telegram accepted it, or 400 with Telegram's reason.",
+  })
+  @ApiNoContentResponse()
+  async testAnnouncementGroup(): Promise<void> {
+    const settings = await this.settings.get();
+
+    if (!settings.telegramAnnouncementGroupChatId) {
+      throw new BadRequestException({
+        code: 'TELEGRAM_GROUP_NOT_CONNECTED',
+        message: 'Connect an announcement group first.',
+      });
+    }
+
+    const result = await this.telegram.send(
+      settings.telegramAnnouncementGroupChatId,
+      groupTestText(settings.organizationName),
+    );
+
+    if (!result.ok) {
+      throw new BadRequestException({
+        code: 'TELEGRAM_SEND_FAILED',
+        message: `Telegram did not accept the message: ${result.reason}`,
+      });
+    }
+  }
+
   @Patch('telegram-token')
   @Permissions(Permission.CONFIG_TELEGRAM)
   @ApiOperation({
@@ -463,6 +562,7 @@ export class ConfigurationController {
       telegramGroupTitle: settings.telegramGroupTitle,
       // The other feed, named the same way and never mixed with it.
       telegramLeaveGroupTitle: settings.telegramLeaveGroupTitle,
+      telegramAnnouncementGroupTitle: settings.telegramAnnouncementGroupTitle,
     };
   }
 

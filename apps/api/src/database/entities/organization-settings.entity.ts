@@ -114,6 +114,19 @@ export class OrganizationSettingsEntity {
   telegramLeaveGroupTitle!: string | null;
 
   /**
+   * The group announcements, company events and work anniversaries are posted to.
+   *
+   * A third chat on the same bot. Its presence is the switch, as with the other two: no
+   * group, nothing posted. Only organisation-wide announcements and events go here --
+   * a departmental one would otherwise be read by every department in the group.
+   */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  telegramAnnouncementGroupChatId!: string | null;
+
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  telegramAnnouncementGroupTitle!: string | null;
+
+  /**
    * Whether clocking in and out is announced at all.
    *
    * Separate from {@link remindersEnabled} because the two are different things to an

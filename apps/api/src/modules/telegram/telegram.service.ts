@@ -244,6 +244,27 @@ export class TelegramService {
   }
 
   /**
+   * What Telegram knows about a chat the bot can see, or null when it cannot see it.
+   *
+   * Used to check a chat id typed into Settings before it is stored. A group the bot is not a
+   * member of answers "chat not found", exactly like a mistyped id, and both are reported the
+   * same way: store it anyway and every post would fail quietly. The id Telegram answers with
+   * is the one kept, so `@public_channel` is stored as the number it resolves to.
+   */
+  async chat(chatId: string): Promise<{ id: string; type: string; title: string | null } | null> {
+    const chat = await this.call<{ id?: number | string; type?: string; title?: string }>(
+      'getChat',
+      { chat_id: chatId },
+    );
+
+    if (chat?.id === undefined || !chat.type) {
+      return null;
+    }
+
+    return { id: String(chat.id), type: chat.type, title: chat.title ?? null };
+  }
+
+  /**
    * Long-polls for updates, returning whatever has arrived since `offset`.
    *
    * Polling rather than a webhook, and not for simplicity. A webhook is a public endpoint

@@ -12,6 +12,7 @@ import type {
   AuthSessionResponse,
   CalendarEntry,
   CompanyEvent,
+  LifecycleStatus,
   CreateApiKeyInput,
   CreatedApiKey,
   EmployeeDashboard,
@@ -821,6 +822,27 @@ export const configurationApi = {
 
   disconnectLeaveGroup: (): Promise<ReminderSettings> =>
     apiRequest('/configuration/telegram-leave-group', { method: 'DELETE' }),
+
+  /**
+   * The third feed: announcements, company events and work anniversaries. Connected the
+   * same way as the other two, or by typing its chat id -- which the server checks with
+   * Telegram before saving, so the bot must already be in the group.
+   */
+  announcementGroupLink: (): Promise<TelegramGroupLink> =>
+    apiRequest('/configuration/telegram-announcement-group', { method: 'POST' }),
+
+  connectAnnouncementGroup: (chatId: string): Promise<ReminderSettings> =>
+    apiRequest('/configuration/telegram-announcement-group', {
+      method: 'PUT',
+      body: { chatId },
+    }),
+
+  disconnectAnnouncementGroup: (): Promise<ReminderSettings> =>
+    apiRequest('/configuration/telegram-announcement-group', { method: 'DELETE' }),
+
+  /** Posts a test message there. Rejects with Telegram's reason when it is refused. */
+  testAnnouncementGroup: (): Promise<void> =>
+    apiRequest('/configuration/telegram-announcement-group/test', { method: 'POST' }),
 };
 
 /** The three reminder settings HR may change. `telegramConfigured` is the server's to say. */
@@ -879,6 +901,19 @@ export const calendarApi = {
   upcoming: (limit = 3): Promise<CalendarEntry[]> =>
     apiRequest('/calendar/upcoming', { query: { limit } }),
 
+  /**
+   * Company events a page at a time, filtered by lifecycle on the server. The dashboard asks
+   * for current and upcoming; the history page for any of the three.
+   */
+  events: (
+    page = 1,
+    pageSize = 10,
+    lifecycle?: readonly LifecycleStatus[],
+  ): Promise<PaginatedResponse<CompanyEvent>> =>
+    apiRequest('/calendar/events', {
+      query: { page, pageSize, lifecycle: lifecycle?.length ? lifecycle.join(',') : undefined },
+    }),
+
   createEvent: (body: CompanyEventBody): Promise<CompanyEvent> =>
     apiRequest('/calendar/events', { method: 'POST', body }),
 
@@ -899,13 +934,25 @@ export interface AnnouncementBody {
   publishAt?: string;
   /** Release immediately. Ignored when `publishAt` is given. */
   publishNow?: boolean;
+  /** First day it is about, `YYYY-MM-DD`. Omitted means the release day; null resets it. */
+  effectiveFrom?: string | null;
+  /** Last day it is about. Omitted means a single day; null resets it. */
+  effectiveUntil?: string | null;
 }
 
 export const announcementsApi = {
-  list: (page = 1, pageSize = 6): Promise<PaginatedResponse<Announcement>> =>
-    apiRequest('/announcements', { query: { page, pageSize } }),
+  list: (
+    page = 1,
+    pageSize = 6,
+    lifecycle?: readonly LifecycleStatus[],
+  ): Promise<PaginatedResponse<Announcement>> =>
+    apiRequest('/announcements', {
+      query: { page, pageSize, lifecycle: lifecycle?.length ? lifecycle.join(',') : undefined },
+    }),
 
-  feed: (): Promise<Announcement[]> => apiRequest('/announcements/feed'),
+  /** Released announcements that are current or upcoming. Past ones never come back here. */
+  feed: (limit = 3): Promise<Announcement[]> =>
+    apiRequest('/announcements/feed', { query: { limit } }),
 
   create: (body: AnnouncementBody): Promise<Announcement> =>
     apiRequest('/announcements', { method: 'POST', body }),

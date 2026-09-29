@@ -447,6 +447,21 @@ export class UpdateReminderSettingsDto {
  * decides what Telegram accepts. Telegram is asked to confirm the token before it is stored,
  * which is the check that actually matters.
  */
+export class ConnectTelegramGroupDto {
+  @ApiProperty({
+    example: '-1001234567890',
+    description:
+      "The group's chat id (a negative number) or a public channel's @username. The bot must already be a member.",
+    maxLength: 33,
+  })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Matches(/^(-?\d{5,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/, {
+    message: 'must be a Telegram chat id such as -1001234567890, or a channel @username',
+  })
+  chatId!: string;
+}
+
 export class UpdateTelegramTokenDto {
   @ApiProperty({
     example: '8123456789:AAFq7mK-abcdefghijklmnopqrstuvwxyz',

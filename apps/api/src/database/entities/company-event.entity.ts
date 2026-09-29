@@ -104,6 +104,14 @@ export class CompanyEventEntity {
   @Column({ type: 'timestamptz', nullable: true })
   cancelledAt!: Date | null;
 
+  /**
+   * When the event was claimed for the Telegram group, or null if it has not been. The same
+   * claim-before-send guard as an announcement's; events that existed before the group feed
+   * were stamped by the migration.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  telegramPostedAt!: Date | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 
