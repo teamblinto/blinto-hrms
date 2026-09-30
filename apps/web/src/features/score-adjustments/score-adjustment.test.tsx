@@ -210,3 +210,45 @@ describe('the leave score list', () => {
     });
   });
 });
+
+describe('getting there as an administrator', () => {
+  it('goes from the dashboard score cards to the Adjust dialog', async () => {
+    const user = renderAt('/dashboard', 'ADMIN', {
+      // The administrator's own two cards; the shared mock only has the attendance one.
+      '/leave/score': buildLeaveScore(),
+      '/attendance/scores': [CALCULATED],
+      '/leave/scores': [buildLeaveScore({ month: '2026-09' })],
+      '/score-adjustments': adjustmentsRoute([]),
+    });
+
+    // Both of the administrator's own score cards, each with the way into everyone's list.
+    await screen.findByText('Leave Score');
+    const links = await screen.findAllByRole('link', { name: 'See everyone’s scores' });
+    expect(links).toHaveLength(2);
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/attendance-scores',
+      '/leave-scores',
+    ]);
+
+    await user.click(links[0] as HTMLElement);
+    await user.click(
+      await screen.findByRole('button', {
+        name: `Adjust ${EMPLOYEE.fullName}'s attendance score`,
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: /Adjust attendance score/ });
+    expect(within(dialog).getByText('Unauthorised absences')).toBeInTheDocument();
+    expect(within(dialog).getByText('Late arrivals past the allowance')).toBeInTheDocument();
+  });
+
+  it('shows HR the cards and the lists, but never the Adjust button', async () => {
+    const user = renderAt('/dashboard', 'HR', { '/attendance/scores': [CALCULATED] });
+
+    const [attendance] = await screen.findAllByRole('link', { name: 'See everyone’s scores' });
+    await user.click(attendance as HTMLElement);
+
+    expect(await screen.findByText(EMPLOYEE.fullName)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Adjust/ })).not.toBeInTheDocument();
+  });
+});
