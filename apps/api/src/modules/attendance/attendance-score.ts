@@ -1,4 +1,4 @@
-import type { AttendanceDay } from '@repo/types';
+import type { AttendanceDay, AttendanceScoreCriterion } from '@repo/types';
 
 /**
  * Where every month starts.
@@ -52,6 +52,21 @@ export function excessLateCount(lateCount: number): number {
  * a month was catastrophic can read the counts beneath it.
  */
 export const MINIMUM_SCORE = 0;
+
+/**
+ * Each deduction in points, by criterion -- the figures an administrator may override.
+ *
+ * {@link attendanceScore} is 100 minus these, floored; kept as its own function so the
+ * adjustment layer and the plain calculation cannot come to disagree about what each costs.
+ */
+export function attendanceDeductions(
+  counts: ScoreCounts,
+): Record<AttendanceScoreCriterion, number> {
+  return {
+    EXCESS_LATE: PENALTY.excessLate * excessLateCount(counts.lateCount),
+    UNAUTHORIZED_ABSENCE: PENALTY.unauthorizedAbsence * counts.unauthorizedAbsenceCount,
+  };
+}
 
 /** The month's score: 100 minus the deductions, and never below the floor. */
 export function attendanceScore(counts: ScoreCounts): number {

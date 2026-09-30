@@ -33,6 +33,10 @@ import type {
   NotificationCounts,
   OrganizationSettings,
   PaginatedResponse,
+  ScoreAdjustment,
+  ScoreAdjustmentResult,
+  ScoreCriterion,
+  ScoreType,
   PendingSignup,
   PermissionChange,
   PersonSummary,
@@ -388,6 +392,43 @@ export const leaveScoresApi = {
 
   everyone: (month?: string): Promise<LeaveScore[]> =>
     apiRequest('/leave/scores', { query: month ? { month } : {} }),
+};
+
+export interface ScoreAdjustmentQuery {
+  month?: string;
+  scoreType?: ScoreType;
+  userId?: string;
+}
+
+export interface CreateScoreAdjustmentBody {
+  userId: string;
+  scoreType: ScoreType;
+  month: string;
+  criterion: ScoreCriterion;
+  adjustedDeduction: number;
+  reason: string;
+}
+
+/**
+ * Administrators' overrides of individual score deductions. Every route is administrators
+ * only on the server; the screens only offer them to whoever holds `score:adjust`.
+ */
+export const scoreAdjustmentsApi = {
+  list: (query: ScoreAdjustmentQuery): Promise<PaginatedResponse<ScoreAdjustment>> =>
+    apiRequest('/score-adjustments', { query: { ...query, pageSize: 100 } }),
+
+  create: (body: CreateScoreAdjustmentBody): Promise<ScoreAdjustmentResult> =>
+    apiRequest('/score-adjustments', { method: 'POST', body }),
+
+  update: (
+    id: string,
+    body: { adjustedDeduction?: number; reason: string },
+  ): Promise<ScoreAdjustmentResult> =>
+    apiRequest(`/score-adjustments/${id}`, { method: 'PATCH', body }),
+
+  /** Resets the criterion to its calculated deduction. */
+  remove: (id: string): Promise<ScoreAdjustmentResult> =>
+    apiRequest(`/score-adjustments/${id}`, { method: 'DELETE' }),
 };
 
 export interface EmployeeFilters {

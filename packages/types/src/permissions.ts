@@ -193,9 +193,27 @@ export const Permission = {
    * under another name.
    */
   PERMISSION_MANAGE: 'permission:manage',
+
+  /**
+   * Correct an employee's attendance or leave score by overriding one of its deductions.
+   *
+   * Administrators only, and never delegable. A score is what people are judged by, so the
+   * power to change one without changing the records behind it stays with the role that
+   * already answers for everything -- every adjustment names who made it and why.
+   */
+  SCORE_ADJUST: 'score:adjust',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
+
+/**
+ * Capabilities that stay with administrators: never granted to anybody else, in either
+ * direction. The permission editor refuses to store an override for any of them.
+ */
+export const ADMIN_ONLY_PERMISSIONS: readonly Permission[] = [
+  Permission.PERMISSION_MANAGE,
+  Permission.SCORE_ADJUST,
+];
 
 export const ALL_PERMISSIONS: readonly Permission[] = Object.values(Permission);
 
