@@ -149,7 +149,7 @@ describe('the attendance score list', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
 
     const [call] = callsTo('/score-adjustments', 'POST');
-    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+    expect(JSON.parse(call?.[1]?.body as string)).toEqual({
       userId: EMPLOYEE.id,
       scoreType: 'ATTENDANCE',
       month: '2026-09',
@@ -203,7 +203,7 @@ describe('the leave score list', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
 
     const [call] = callsTo('/score-adjustments', 'POST');
-    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
+    expect(JSON.parse(call?.[1]?.body as string)).toMatchObject({
       scoreType: 'LEAVE',
       criterion: 'MISSING_HANDOVER',
       adjustedDeduction: 0,
@@ -230,7 +230,7 @@ describe('getting there as an administrator', () => {
       '/leave-scores',
     ]);
 
-    await user.click(links[0] as HTMLElement);
+    await user.click(links[0]!);
     await user.click(
       await screen.findByRole('button', {
         name: `Adjust ${EMPLOYEE.fullName}'s attendance score`,
@@ -246,7 +246,7 @@ describe('getting there as an administrator', () => {
     const user = renderAt('/dashboard', 'HR', { '/attendance/scores': [CALCULATED] });
 
     const [attendance] = await screen.findAllByRole('link', { name: 'See everyone’s scores' });
-    await user.click(attendance as HTMLElement);
+    await user.click(attendance!);
 
     expect(await screen.findByText(EMPLOYEE.fullName)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Adjust/ })).not.toBeInTheDocument();
