@@ -23,6 +23,7 @@ import { CalendarModule } from './modules/calendar/calendar.module';
 import { ConfigurationModule } from './modules/configuration/configuration.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { RemindersModule } from './modules/reminders/reminders.module';
+import { ScoreAdjustmentsModule } from './modules/score-adjustments/score-adjustments.module';
 import { TelegramModule } from './modules/telegram/telegram.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PollsModule } from './modules/polls/polls.module';
@@ -102,6 +103,7 @@ import { UsersModule } from './modules/users/users.module';
     DashboardModule,
     TelegramModule,
     RemindersModule,
+    ScoreAdjustmentsModule,
     HealthModule,
   ],
   controllers: [AppController],

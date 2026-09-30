@@ -1,13 +1,17 @@
 import { useState } from 'react';
 
 import { Avatar } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { useAttendanceScores } from '@/data/queries';
+import { can } from '@/features/auth/permissions';
+import { useCurrentUser } from '@/features/auth/session-context';
+import { ScoreAdjustmentDialog } from '@/features/score-adjustments/score-adjustment-dialog';
+import { ScoreCell } from '@/features/score-adjustments/score-cell';
 import { cn } from '@/lib/cn';
 import { formatMonth } from '@/lib/format';
 
@@ -38,8 +42,14 @@ function tone(score: number): 'success' | 'warning' | 'danger' {
 export function AttendanceScoresPage(): React.JSX.Element {
   const [month, setMonth] = useState(currentMonth());
   const scores = useAttendanceScores(month);
+  // Administrators only; the server refuses everybody else whatever this says.
+  const canAdjust = can(useCurrentUser(), 'score:adjust');
+  // Held as an id and looked up on every render, so after a save the dialog shows the row
+  // the list refetched rather than the one it was opened with.
+  const [adjusting, setAdjusting] = useState<string | null>(null);
 
   const rows = scores.data ?? [];
+  const adjustingRow = rows.find((row) => row.employee.id === adjusting) ?? null;
 
   return (
     <>
@@ -73,7 +83,8 @@ export function AttendanceScoresPage(): React.JSX.Element {
               <Th className="pl-6">Employee</Th>
               <Th className="text-right">Score</Th>
               <Th className="text-right">Late</Th>
-              <Th className="pr-6 text-right">Absences</Th>
+              <Th className={cn('text-right', !canAdjust && 'pr-6')}>Absences</Th>
+              {canAdjust ? <Th className="pr-6 text-right">Action</Th> : null}
             </TableHeadRow>
           }
         >
@@ -98,7 +109,12 @@ export function AttendanceScoresPage(): React.JSX.Element {
               </Td>
 
               <Td label="Score" className="text-right">
-                <Badge tone={tone(row.score)}>{row.score}</Badge>
+                <ScoreCell
+                  score={row.score}
+                  calculatedScore={row.calculatedScore}
+                  adjusted={row.adjusted}
+                  tone={tone(row.score)}
+                />
               </Td>
 
               <Td label="Late" className="text-right text-ink-500 tabular-nums">
@@ -112,7 +128,7 @@ export function AttendanceScoresPage(): React.JSX.Element {
                 ) : null}
               </Td>
 
-              <Td label="Absences" className="pr-6 text-right tabular-nums">
+              <Td label="Absences" className={cn('text-right tabular-nums', !canAdjust && 'pr-6')}>
                 <span
                   className={cn(
                     row.unauthorizedAbsenceCount > 0
@@ -123,6 +139,19 @@ export function AttendanceScoresPage(): React.JSX.Element {
                   {row.unauthorizedAbsenceCount}
                 </span>
               </Td>
+
+              {canAdjust ? (
+                <Td className="pr-6 text-right">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    aria-label={`Adjust ${row.employee.fullName}'s attendance score`}
+                    onClick={() => setAdjusting(row.employee.id)}
+                  >
+                    Adjust
+                  </Button>
+                </Td>
+              ) : null}
             </TableRow>
           ))}
         </DataTable>
@@ -137,6 +166,14 @@ export function AttendanceScoresPage(): React.JSX.Element {
           </p>
         ) : null}
       </Card>
+
+      {adjustingRow ? (
+        <ScoreAdjustmentDialog
+          scoreType="ATTENDANCE"
+          score={adjustingRow}
+          onClose={() => setAdjusting(null)}
+        />
+      ) : null}
     </>
   );
 }

@@ -718,12 +718,96 @@ export interface LeaveChangeProposal {
  * a reader comparing them should not have to work out that one runs to 100 and the other
  * does not.
  */
+/* ------------------------------------------------------------------ *
+ * Score adjustments
+ * ------------------------------------------------------------------ */
+
+/** The two monthly scores an administrator may correct. */
+export type ScoreType = 'ATTENDANCE' | 'LEAVE';
+
+/**
+ * Each score's deductions, by name. One criterion is one kind of deduction, and it is the
+ * unit an administrator adjusts: "the unauthorised absences in September cost nothing".
+ */
+export const SCORE_CRITERIA = {
+  ATTENDANCE: ['EXCESS_LATE', 'UNAUTHORIZED_ABSENCE'],
+  LEAVE: ['OUT_OF_POLICY_REQUEST', 'MISSING_HANDOVER', 'UNAPPROVED_LEAVE'],
+} as const satisfies Record<ScoreType, readonly string[]>;
+
+export type AttendanceScoreCriterion = (typeof SCORE_CRITERIA.ATTENDANCE)[number];
+export type LeaveScoreCriterion = (typeof SCORE_CRITERIA.LEAVE)[number];
+export type ScoreCriterion = AttendanceScoreCriterion | LeaveScoreCriterion;
+
+export const SCORE_TYPE_VALUES = ['ATTENDANCE', 'LEAVE'] as const satisfies readonly ScoreType[];
+
+/** Whether a criterion belongs to a score type -- `LEAVE` + `UNAUTHORIZED_ABSENCE` does not. */
+export function isCriterionOf(
+  scoreType: ScoreType,
+  criterion: string,
+): criterion is ScoreCriterion {
+  return (SCORE_CRITERIA[scoreType] as readonly string[]).includes(criterion);
+}
+
+/**
+ * One deduction on a score, as calculated and as it stands.
+ *
+ * Deductions are points taken off the 100, so they are zero or positive: an unauthorised
+ * absence is `calculatedDeduction: 20`. `deduction` is what the score actually subtracts --
+ * the calculated figure, or an administrator's override when there is one.
+ */
+export interface ScoreCriterionLine<C extends ScoreCriterion = ScoreCriterion> {
+  criterion: C;
+  calculatedDeduction: number;
+  deduction: number;
+  /** An administrator has overridden this deduction for the month. */
+  adjusted: boolean;
+}
+
+/**
+ * An administrator's correction to one deduction on one person's score for one month.
+ *
+ * It overrides the deduction and nothing else: the attendance and leave records the score was
+ * calculated from are untouched, and removing the adjustment returns the score to the
+ * calculation. `originalDeduction` is what the calculation said when the adjustment was last
+ * saved, so the record says what was changed even if the underlying data moves on.
+ */
+export interface ScoreAdjustment {
+  id: string;
+  employee: PersonSummary;
+  scoreType: ScoreType;
+  /** `YYYY-MM`. */
+  month: string;
+  criterion: ScoreCriterion;
+  originalDeduction: number;
+  adjustedDeduction: number;
+  reason: string;
+  adjustedBy: PersonSummary | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** What saving or removing an adjustment answers with: the adjustment, and the score after. */
+export interface ScoreAdjustmentResult {
+  /** Null after a removal. */
+  adjustment: ScoreAdjustment | null;
+  score: AttendanceScore | LeaveScore;
+}
+
 export interface LeaveScore {
   employee: PersonSummary;
   /** `YYYY-MM`, in the organisation's timezone. */
   month: string;
-  /** 100 minus the deductions, floored at zero. */
+  /**
+   * 100 minus the deductions, floored at zero -- after any administrator adjustment. Equal
+   * to `calculatedScore` whenever `adjusted` is false.
+   */
   score: number;
+  /** What the calculation alone gives, before any adjustment. */
+  calculatedScore: number;
+  /** Whether any deduction this month has been overridden by an administrator. */
+  adjusted: boolean;
+  /** Each deduction, calculated and effective. */
+  criteria: ScoreCriterionLine<LeaveScoreCriterion>[];
   /** Requests filed outside the notice policy. Ten points each. */
   outOfPolicyRequestCount: number;
   /** Approved leave the manager recorded as having no handover. Ten points each. */
@@ -1213,8 +1297,17 @@ export interface AttendanceScore {
   employee: PersonSummary;
   /** `YYYY-MM`, in the organisation's timezone. */
   month: string;
-  /** 100 minus the deductions, floored at zero. */
+  /**
+   * 100 minus the deductions, floored at zero -- after any administrator adjustment. Equal
+   * to `calculatedScore` whenever `adjusted` is false.
+   */
   score: number;
+  /** What the calculation alone gives, before any adjustment. */
+  calculatedScore: number;
+  /** Whether any deduction this month has been overridden by an administrator. */
+  adjusted: boolean;
+  /** Each deduction, calculated and effective. */
+  criteria: ScoreCriterionLine<AttendanceScoreCriterion>[];
   /** Every late arrival, allowance included. */
   lateCount: number;
   /** The ones past the allowance, which are the ones that cost anything. */

@@ -337,6 +337,18 @@ export function buildAttendanceScore(overrides: Partial<AttendanceScore> = {}): 
     },
     month: '2026-08',
     score: 60,
+    // Nothing adjusted by default: the calculation and the score agree.
+    calculatedScore: 60,
+    adjusted: false,
+    criteria: [
+      { criterion: 'EXCESS_LATE', calculatedDeduction: 20, deduction: 20, adjusted: false },
+      {
+        criterion: 'UNAUTHORIZED_ABSENCE',
+        calculatedDeduction: 20,
+        deduction: 20,
+        adjusted: false,
+      },
+    ],
     lateCount: 4,
     excessLateCount: 2,
     unauthorizedAbsenceCount: 1,
@@ -365,6 +377,18 @@ export function buildLeaveScore(overrides: Partial<LeaveScore> = {}): LeaveScore
     },
     month: '2026-08',
     score: 80,
+    calculatedScore: 80,
+    adjusted: false,
+    criteria: [
+      {
+        criterion: 'OUT_OF_POLICY_REQUEST',
+        calculatedDeduction: 10,
+        deduction: 10,
+        adjusted: false,
+      },
+      { criterion: 'MISSING_HANDOVER', calculatedDeduction: 10, deduction: 10, adjusted: false },
+      { criterion: 'UNAPPROVED_LEAVE', calculatedDeduction: 0, deduction: 0, adjusted: false },
+    ],
     outOfPolicyRequestCount: 1,
     missingHandoverCount: 1,
     unapprovedLeaveCount: 0,

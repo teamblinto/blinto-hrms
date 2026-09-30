@@ -1,3 +1,5 @@
+import type { LeaveScoreCriterion } from '@repo/types';
+
 /**
  * Where every month starts, for leave as for attendance.
  *
@@ -52,6 +54,18 @@ export function leaveScore(counts: LeaveScoreCounts): number {
     PENALTY.unapprovedLeave * counts.unapprovedLeaveCount;
 
   return Math.max(MINIMUM_SCORE, deducted);
+}
+
+/**
+ * Each deduction in points, by criterion -- the figures an administrator may override.
+ * {@link leaveScore} is 100 minus these, floored.
+ */
+export function leaveDeductions(counts: LeaveScoreCounts): Record<LeaveScoreCriterion, number> {
+  return {
+    OUT_OF_POLICY_REQUEST: PENALTY.outOfPolicyRequest * counts.outOfPolicyRequestCount,
+    MISSING_HANDOVER: PENALTY.missingHandover * counts.missingHandoverCount,
+    UNAPPROVED_LEAVE: PENALTY.unapprovedLeave * counts.unapprovedLeaveCount,
+  };
 }
 
 /** One leave in the month, reduced to the three facts the score is counted from. */

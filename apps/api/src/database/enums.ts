@@ -321,3 +321,16 @@ export const ReminderKind = {
 export type ReminderKind = (typeof ReminderKind)[keyof typeof ReminderKind];
 
 export const REMINDER_KIND_VALUES = Object.values(ReminderKind);
+
+/**
+ * Which monthly score an administrator's adjustment corrects. The criteria each allows are
+ * defined once, in `SCORE_CRITERIA` in `@repo/types`, and checked by the table's constraint.
+ */
+export const ScoreType = {
+  ATTENDANCE: 'ATTENDANCE',
+  LEAVE: 'LEAVE',
+} as const;
+
+export type ScoreType = (typeof ScoreType)[keyof typeof ScoreType];
+
+export const SCORE_TYPE_VALUES = Object.values(ScoreType);

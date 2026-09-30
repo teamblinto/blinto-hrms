@@ -14,6 +14,7 @@ import type {
   LifecycleStatus,
   PaginatedResponse,
   Poll,
+  ScoreAdjustment,
   CreateApiKeyInput,
   CreatedApiKey,
   CreateEmployeeInput,
@@ -51,8 +52,11 @@ import {
   leaveScoresApi,
   notificationsApi,
   pollsApi,
+  scoreAdjustmentsApi,
   scoresApi,
   todayApi,
+  type CreateScoreAdjustmentBody,
+  type ScoreAdjustmentQuery,
   type AnnouncementBody,
   type PollBody,
   type AttendancePolicyBody,
@@ -85,6 +89,7 @@ export const queryKeys = {
   polls: ['polls'] as const,
   notifications: ['notifications'] as const,
   apiKeys: ['api-keys'] as const,
+  scoreAdjustments: ['score-adjustments'] as const,
 };
 
 export function useEmployeeDashboard(): UseQueryResult<EmployeeDashboard> {
@@ -624,6 +629,73 @@ export function useLeaveScore(
 }
 
 /** Everybody's, for whoever may read everybody's leave. */
+/**
+ * The adjustments behind one person's score for one month -- who changed which deduction,
+ * to what, and why. Only fetched for whoever holds `score:adjust`; the server refuses
+ * everybody else.
+ */
+export function useScoreAdjustments(
+  query: ScoreAdjustmentQuery,
+  enabled = true,
+): UseQueryResult<ScoreAdjustment[]> {
+  return useQuery({
+    queryKey: [...queryKeys.scoreAdjustments, query.scoreType, query.month, query.userId],
+    queryFn: () => scoreAdjustmentsApi.list(query),
+    select: (page) => page.items,
+    enabled,
+  });
+}
+
+/**
+ * Saving or resetting an adjustment changes a score, so everything that shows one is
+ * refreshed: both score lists, the employee's own cards, and the adjustments themselves.
+ */
+function useScoreAdjustmentInvalidation(): () => Promise<void> {
+  const queryClient = useQueryClient();
+
+  return async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.scoreAdjustments }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.attendance }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
+    ]);
+  };
+}
+
+export function useCreateScoreAdjustment() {
+  const invalidate = useScoreAdjustmentInvalidation();
+
+  return useMutation({
+    mutationFn: (body: CreateScoreAdjustmentBody) => scoreAdjustmentsApi.create(body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateScoreAdjustment() {
+  const invalidate = useScoreAdjustmentInvalidation();
+
+  return useMutation({
+    mutationFn: ({
+      body,
+      id,
+    }: {
+      id: string;
+      body: { adjustedDeduction?: number; reason: string };
+    }) => scoreAdjustmentsApi.update(id, body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRemoveScoreAdjustment() {
+  const invalidate = useScoreAdjustmentInvalidation();
+
+  return useMutation({
+    mutationFn: (id: string) => scoreAdjustmentsApi.remove(id),
+    onSuccess: invalidate,
+  });
+}
+
 export function useLeaveScores(month?: string, enabled = true): UseQueryResult<LeaveScore[]> {
   return useQuery({
     queryKey: [...queryKeys.leave, 'scores', month ?? 'current'],

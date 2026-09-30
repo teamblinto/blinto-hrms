@@ -20,21 +20,30 @@ import type {
   TodayOverview,
   WorkforceStatus,
 } from '@repo/types';
+import { SCORE_CRITERIA } from '@repo/types';
 import { Between, DataSource, In, IsNull, Repository, type EntityManager } from 'typeorm';
 
 import { countOfficeWorkingDays, policyVersionOn } from '../leave/working-calendar';
 import { fillAttendanceSeries } from './attendance-series';
 import type { SummaryEmployee } from './attendance-summary-csv';
 import {
-  attendanceScore,
+  attendanceDeductions,
   countableDays,
   countedFrom,
   countMonth,
   excessLateCount,
   FREE_LATE_ARRIVALS,
+  MINIMUM_SCORE,
   monthOf,
   monthRange,
+  STARTING_SCORE,
 } from './attendance-score';
+import { ScoreAdjustmentLookup } from '../score-adjustments/score-adjustment-lookup.service';
+import {
+  applyAdjustments,
+  type DeductionOverrides,
+  NO_OVERRIDES,
+} from '../score-adjustments/score-breakdown';
 import { buildPunctualityReport, type PunctualityInput } from './punctuality';
 import { countToday, shiftHasStarted, todayStateOf } from './today-overview';
 
@@ -148,6 +157,7 @@ export class AttendanceService {
     private readonly audit: AuditService,
     private readonly events: EventEmitter2,
     private readonly dataSource: DataSource,
+    private readonly adjustments: ScoreAdjustmentLookup,
   ) {}
 
   /**
@@ -746,9 +756,10 @@ export class AttendanceService {
     const timezone = await this.settings.timezone();
     const target = month ?? monthOf(businessDate(timezone));
     const { from, to } = monthRange(target);
-    const [user, days] = await Promise.all([
+    const [user, days, overrides] = await Promise.all([
       this.users.getById(userId),
       this.history(userId, from, to),
+      this.adjustments.overridesForOne('ATTENDANCE', target, userId),
     ]);
 
     return toScore(
@@ -756,6 +767,7 @@ export class AttendanceService {
       target,
       countableDays(days, user.joinedOn),
       countedFrom(target, user.joinedOn),
+      overrides,
     );
   }
 
@@ -774,6 +786,12 @@ export class AttendanceService {
     const target = month ?? monthOf(businessDate(timezone));
     const { from, to } = monthRange(target);
     const employees = await this.users.findWorkforce();
+    // One query for the month's overrides across everybody, not one per person.
+    const overrides = await this.adjustments.overridesFor(
+      'ATTENDANCE',
+      target,
+      employees.map((employee) => employee.id),
+    );
 
     const scores = await Promise.all(
       employees.map(async (employee) =>
@@ -782,6 +800,7 @@ export class AttendanceService {
           target,
           countableDays(await this.history(employee.id, from, to), employee.joinedOn),
           countedFrom(target, employee.joinedOn),
+          overrides.get(employee.id) ?? NO_OVERRIDES,
         ),
       ),
     );
@@ -1554,19 +1573,31 @@ function minutesPastThreshold(
   return minutes > 0 ? minutes : null;
 }
 
-/** One person's month, scored. The counting and the arithmetic both live in one place. */
-function toScore(
+/**
+ * One person's month, scored. The counting and the arithmetic both live in one place.
+ *
+ * `score` is after any administrator override; `calculatedScore` is the calculation alone,
+ * and the two are the same number whenever nothing was overridden.
+ */
+export function toScore(
   employee: ReturnType<typeof toPersonSummary>,
   month: string,
   days: AttendanceDay[],
   from: string,
+  overrides: DeductionOverrides = NO_OVERRIDES,
 ): AttendanceScore {
   const counts = countMonth(days);
+  const breakdown = applyAdjustments(
+    SCORE_CRITERIA.ATTENDANCE,
+    attendanceDeductions(counts),
+    overrides,
+    { starting: STARTING_SCORE, minimum: MINIMUM_SCORE },
+  );
 
   return {
     employee,
     month,
-    score: attendanceScore(counts),
+    ...breakdown,
     lateCount: counts.lateCount,
     excessLateCount: excessLateCount(counts.lateCount),
     unauthorizedAbsenceCount: counts.unauthorizedAbsenceCount,

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { AttendanceDay, LeaveScore } from '@repo/types';
+import { SCORE_CRITERIA } from '@repo/types';
 import { Between, In, Repository } from 'typeorm';
 
 import { businessDate } from '../../common/time/business-date';
@@ -11,7 +12,19 @@ import { AttendanceService } from '../attendance/attendance.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { toPersonSummary } from '../users/user.mapper';
 import { UsersService } from '../users/users.service';
-import { countLeaveMonth, leaveScore, type ScorableLeave } from './leave-score';
+import { ScoreAdjustmentLookup } from '../score-adjustments/score-adjustment-lookup.service';
+import {
+  applyAdjustments,
+  type DeductionOverrides,
+  NO_OVERRIDES,
+} from '../score-adjustments/score-breakdown';
+import {
+  countLeaveMonth,
+  leaveDeductions,
+  MINIMUM_SCORE,
+  type ScorableLeave,
+  STARTING_SCORE,
+} from './leave-score';
 import { hasDistinctManager } from './handover-state';
 
 /**
@@ -35,16 +48,18 @@ export class LeaveScoreService {
     private readonly attendance: AttendanceService,
     private readonly users: UsersService,
     private readonly settings: OrganizationSettingsService,
+    private readonly adjustments: ScoreAdjustmentLookup,
   ) {}
 
   async scoreFor(userId: string, month?: string): Promise<LeaveScore> {
     const target = month ?? monthOf(businessDate(await this.settings.timezone()));
-    const [user, byUser] = await Promise.all([
+    const [user, byUser, overrides] = await Promise.all([
       this.users.getById(userId),
       this.leavesStarting(target, [userId]),
+      this.adjustments.overridesForOne('LEAVE', target, userId),
     ]);
 
-    return this.score(toPersonSummary(user), target, byUser.get(userId) ?? []);
+    return this.score(toPersonSummary(user), target, byUser.get(userId) ?? [], overrides);
   }
 
   /**
@@ -54,14 +69,20 @@ export class LeaveScoreService {
   async scoresFor(month?: string): Promise<LeaveScore[]> {
     const target = month ?? monthOf(businessDate(await this.settings.timezone()));
     const employees = await this.users.findWorkforce();
-    const byUser = await this.leavesStarting(
-      target,
-      employees.map((employee) => employee.id),
-    );
+    const ids = employees.map((employee) => employee.id);
+    const [byUser, overrides] = await Promise.all([
+      this.leavesStarting(target, ids),
+      this.adjustments.overridesFor('LEAVE', target, ids),
+    ]);
 
     const scores = await Promise.all(
       employees.map((employee) =>
-        this.score(toPersonSummary(employee), target, byUser.get(employee.id) ?? []),
+        this.score(
+          toPersonSummary(employee),
+          target,
+          byUser.get(employee.id) ?? [],
+          overrides.get(employee.id) ?? NO_OVERRIDES,
+        ),
       ),
     );
 
@@ -76,6 +97,7 @@ export class LeaveScoreService {
     employee: LeaveScore['employee'],
     month: string,
     leaves: LeaveRequestEntity[],
+    overrides: DeductionOverrides,
   ): Promise<LeaveScore> {
     const taken = await this.takenWithoutApproval(employee.id, leaves);
 
@@ -97,7 +119,11 @@ export class LeaveScoreService {
     return {
       employee,
       month,
-      score: leaveScore(counts),
+      // `score` after any administrator override; `calculatedScore` the calculation alone.
+      ...applyAdjustments(SCORE_CRITERIA.LEAVE, leaveDeductions(counts), overrides, {
+        starting: STARTING_SCORE,
+        minimum: MINIMUM_SCORE,
+      }),
       ...counts,
       approvedDays: leaves
         .filter((leave) => leave.status === LeaveRequestStatus.APPROVED)

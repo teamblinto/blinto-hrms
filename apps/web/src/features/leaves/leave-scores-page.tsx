@@ -1,13 +1,17 @@
 import { useState } from 'react';
 
 import { Avatar } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
 import { useLeaveScores } from '@/data/queries';
+import { can } from '@/features/auth/permissions';
+import { useCurrentUser } from '@/features/auth/session-context';
+import { ScoreAdjustmentDialog } from '@/features/score-adjustments/score-adjustment-dialog';
+import { ScoreCell } from '@/features/score-adjustments/score-cell';
 import { cn } from '@/lib/cn';
 import { formatMonth } from '@/lib/format';
 
@@ -35,8 +39,12 @@ function tone(score: number): 'success' | 'warning' | 'danger' {
 export function LeaveScoresPage(): React.JSX.Element {
   const [month, setMonth] = useState(currentMonth());
   const scores = useLeaveScores(month);
+  // Administrators only; the server refuses everybody else whatever this says.
+  const canAdjust = can(useCurrentUser(), 'score:adjust');
+  const [adjusting, setAdjusting] = useState<string | null>(null);
 
   const rows = scores.data ?? [];
+  const adjustingRow = rows.find((row) => row.employee.id === adjusting) ?? null;
 
   return (
     <>
@@ -70,7 +78,8 @@ export function LeaveScoresPage(): React.JSX.Element {
               <Th className="text-right">Approved days</Th>
               <Th className="text-right">Late requests</Th>
               <Th className="text-right">Missing handovers</Th>
-              <Th className="pr-6 text-right">Unapproved</Th>
+              <Th className={cn('text-right', !canAdjust && 'pr-6')}>Unapproved</Th>
+              {canAdjust ? <Th className="pr-6 text-right">Action</Th> : null}
             </TableHeadRow>
           }
         >
@@ -95,7 +104,12 @@ export function LeaveScoresPage(): React.JSX.Element {
               </Td>
 
               <Td label="Score" className="text-right">
-                <Badge tone={tone(row.score)}>{row.score}</Badge>
+                <ScoreCell
+                  score={row.score}
+                  calculatedScore={row.calculatedScore}
+                  adjusted={row.adjusted}
+                  tone={tone(row.score)}
+                />
               </Td>
 
               <Td label="Approved days" className="text-right text-ink-500 tabular-nums">
@@ -124,7 +138,10 @@ export function LeaveScoresPage(): React.JSX.Element {
                 </span>
               </Td>
 
-              <Td label="Unapproved" className="pr-6 text-right tabular-nums">
+              <Td
+                label="Unapproved"
+                className={cn('text-right tabular-nums', !canAdjust && 'pr-6')}
+              >
                 <span
                   className={cn(
                     row.unapprovedLeaveCount > 0 ? 'font-semibold text-danger-500' : 'text-ink-500',
@@ -133,6 +150,19 @@ export function LeaveScoresPage(): React.JSX.Element {
                   {row.unapprovedLeaveCount}
                 </span>
               </Td>
+
+              {canAdjust ? (
+                <Td className="pr-6 text-right">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    aria-label={`Adjust ${row.employee.fullName}'s leave score`}
+                    onClick={() => setAdjusting(row.employee.id)}
+                  >
+                    Adjust
+                  </Button>
+                </Td>
+              ) : null}
             </TableRow>
           ))}
         </DataTable>
@@ -147,6 +177,14 @@ export function LeaveScoresPage(): React.JSX.Element {
           </p>
         ) : null}
       </Card>
+
+      {adjustingRow ? (
+        <ScoreAdjustmentDialog
+          scoreType="LEAVE"
+          score={adjustingRow}
+          onClose={() => setAdjusting(null)}
+        />
+      ) : null}
     </>
   );
 }

@@ -671,3 +671,20 @@ describe('UsersController account state', () => {
     expect(users.updateStatus).not.toHaveBeenCalled();
   });
 });
+
+describe('handing out capabilities that stay with administrators', () => {
+  it.each(['permission:manage', 'score:adjust'] as const)(
+    'refuses to grant %s, so it cannot be delegated',
+    async (permission) => {
+      const { controller } = harness(buildRow({ role: Role.HR }));
+
+      await expect(
+        controller.setPermissions(
+          'target-id',
+          { changes: [{ permission, granted: true }] },
+          buildActor(Role.ADMIN),
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    },
+  );
+});

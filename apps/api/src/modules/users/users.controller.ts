@@ -34,6 +34,7 @@ import type {
   ProvisionedCredentials,
   UserPermissions,
 } from '@repo/types';
+import { ADMIN_ONLY_PERMISSIONS } from '@repo/types';
 
 import { EventEmitter2 } from '@nestjs/event-emitter';
 
@@ -751,13 +752,14 @@ export class UsersController {
       });
     }
 
-    if (dto.changes.some((change) => change.permission === Permission.PERMISSION_MANAGE)) {
-      // Not delegable, in either direction: nobody below administrator holds it, so there
-      // is nothing to revoke, and granting it would be minting an administrator by another
+    if (dto.changes.some((change) => ADMIN_ONLY_PERMISSIONS.includes(change.permission))) {
+      // Not delegable, in either direction: nobody below administrator holds these, so there
+      // is nothing to revoke, and granting one would be minting an administrator by another
       // name.
       throw new ForbiddenException({
         code: 'INSUFFICIENT_PERMISSIONS',
-        message: 'Permission management stays with administrators and cannot be granted.',
+        message:
+          'Permission management and score adjustment stay with administrators and cannot be granted.',
       });
     }
 
