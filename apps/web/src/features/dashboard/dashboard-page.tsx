@@ -9,10 +9,10 @@ import {
   toWorkingDay,
 } from '@/data/adapters';
 import {
+  useAttendanceScore,
   useClockMutation,
   useEmployeeDashboard,
-  useMyAttendanceScore,
-  useMyLeaveScore,
+  useLeaveScore,
   useTeamDashboard,
   useTodayOverview,
 } from '@/data/queries';
@@ -75,14 +75,27 @@ export function DashboardPage(): React.JSX.Element {
   const seesWorkforceAttendance = can(user, 'attendance:read:any');
   const overview = useTodayOverview(seesWorkforceAttendance);
   /*
-   * Everybody's own score, including HR's and an administrator's.
+   * The administrator's dashboard is a management view, laid out for that.
    *
-   * Shown to every role because it is a summary of your own record: a figure somebody is
+   * Decided by the role rather than a capability, which is the exception to the rule here and
+   * a deliberate one: this is a choice about layout, not about access. Nothing below is hidden
+   * for security -- every panel is still guarded by its own capability and by the server. An
+   * administrator's dashboard leads with the shortcuts, including the two score lists, and
+   * drops what Today's overview already covers: their own score cards (the lists are what an
+   * administrator reads), Late Today (the overview's Late tile opens the same list), and the
+   * last five working days.
+   */
+  const isAdministrator = user.role === 'admin';
+  /*
+   * Everybody's own score, including HR's -- but not an administrator's, whose dashboard
+   * shows the everyone-lists instead, so the two requests are not sent at all.
+   *
+   * Shown to everybody else because it is a summary of your own record: a figure somebody is
    * measured by that they cannot see is a figure they cannot act on, and the value of a
    * monthly score is that it can still be changed while the month is running.
    */
-  const myScore = useMyAttendanceScore();
-  const myLeaveScore = useMyLeaveScore();
+  const myScore = useAttendanceScore(undefined, undefined, !isAdministrator);
+  const myLeaveScore = useLeaveScore(undefined, undefined, !isAdministrator);
   // Everybody's leave belongs to whoever may read everybody's leave, which is HR and the
   // administrators -- a different capability from the attendance one, and asked separately.
   const seesEveryonesLeave = can(user, 'leave:read:any');
@@ -146,6 +159,18 @@ export function DashboardPage(): React.JSX.Element {
   const lateToday = data.lateToday;
   const pendingRequests = (team.data?.pendingLeaveRequests ?? []).map(toTeamLeaveRequest);
 
+  /*
+   * The row under the shortcuts, and which of its three panels apply.
+   *
+   * The board only when Today's overview is not shown (it is the same roster with less on
+   * it). Late Today and the working days never for an administrator. For every other role
+   * these are exactly the conditions the row always had.
+   */
+  const showBoard = !overview.data;
+  const showLate = !isAdministrator && lateToday !== null;
+  const showWorkingDays = !isAdministrator;
+  const rowPanels = [showBoard, showLate, showWorkingDays].filter(Boolean).length;
+
   return (
     <>
       {/*
@@ -166,6 +191,9 @@ export function DashboardPage(): React.JSX.Element {
           }}
         />
       </div>
+
+      {/* An administrator's shortcuts lead, with the two score lists among them. */}
+      {isAdministrator ? <QuickActions user={user} withScores /> : null}
 
       {/*
         Today across the workforce, directly under the personal card and above everything else.
@@ -195,7 +223,7 @@ export function DashboardPage(): React.JSX.Element {
         </div>
       ) : null}
 
-      <QuickActions user={user} />
+      {isAdministrator ? null : <QuickActions user={user} />}
 
       {/*
         What is waiting on a decision, directly under the shortcuts.
@@ -222,41 +250,46 @@ export function DashboardPage(): React.JSX.Element {
       {/*
         Three panels for a manager, two for everybody else, and the grid says which without a
         second layout: `xl:grid-cols-3` only ever has three children to place because Late
-        Today is not rendered at all for an employee.
+        Today is not rendered at all for an employee. An administrator whose overview loaded
+        has none of the three, so the row is not rendered at all.
       */}
-      <div
-        className={cn(
-          'stagger grid gap-4 sm:gap-6 md:grid-cols-2',
-          lateToday === null ? 'xl:grid-cols-2' : 'xl:grid-cols-3',
-        )}
-      >
-        {/*
-          The board, for everybody who does not get Team Today.
+      {rowPanels > 0 ? (
+        <div
+          className={cn(
+            'stagger grid gap-4 sm:gap-6 md:grid-cols-2',
+            showLate ? 'xl:grid-cols-3' : 'xl:grid-cols-2',
+          )}
+        >
+          {/*
+            The board, for everybody who does not get Team Today.
 
-          Hidden for an administrator precisely because Team Today is the same roster with
-          more on it: two lists of the same colleagues on one screen make the reader work out
-          which is authoritative, and the answer would be "the one that also says who is
-          missing".
-        */}
-        {overview.data ? null : (
-          <WorkforceStatusCard
-            members={members}
-            presentCount={data.workforce.presentCount}
-            onLeaveCount={data.workforce.onLeaveCount}
-          />
-        )}
-        {lateToday === null ? null : <LateArrivalsCard lateToday={lateToday} />}
-        {/*
-          Last on a manager's row and second on an employee's, which is where the design puts
-          it either way: it is the only panel here about the reader rather than the office.
-          On a two-column grid with three cards it drops to a full-width row of its own, so
-          the table gets the width it wants.
-        */}
-        <WorkingDaysCard
-          days={workingDays}
-          className={cn(lateToday !== null && 'md:col-span-2 xl:col-span-1')}
-        />
-      </div>
+            Hidden whenever Team Today is shown, precisely because it is the same roster with
+            more on it: two lists of the same colleagues on one screen make the reader work out
+            which is authoritative, and the answer would be "the one that also says who is
+            missing".
+          */}
+          {showBoard ? (
+            <WorkforceStatusCard
+              members={members}
+              presentCount={data.workforce.presentCount}
+              onLeaveCount={data.workforce.onLeaveCount}
+            />
+          ) : null}
+          {showLate && lateToday ? <LateArrivalsCard lateToday={lateToday} /> : null}
+          {/*
+            Last on a manager's row and second on an employee's, which is where the design puts
+            it either way: it is the only panel here about the reader rather than the office.
+            On a two-column grid with three cards it drops to a full-width row of its own, so
+            the table gets the width it wants.
+          */}
+          {showWorkingDays ? (
+            <WorkingDaysCard
+              days={workingDays}
+              className={cn(showLate && 'md:col-span-2 xl:col-span-1')}
+            />
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Absent rather than a stand-in line, when the organisation has configured none. */}
       {data.quote ? <QuoteBanner quote={data.quote} /> : null}

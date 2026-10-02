@@ -212,25 +212,14 @@ describe('the leave score list', () => {
 });
 
 describe('getting there as an administrator', () => {
-  it('goes from the dashboard score cards to the Adjust dialog', async () => {
+  it('goes from the Quick Actions tile to the Adjust dialog', async () => {
     const user = renderAt('/dashboard', 'ADMIN', {
-      // The administrator's own two cards; the shared mock only has the attendance one.
-      '/leave/score': buildLeaveScore(),
       '/attendance/scores': [CALCULATED],
-      '/leave/scores': [buildLeaveScore({ month: '2026-09' })],
       '/score-adjustments': adjustmentsRoute([]),
     });
 
-    // Both of the administrator's own score cards, each with the way into everyone's list.
-    await screen.findByText('Leave Score');
-    const links = await screen.findAllByRole('link', { name: 'See everyone’s scores' });
-    expect(links).toHaveLength(2);
-    expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '/attendance-scores',
-      '/leave-scores',
-    ]);
-
-    await user.click(links[0]!);
+    // An administrator's dashboard has no personal score cards; the lists are Quick Actions.
+    await user.click(await screen.findByRole('button', { name: 'Attendance Scores' }));
     await user.click(
       await screen.findByRole('button', {
         name: `Adjust ${EMPLOYEE.fullName}'s attendance score`,
