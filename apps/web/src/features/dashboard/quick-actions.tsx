@@ -5,6 +5,7 @@ import navCalendar from '@/assets/icons/nav-calendar.svg';
 import navLeaves from '@/assets/icons/nav-leaves.svg';
 import navPolls from '@/assets/icons/nav-polls.svg';
 import navWorkforce from '@/assets/icons/nav-workforce.svg';
+import scoreChart from '@/assets/icons/score-chart.svg';
 import { ROUTES } from '@/app/navigation';
 import { Icon } from '@/components/ui/icon';
 import type { CurrentUser } from '@/data/types';
@@ -32,8 +33,11 @@ interface QuickAction {
  * lead: payroll runs entirely on fixtures and its route was deliberately removed, so the
  * tile would 404. Rather than ship a dead shortcut it is replaced per person -- Workforce for
  * whoever may open the directory, Polls for everybody else.
+ *
+ * An administrator's dashboard adds two more, Attendance Scores and Leave Scores, in place of
+ * the personal score cards that would otherwise have linked to those lists.
  */
-function actionsFor(user: Pick<CurrentUser, 'permissions'>): QuickAction[] {
+function actionsFor(user: Pick<CurrentUser, 'permissions'>, withScores: boolean): QuickAction[] {
   const shared: QuickAction[] = [
     {
       chipClassName: 'bg-brand-500',
@@ -56,6 +60,37 @@ function actionsFor(user: Pick<CurrentUser, 'permissions'>): QuickAction[] {
     },
   ];
 
+  /*
+   * Everybody's scores, for an administrator's dashboard: it shows no personal score cards,
+   * so these tiles are the way into the two lists those cards used to link to. Each is
+   * offered only to whoever may open the page behind it -- the same capability its route is
+   * guarded by -- so a tile can never lead to a redirect.
+   */
+  const scores: QuickAction[] = withScores
+    ? [
+        ...(can(user, 'attendance:read:any')
+          ? [
+              {
+                chipClassName: 'bg-brand-800',
+                icon: scoreChart,
+                label: 'Attendance Scores',
+                to: ROUTES.attendanceScores,
+              },
+            ]
+          : []),
+        ...(can(user, 'leave:read:any')
+          ? [
+              {
+                chipClassName: 'bg-ink-700',
+                icon: scoreChart,
+                label: 'Leave Scores',
+                to: ROUTES.leaveScores,
+              },
+            ]
+          : []),
+      ]
+    : [];
+
   return [
     ...shared,
     can(user, 'user:list')
@@ -66,16 +101,24 @@ function actionsFor(user: Pick<CurrentUser, 'permissions'>): QuickAction[] {
           to: ROUTES.workforce,
         }
       : { chipClassName: 'bg-accent-500', icon: navPolls, label: 'Polls', to: ROUTES.polls },
+    ...scores,
   ];
 }
 
 export interface QuickActionsProps {
   user: Pick<CurrentUser, 'permissions'>;
+  /** Adds the Attendance Scores and Leave Scores tiles, for the administrator's dashboard. */
+  withScores?: boolean;
   className?: string;
 }
 
-export function QuickActions({ className, user }: QuickActionsProps): React.JSX.Element {
+export function QuickActions({
+  className,
+  user,
+  withScores = false,
+}: QuickActionsProps): React.JSX.Element {
   const navigate = useNavigate();
+  const actions = actionsFor(user, withScores);
 
   return (
     <section
@@ -94,8 +137,17 @@ export function QuickActions({ className, user }: QuickActionsProps): React.JSX.
         it most of a screen down, and four tiles at 360px would each be narrower than their
         own label.
       */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {actionsFor(user).map((action) => (
+      {/*
+        More than four tiles (the administrator's six) are laid out three across from `md`,
+        so they fill two even rows rather than four and a straggling two.
+      */}
+      <div
+        className={cn(
+          'grid grid-cols-2 gap-3',
+          actions.length > 4 ? 'md:grid-cols-3' : 'lg:grid-cols-4',
+        )}
+      >
+        {actions.map((action) => (
           <button
             key={action.label}
             type="button"
