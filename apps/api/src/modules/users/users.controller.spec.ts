@@ -14,11 +14,18 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import type { EventEmitter2 } from '@nestjs/event-emitter';
 
+import { ADMIN_ONLY_PERMISSIONS, ROLE_DEFAULT_PERMISSIONS } from '@repo/types';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+
+import { PERMISSIONS_KEY } from '../../common/decorators/permissions.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { Role, UserStatus } from '../../database/enums';
 import type { AuditService } from '../audit/audit.service';
 import type { PasswordService } from '../auth/password.service';
 import type { TokenService } from '../auth/token.service';
+import { Permission } from '../rbac/permission';
+import { PurgeEmployeeDto } from './dto/purge-employee.dto';
 import { UsersController } from './users.controller';
 import type { UsersService } from './users.service';
 
@@ -92,6 +99,7 @@ interface Harness {
     getById: ReturnType<typeof vi.fn>;
     softDelete: ReturnType<typeof vi.fn>;
     restore: ReturnType<typeof vi.fn>;
+    purge: ReturnType<typeof vi.fn>;
     updateRole: ReturnType<typeof vi.fn>;
     updateStatus: ReturnType<typeof vi.fn>;
     approveSignup: ReturnType<typeof vi.fn>;
@@ -111,6 +119,10 @@ function harness(target: Row, adminCount = 2): Harness {
     getById: vi.fn().mockResolvedValue(target),
     softDelete: vi.fn().mockResolvedValue(target),
     restore: vi.fn().mockResolvedValue(target),
+    purge: vi.fn().mockResolvedValue({
+      user: target,
+      reassigned: { announcements: 1, events: 0, polls: 0 },
+    }),
     updateRole: vi.fn().mockImplementation((_id: string, role: Role) => ({ ...target, role })),
     updateStatus: vi
       .fn()
@@ -535,6 +547,87 @@ describe('UsersController access levels', () => {
       expect(audit.record).not.toHaveBeenCalled();
     });
   });
+});
+
+describe('deleting an employee permanently', () => {
+  const removedAt = new Date('2026-09-01T00:00:00.000Z');
+
+  it('is for administrators only, and can never be handed to anybody else', () => {
+    const handler: unknown = Object.getOwnPropertyDescriptor(
+      UsersController.prototype,
+      'purge',
+    )?.value;
+    const required = Reflect.getMetadata(PERMISSIONS_KEY, handler as object) as string[];
+
+    expect(required).toEqual([Permission.USER_PURGE]);
+    expect(ROLE_DEFAULT_PERMISSIONS.ADMIN).toContain(Permission.USER_PURGE);
+    expect(ROLE_DEFAULT_PERMISSIONS.HR).not.toContain(Permission.USER_PURGE);
+    expect(ADMIN_ONLY_PERMISSIONS).toContain(Permission.USER_PURGE);
+  });
+
+  it('deletes, and records who it was without keeping their contact details', async () => {
+    const { audit, controller, users } = harness(buildRow({ deletedAt: removedAt }));
+
+    const result = await controller.purge(
+      'target-id',
+      { confirmName: 'Target Person' },
+      buildActor(Role.ADMIN),
+    );
+
+    expect(users.purge).toHaveBeenCalledWith('target-id', 'actor-id', 'Target Person');
+    expect(result).toEqual({
+      id: 'target-id',
+      fullName: 'Target Person',
+      reassigned: { announcements: 1, events: 0, polls: 0 },
+    });
+
+    const entry = audit.record.mock.calls[0]?.[0] as { action: string; oldValues: object };
+    expect(entry.action).toBe('EMPLOYEE_PURGED');
+    expect(entry.oldValues).toMatchObject({ name: 'Target Person', employeeCode: 'BLT-0009' });
+    expect(JSON.stringify(entry)).not.toContain('target@blinto.co');
+  });
+
+  it('refuses to delete your own account', async () => {
+    const { controller, users } = harness(buildRow({ id: 'actor-id', deletedAt: removedAt }));
+
+    await expect(
+      controller.purge('actor-id', { confirmName: 'Target Person' }, buildActor(Role.ADMIN)),
+    ).rejects.toThrow(BadRequestException);
+    expect(users.purge).not.toHaveBeenCalled();
+  });
+
+  it('records nothing when the service refuses', async () => {
+    const { audit, controller, users } = harness(buildRow());
+    users.purge.mockRejectedValueOnce(new ConflictException('Remove this employee first.'));
+
+    await expect(
+      controller.purge('target-id', { confirmName: 'Target Person' }, buildActor(Role.ADMIN)),
+    ).rejects.toThrow(ConflictException);
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+});
+
+describe('the confirmation a permanent deletion needs', () => {
+  async function errorsFor(body: object): Promise<string[]> {
+    const dto = plainToInstance(PurgeEmployeeDto, body);
+    const errors = await validate(dto);
+
+    return errors.map((error) => error.property);
+  }
+
+  it('accepts a typed name, tidying its spaces', async () => {
+    expect(await errorsFor({ confirmName: '  Target   Person ' })).toEqual([]);
+    expect(plainToInstance(PurgeEmployeeDto, { confirmName: '  Target   Person ' })).toEqual({
+      confirmName: 'Target Person',
+    });
+  });
+
+  it.each([{}, { confirmName: '' }, { confirmName: '   ' }, { confirmName: 42 }])(
+    'refuses %j',
+    async (body) => {
+      expect(await errorsFor(body)).toEqual(['confirmName']);
+    },
+  );
 });
 
 describe('UsersController account state', () => {

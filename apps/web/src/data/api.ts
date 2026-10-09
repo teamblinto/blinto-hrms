@@ -42,6 +42,7 @@ import type {
   PersonSummary,
   PolicyBreakInput,
   Poll,
+  PurgeEmployeeResult,
   ReminderSettings,
   Role,
   SessionUser,
@@ -597,6 +598,13 @@ export const employeesApi = {
   /** Brings back an offboarded employee, employee code and history intact. */
   restore: (id: string): Promise<AuthenticatedUser> =>
     apiRequest(`/users/${id}/restore`, { method: 'POST' }),
+
+  /**
+   * Deletes a removed employee for good. Cannot be undone; the server refuses anybody not
+   * removed first, and a name that does not match.
+   */
+  purge: (id: string, confirmName: string): Promise<PurgeEmployeeResult> =>
+    apiRequest(`/users/${id}/purge`, { method: 'POST', body: { confirmName } }),
 };
 
 /**

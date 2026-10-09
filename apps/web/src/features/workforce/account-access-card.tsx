@@ -1,5 +1,8 @@
 import type { AuthenticatedUser, Role as ApiRole } from '@repo/types';
 import { useId, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+import { ROUTES } from '@/app/navigation';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -24,6 +27,7 @@ import {
   canManageAccessLevelOf,
   canManageAccountStateOf,
 } from './access-levels';
+import { PurgeEmployeeDialog } from './purge-employee-dialog';
 
 /**
  * What one person may do here, and whether they still work here.
@@ -52,6 +56,8 @@ export function AccountAccessCard({
   const hintId = useId();
   const [level, setLevel] = useState<ApiRole>(person.role);
   const [confirming, setConfirming] = useState(false);
+  const [purging, setPurging] = useState(false);
+  const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
 
   const levels = assignableAccessLevels(actor.role);
@@ -84,7 +90,11 @@ export function AccountAccessCard({
   const mayRemove =
     can(actor, 'user:delete') && canManageAccessLevelOf(actor.role, person.role) && !isSelf;
 
-  if (!mayManageLevel && !mayManageState && !mayRemove) {
+  // Deleting for good is a step past removal: only offered once somebody is removed, and
+  // only to an administrator, because nothing brings the records back.
+  const mayPurge = removed && can(actor, 'user:purge') && !isSelf;
+
+  if (!mayManageLevel && !mayManageState && !mayRemove && !mayPurge) {
     return null;
   }
 
@@ -129,34 +139,42 @@ export function AccountAccessCard({
         </p>
       ) : null}
 
-      {removed && !mayRemove ? null : removed ? (
+      {removed && !mayRemove && !mayPurge ? null : removed ? (
         /*
          * A removed employee gets no access-level control. Changing what a former employee
          * may do is a meaningless action, and offering it invites somebody to try it and
-         * wonder why nothing happened. There is one thing to do here, and it is the one
-         * thing offered.
+         * wonder why nothing happened. There are two things to do with a former employee --
+         * bring them back, or, for an administrator, delete them for good -- and those are
+         * the two offered.
          */
         <div className="mt-5 flex flex-col gap-3">
           <p className="text-sm leading-relaxed text-ink-600">
             Removed on {formatMediumDate(person.deletedAt ?? '')}. Their attendance and leave
             history are intact, and restoring brings the account back with the same employee number.
           </p>
-          <div>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await restore.mutateAsync(person.id);
-                  toast.success(`${person.fullName} restored`, {
-                    description: 'They can sign in again.',
-                  });
-                }, 'Could not restore this employee')
-              }
-            >
-              {restore.isPending ? 'Restoring…' : 'Restore employee'}
-            </Button>
+          <div className="flex flex-wrap gap-3">
+            {mayRemove ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await restore.mutateAsync(person.id);
+                    toast.success(`${person.fullName} restored`, {
+                      description: 'They can sign in again.',
+                    });
+                  }, 'Could not restore this employee')
+                }
+              >
+                {restore.isPending ? 'Restoring…' : 'Restore employee'}
+              </Button>
+            ) : null}
+            {mayPurge ? (
+              <Button variant="danger" size="sm" disabled={busy} onClick={() => setPurging(true)}>
+                Delete permanently
+              </Button>
+            ) : null}
           </div>
         </div>
       ) : (
@@ -286,6 +304,14 @@ export function AccountAccessCard({
           ) : null}
         </div>
       )}
+
+      {purging ? (
+        <PurgeEmployeeDialog
+          person={person}
+          onClose={() => setPurging(false)}
+          onDeleted={() => void navigate(`${ROUTES.workforce}?view=removed`, { replace: true })}
+        />
+      ) : null}
 
       {confirming ? (
         <Modal

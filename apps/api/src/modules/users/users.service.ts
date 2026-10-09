@@ -29,9 +29,17 @@ import {
 } from '../../database/database-error';
 import { nextEmployeeCode } from '../../database/employee-code';
 import {
+  AnnouncementEntity,
   AttendancePolicyEntity,
   AttendancePolicyVersionEntity,
+  AttendanceSessionEntity,
+  CompanyEventEntity,
   EmployeeTypeEntity,
+  HolidayEntity,
+  LeaveBalanceTransactionEntity,
+  PollEntity,
+  ReminderDeliveryEntity,
+  TelegramLinkTokenEntity,
   UserEntity,
   UserPermissionOverrideEntity,
   type User,
@@ -812,6 +820,101 @@ export class UsersService {
     return this.getById(id);
   }
 
+  /**
+   * Deletes a removed employee for good.
+   *
+   * Only somebody already removed: removal is the step that can be undone, and this is the
+   * one after it that cannot, so it is never a single click from an active account.
+   *
+   * Everything that is theirs goes with them -- attendance, leave, balances, sessions,
+   * notifications, votes, permission overrides -- by the foreign keys' own cascades. Where
+   * they appear as somebody else's approver or editor, the reference is cleared and the
+   * record stays. What they wrote for everybody (announcements, events, polls) is kept and
+   * credited to `actorId`, the administrator deleting them, rather than deleted with them:
+   * a company event should not vanish from the calendar because its author left.
+   *
+   * A few columns name a user without a foreign key; they are tidied here by hand, inside
+   * the same transaction, so nothing is left pointing at a row that no longer exists.
+   * The audit log is the exception and is left alone: it is the record that this happened.
+   *
+   * The row is locked first and its removed state read under the lock, so a restore racing
+   * this request either wins outright or finds nothing to restore.
+   */
+  async purge(
+    id: string,
+    actorId: string,
+    confirmName: string,
+  ): Promise<{
+    user: User;
+    reassigned: { announcements: number; events: number; polls: number };
+  }> {
+    return this.dataSource.transaction(async (manager) => {
+      const locked = await manager
+        .getRepository(UserEntity)
+        .createQueryBuilder('user')
+        .withDeleted()
+        .setLock('pessimistic_write')
+        .where('user.id = :id', { id })
+        .getOne();
+
+      if (!locked) {
+        throw new NotFoundException('User not found.');
+      }
+
+      if (locked.deletedAt === null) {
+        throw new ConflictException({
+          code: 'USER_NOT_REMOVED',
+          message:
+            'Remove this employee first. Only a removed employee can be deleted permanently.',
+        });
+      }
+
+      const fullName = `${locked.firstName} ${locked.lastName}`.trim();
+
+      if (normaliseName(confirmName) !== normaliseName(fullName)) {
+        throw new BadRequestException({
+          code: 'PURGE_CONFIRMATION_MISMATCH',
+          message: `Type the employee's full name, ${fullName}, to confirm.`,
+        });
+      }
+
+      // Read with relations only now, under the lock, for the audit entry and the response.
+      const user = await manager.getRepository(UserEntity).findOneOrFail({
+        where: { id },
+        relations: PROFILE_RELATIONS,
+        withDeleted: true,
+      });
+
+      const credit = { createdById: actorId };
+      const announcements = await manager.update(AnnouncementEntity, { createdById: id }, credit);
+      const events = await manager.update(CompanyEventEntity, { createdById: id }, credit);
+      const polls = await manager.update(PollEntity, { createdById: id }, credit);
+
+      // No foreign key behind these, so the database would not tidy them itself.
+      await manager.delete(ReminderDeliveryEntity, { userId: id });
+      await manager.delete(TelegramLinkTokenEntity, { userId: id });
+      await manager.update(AttendanceSessionEntity, { startedById: id }, { startedById: null });
+      await manager.update(AttendanceSessionEntity, { endedById: id }, { endedById: null });
+      await manager.update(HolidayEntity, { createdById: id }, { createdById: null });
+      await manager.update(
+        LeaveBalanceTransactionEntity,
+        { createdById: id },
+        { createdById: null },
+      );
+
+      await manager.delete(UserEntity, { id });
+
+      return {
+        user,
+        reassigned: {
+          announcements: announcements.affected ?? 0,
+          events: events.affected ?? 0,
+          polls: polls.affected ?? 0,
+        },
+      };
+    });
+  }
+
   async setPassword(id: string, passwordHash: string, mustChangePassword: boolean): Promise<User> {
     await this.users.update({ id }, { passwordHash, mustChangePassword });
 
@@ -1162,4 +1265,9 @@ function isGoogleAvatar(url: string): boolean {
     // Not a URL at all, so it is not Google's -- leave it alone.
     return false;
   }
+}
+
+/** A name compared the way a person types it: case, and runs of spaces, do not matter. */
+function normaliseName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 }

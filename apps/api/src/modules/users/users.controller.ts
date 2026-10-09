@@ -16,6 +16,7 @@ import {
   Query,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
@@ -32,6 +33,7 @@ import type {
   PermissionOverride,
   PersonSummary,
   ProvisionedCredentials,
+  PurgeEmployeeResult,
   UserPermissions,
 } from '@repo/types';
 import { ADMIN_ONLY_PERMISSIONS } from '@repo/types';
@@ -51,6 +53,7 @@ import { NotificationEvent } from '../notifications/notification-events';
 import { hasPermission, Permission } from '../rbac/permission';
 import { canAssignRole, effectivePermissionsFor, outranks } from '../rbac/role-permissions';
 import { ApproveSignupDto } from './dto/approve-signup.dto';
+import { PurgeEmployeeDto } from './dto/purge-employee.dto';
 import { CreateEmployeeDto, ListEmployeesDto, UpdateEmployeeDto } from './dto/employee.dto';
 import { SetManagerDto } from './dto/manager.dto';
 import { SetPermissionsDto, UserPermissionsDto } from './dto/permissions.dto';
@@ -703,6 +706,51 @@ export class UsersController {
     });
 
     return toAuthenticatedUser(restored);
+  }
+
+  @Post(':id/purge')
+  @Permissions(Permission.USER_PURGE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Delete a removed employee permanently (Admin only)',
+    description:
+      'Cannot be undone. Only for an employee who has already been removed. Deletes their account with their attendance, leave, balances and sessions; clears their name from records they approved; and credits announcements, events and polls they wrote to the administrator deleting them. The body must carry their full name, typed out.',
+  })
+  @ApiConflictResponse({ description: 'The employee has not been removed first.' })
+  @ApiBadRequestResponse({ description: 'The typed name does not match.' })
+  async purge(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PurgeEmployeeDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<PurgeEmployeeResult> {
+    if (id === actor.id) {
+      throw new BadRequestException('You cannot delete your own account.');
+    }
+
+    const { reassigned, user } = await this.users.purge(id, actor.id, dto.confirmName);
+    const fullName = `${user.firstName} ${user.lastName}`.trim();
+
+    // No sessions to revoke: they were deleted with the row, by cascade, and every access
+    // token is checked against a live session, so nothing they held still works.
+
+    await this.audit.record({
+      actorUserId: actor.id,
+      action: AuditAction.EMPLOYEE_PURGED,
+      entityType: 'user',
+      entityId: id,
+      // Enough to say who it was, and no more: the point of deleting somebody is that their
+      // personal details stop being held, so neither their address nor their phone is kept.
+      oldValues: {
+        name: fullName,
+        employeeId: user.employeeId,
+        employeeCode: user.employeeCode,
+        role: user.role,
+        removedAt: user.deletedAt?.toISOString() ?? null,
+      },
+      newValues: { reassigned },
+    });
+
+    return { id, fullName, reassigned };
   }
 
   @Get(':id/permissions')

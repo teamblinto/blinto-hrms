@@ -23,6 +23,7 @@ export const AuditAction = {
   /** Offboarded. A soft delete, so this is the only record that it happened. */
   EMPLOYEE_DELETED: 'EMPLOYEE_DELETED',
   EMPLOYEE_RESTORED: 'EMPLOYEE_RESTORED',
+  EMPLOYEE_PURGED: 'EMPLOYEE_PURGED',
   EMPLOYEE_PASSWORD_RESET: 'EMPLOYEE_PASSWORD_RESET',
   /** Capabilities granted, revoked, or returned to the role's defaults. */
   EMPLOYEE_PERMISSIONS_CHANGED: 'EMPLOYEE_PERMISSIONS_CHANGED',
