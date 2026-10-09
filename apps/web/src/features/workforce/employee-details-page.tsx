@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { generatePath, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useMemo, useState } from 'react';
+import { generatePath, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { ROUTES } from '@/app/navigation';
 import { Avatar } from '@/components/ui/avatar';
@@ -24,6 +24,8 @@ import { humanizeEnum } from '@/lib/labels';
 
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
+import { OnboardingCard } from '@/features/onboarding/onboarding-card';
+import { ONBOARDING_SETUP_PARAM } from '@/features/onboarding/setup-path';
 
 import { AccountAccessCard } from './account-access-card';
 import { ManagerSection } from './manager-card';
@@ -66,6 +68,20 @@ export function EmployeeDetailsPage(): React.JSX.Element {
   const [settingAllowance, setSettingAllowance] = useState(false);
   const user = useCurrentUser();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Set by approving or adding somebody: open the onboarding wizard once, then drop the flag
+  // so a reload or the back button does not open it again.
+  const setupRequested = searchParams.get(ONBOARDING_SETUP_PARAM) === 'setup';
+  const clearSetupRequest = useCallback(() => {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete(ONBOARDING_SETUP_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
   const canSetAllowance = can(user, 'leave:set:allocation');
   const canRecordTaken = can(user, 'leave:set:opening-balance');
   const canEditDetails = can(user, 'user:update:any');
@@ -232,6 +248,19 @@ export function EmployeeDetailsPage(): React.JSX.Element {
       </Card>
 
       {canSetManager ? <ManagerSection person={person} /> : null}
+
+      {/*
+        The new joiner's checklist. Shown to whoever may read anybody's record -- the card hides
+        itself while it loads -- and editable by whoever may edit one.
+      */}
+      {can(user, 'user:read:any') ? (
+        <OnboardingCard
+          person={person}
+          canEdit={canEditDetails}
+          startOpen={setupRequested}
+          onStartOpenHandled={clearSetupRequest}
+        />
+      ) : null}
 
       <AccountAccessCard person={person} />
 

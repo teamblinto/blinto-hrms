@@ -31,6 +31,9 @@ import type {
   Notification,
   NotificationCategory,
   NotificationCounts,
+  Onboarding,
+  OnboardingResponse,
+  OnboardingSummary,
   OrganizationSettings,
   PaginatedResponse,
   ScoreAdjustment,
@@ -44,6 +47,10 @@ import type {
   Poll,
   ReminderSettings,
   Role,
+  SaveOnboardingInput,
+  TeamGroupBulkInviteResult,
+  TeamGroupHealth,
+  TeamGroupStatus,
   SessionUser,
   TeamDashboard,
   TelegramConnectLink,
@@ -884,6 +891,27 @@ export const configurationApi = {
   /** Posts a test message there. Rejects with Telegram's reason when it is refused. */
   testAnnouncementGroup: (): Promise<void> =>
     apiRequest('/configuration/telegram-announcement-group/test', { method: 'POST' }),
+
+  /**
+   * The team group every employee is invited into. Not a feed -- nothing is posted there --
+   * so it may be any chat. Connected the same two ways as the announcement group.
+   */
+  teamGroupLink: (): Promise<TelegramGroupLink> =>
+    apiRequest('/configuration/telegram-team-group', { method: 'POST' }),
+
+  connectTeamGroup: (chatId: string): Promise<ReminderSettings> =>
+    apiRequest('/configuration/telegram-team-group', { method: 'PUT', body: { chatId } }),
+
+  disconnectTeamGroup: (): Promise<ReminderSettings> =>
+    apiRequest('/configuration/telegram-team-group', { method: 'DELETE' }),
+
+  /** Whether the bot can actually invite people there, asked of Telegram each time. */
+  teamGroupHealth: (): Promise<TeamGroupHealth> =>
+    apiRequest('/configuration/telegram-team-group/health'),
+
+  /** Invites every connected employee who is not in the group yet. */
+  inviteEveryoneToTeamGroup: (): Promise<TeamGroupBulkInviteResult> =>
+    apiRequest('/configuration/telegram-team-group/invite-pending', { method: 'POST' }),
 };
 
 /** The three reminder settings HR may change. `telegramConfigured` is the server's to say. */
@@ -915,6 +943,44 @@ export const telegramApi = {
     apiRequest('/integrations/telegram/link', { method: 'POST' }),
 
   unlink: (): Promise<void> => apiRequest('/integrations/telegram/link', { method: 'DELETE' }),
+
+  /** Where the signed-in person stands with the team group, with their link while it is live. */
+  myTeamGroup: (): Promise<TeamGroupStatus> => apiRequest('/integrations/telegram/team-group/me'),
+
+  /** Has the bot send the signed-in person a link into the team group. */
+  sendMyTeamGroupLink: (): Promise<TeamGroupStatus> =>
+    apiRequest('/integrations/telegram/team-group/me/link', { method: 'POST' }),
+
+  /** Where an employee stands with the team group. Never their link: it is theirs to use. */
+  teamGroupFor: (userId: string): Promise<TeamGroupStatus> =>
+    apiRequest(`/integrations/telegram/team-group/${userId}`),
+
+  /** Has the bot send an employee a link into the team group. */
+  inviteToTeamGroup: (userId: string): Promise<TeamGroupStatus> =>
+    apiRequest(`/integrations/telegram/team-group/${userId}/invite`, {
+      method: 'POST',
+    }),
+};
+
+/**
+ * A new joiner's checklist. HR sets it up and keeps it current; the employee reads their own.
+ * Saving sends the whole checklist, so what is stored is exactly what was on screen.
+ */
+export const onboardingApi = {
+  mine: (): Promise<OnboardingResponse> => apiRequest('/onboarding/me'),
+
+  inProgress: (): Promise<OnboardingSummary[]> => apiRequest('/onboarding'),
+
+  forUser: (userId: string): Promise<OnboardingResponse> => apiRequest(`/onboarding/${userId}`),
+
+  save: (userId: string, body: SaveOnboardingInput): Promise<Onboarding> =>
+    apiRequest(`/onboarding/${userId}`, { method: 'PUT', body }),
+
+  complete: (userId: string): Promise<Onboarding> =>
+    apiRequest(`/onboarding/${userId}/complete`, { method: 'POST' }),
+
+  reopen: (userId: string): Promise<Onboarding> =>
+    apiRequest(`/onboarding/${userId}/reopen`, { method: 'POST' }),
 };
 
 export const dashboardApi = {

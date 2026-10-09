@@ -1,6 +1,6 @@
 import type { ApiKey, AttendancePolicy, AttendancePolicyRules } from '@repo/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -317,6 +317,8 @@ describe('settings screen', () => {
   async function openReminders(
     role: 'ADMIN' | 'HR' | 'EMPLOYEE',
     reminders?: Record<string, unknown>,
+    /** Further routes, for the panels that read more than the reminder settings. */
+    extra: Record<string, unknown> = {},
   ): Promise<void> {
     const user = userEvent.setup();
 
@@ -330,6 +332,7 @@ describe('settings screen', () => {
           expiresAt: '2026-09-03T10:15:00.000Z',
         },
         ...(reminders ? { '/configuration/reminders': reminders } : {}),
+        ...extra,
       },
     });
 
@@ -648,6 +651,109 @@ describe('settings screen', () => {
 
       expect(await screen.findByRole('tab', { name: /leave types/i })).toBeInTheDocument();
       expect(screen.queryByRole('tab', { name: /integrations/i })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the team group', () => {
+    const CONNECTED = {
+      enabled: true,
+      clockInReminderMinutes: 30,
+      clockOutReminderMinutes: 30,
+      telegramConfigured: true,
+      telegramBotUsername: 'blinto_hrms_bot',
+      telegramTokenManaged: true,
+      clockAlertsEnabled: true,
+      telegramGroupTitle: null,
+      telegramLeaveGroupTitle: null,
+      telegramAnnouncementGroupTitle: null,
+      telegramTeamGroupTitle: 'Blinto Team',
+    };
+    const READY = {
+      botConfigured: true,
+      groupTitle: 'Blinto Team',
+      botIsMember: true,
+      botIsAdmin: true,
+      canInviteUsers: true,
+      ready: true,
+      problem: null,
+    };
+
+    it('says what to fix while the bot cannot invite, and offers no invites', async () => {
+      await openReminders('ADMIN', CONNECTED, {
+        '/configuration/telegram-team-group/health': {
+          ...READY,
+          botIsAdmin: false,
+          canInviteUsers: false,
+          ready: false,
+          problem:
+            'Make the bot an administrator of the group, with “Invite users via link” turned on.',
+        },
+      });
+
+      expect(
+        await screen.findByText(/Not ready: Make the bot an administrator/),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /invite everyone not in the group/i }),
+      ).toBeDisabled();
+    });
+
+    it('invites everybody outside the group once the bot is ready', async () => {
+      const user = userEvent.setup();
+      await openReminders('ADMIN', CONNECTED, {
+        '/configuration/telegram-team-group/health': READY,
+        '/configuration/telegram-team-group/invite-pending': {
+          invited: 3,
+          alreadyMembers: 2,
+          failed: 0,
+        },
+      });
+
+      expect(await screen.findByText(/Ready\. The bot is an administrator/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /invite everyone not in the group/i }));
+
+      expect(await screen.findByText(/3 invited, 2 already in the group/)).toBeInTheDocument();
+      expect(
+        vi
+          .mocked(fetch)
+          .mock.calls.some(
+            ([url, init]) =>
+              requestedUrl(url).endsWith('/configuration/telegram-team-group/invite-pending') &&
+              init?.method === 'POST',
+          ),
+      ).toBe(true);
+    });
+
+    it('connects the team group by chat id', async () => {
+      const user = userEvent.setup();
+      await openReminders('ADMIN');
+
+      await user.type(
+        await screen.findByLabelText(/or connect the team group by chat id/i),
+        '-1009876543210',
+      );
+      await user.click(screen.getByRole('button', { name: /save team group chat id/i }));
+
+      await waitFor(() => {
+        const call = vi
+          .mocked(fetch)
+          .mock.calls.find(
+            ([url, init]) =>
+              requestedUrl(url).endsWith('/configuration/telegram-team-group') &&
+              init?.method === 'PUT',
+          );
+
+        expect(call?.[1]).toMatchObject({ body: JSON.stringify({ chatId: '-1009876543210' }) });
+      });
+    });
+
+    it('shows HR the team group without the controls', async () => {
+      await openReminders('HR', CONNECTED);
+
+      expect(
+        await screen.findByText(/sent a personal link to join Blinto Team/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /team group/i })).not.toBeInTheDocument();
     });
   });
 
