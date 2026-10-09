@@ -22,6 +22,7 @@ import { TelegramLinkPurpose } from '../../database/enums';
 import { hasPermission, Permission } from '../rbac/permission';
 import { effectivePermissionsFor } from '../rbac/role-permissions';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
+import { TeamGroupService } from './team-group.service';
 import { escapeHtml, TelegramService } from './telegram.service';
 
 /** What the client needs to send somebody to the bot. */
@@ -50,7 +51,8 @@ interface RedeemingChat {
 export type GroupPurpose =
   | typeof TelegramLinkPurpose.GROUP
   | typeof TelegramLinkPurpose.LEAVE_GROUP
-  | typeof TelegramLinkPurpose.ANNOUNCEMENT_GROUP;
+  | typeof TelegramLinkPurpose.ANNOUNCEMENT_GROUP
+  | typeof TelegramLinkPurpose.TEAM_GROUP;
 
 /** The chat kinds a group feed may be pointed at: groups, and channels the bot can post in. */
 const POSTABLE_CHAT_TYPES = new Set(['group', 'supergroup', 'channel']);
@@ -104,6 +106,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
     private readonly users: Repository<UserEntity>,
     private readonly telegram: TelegramService,
     private readonly settings: OrganizationSettingsService,
+    private readonly teamGroup: TeamGroupService,
     config: ConfigService<Environment, true>,
   ) {
     this.appUrl = config.getOrThrow<string>('APP_URL');
@@ -237,6 +240,58 @@ export class TelegramLinkService implements OnApplicationBootstrap {
   }
 
   /**
+   * Stops inviting people into the team group. Live links into it are withdrawn, so nobody
+   * is let in through a group the organisation has moved away from.
+   */
+  async disconnectTeamGroup(): Promise<void> {
+    await this.settings.update({ telegramTeamGroupChatId: null, telegramTeamGroupTitle: null });
+    await this.teamGroup.groupChanged(null);
+  }
+
+  /**
+   * Points the team group at a chat id typed into Settings.
+   *
+   * The same check as the announcement group's: Telegram is asked about the chat first, so a
+   * typo, or a group the bot is not in, is refused while somebody is still looking at the
+   * field. No clash with the feeds is possible -- nothing is posted to the team group -- so
+   * it may be any of their chats.
+   */
+  async connectTeamGroup(chatId: string): Promise<string> {
+    if (!(await this.telegram.isConfigured())) {
+      throw new BadRequestException({
+        code: 'TELEGRAM_NOT_CONFIGURED',
+        message: 'Add a Telegram bot first, under Settings, Reminders.',
+      });
+    }
+
+    const chat = await this.telegram.chat(chatId);
+
+    if (!chat) {
+      throw new BadRequestException({
+        code: 'TELEGRAM_CHAT_NOT_FOUND',
+        message:
+          'Telegram does not know that chat, or the bot is not in it. Add the bot to the group first, then check the id.',
+      });
+    }
+
+    if (chat.type !== 'group' && chat.type !== 'supergroup') {
+      throw new BadRequestException({
+        code: 'TELEGRAM_CHAT_NOT_A_GROUP',
+        message:
+          'The team group has to be a group people can join, not a channel or a private chat.',
+      });
+    }
+
+    const title = (chat.title ?? chat.id).slice(0, 150);
+
+    await this.settings.update({ telegramTeamGroupChatId: chat.id, telegramTeamGroupTitle: title });
+    await this.teamGroup.groupChanged(chat.id);
+    this.logger.log(`Telegram team group connected: ${title}`);
+
+    return title;
+  }
+
+  /**
    * Points the announcement feed at a chat id typed into Settings.
    *
    * The alternative to the `/start` link, for an administrator who already knows the id --
@@ -307,6 +362,9 @@ export class TelegramLinkService implements OnApplicationBootstrap {
       { telegramChatId: null, telegramUsername: null, telegramLinkedAt: null },
     );
     await this.tokens.update({ userId, usedAt: IsNull() }, { expiresAt: new Date() });
+    // A link into the team group is approved only for the account they connected, and they
+    // no longer have one -- so the link could only ever be declined. Withdrawn instead.
+    await this.teamGroup.revokePending(userId);
   }
 
   /**
@@ -373,7 +431,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
 
     this.logger.log(`Telegram connected for user ${user.id}`);
 
-    return `Connected. ${escapeHtml(user.firstName)}, you will get your shift reminders here. Send /stop to disconnect.`;
+    return `🙌 <b>Hello ${escapeHtml(user.firstName)}, you are connected!</b>\n\nI will send your shift reminders here so you never miss a beat. Send /stop any time to disconnect.`;
   }
 
   /**
@@ -428,6 +486,20 @@ export class TelegramLinkService implements OnApplicationBootstrap {
       settings.telegramAnnouncementGroupChatId === chat.id
     ) {
       return 'This group already receives announcements. Use a different group for clock-ins, or disconnect the announcements first.';
+    }
+
+    if (purpose === TelegramLinkPurpose.TEAM_GROUP) {
+      // Not a feed, so no clash with any of them: nothing is ever posted here.
+      await this.tokens.update({ id: row.id }, { usedAt: new Date() });
+      await this.settings.update({
+        telegramTeamGroupChatId: chat.id,
+        telegramTeamGroupTitle: chat.title,
+      });
+      await this.teamGroup.groupChanged(chat.id);
+
+      this.logger.log(`Telegram team group connected: ${chat.title ?? chat.id}`);
+
+      return 'Connected. This is now the team group: everybody who connects Telegram gets a personal link to join it, and I approve their request. Make me an administrator here with permission to invite users, or I cannot create the links.';
     }
 
     if (purpose === TelegramLinkPurpose.ANNOUNCEMENT_GROUP) {
@@ -505,6 +577,14 @@ export class TelegramLinkService implements OnApplicationBootstrap {
           // that must not be retried in a loop.
           this.offset = Math.max(this.offset, update.updateId + 1);
 
+          if (update.joinRequest) {
+            await this.teamGroup.handleJoinRequest(update.joinRequest);
+          }
+
+          if (update.memberChange) {
+            await this.teamGroup.handleMemberChange(update.memberChange);
+          }
+
           if (update.chatId) {
             await this.handle(
               {
@@ -545,6 +625,21 @@ export class TelegramLinkService implements OnApplicationBootstrap {
             ? 'To post clock-ins here, an administrator connects this group from Settings, Reminders in Blinto HRMS.'
             : 'Open Blinto HRMS, go to your profile, and press <b>Connect Telegram</b>. That link brings you back here already connected.',
       );
+
+      /*
+       * Somebody who has just connected is offered the team group straight after the reply
+       * that says so -- in that order, so the conversation reads naturally. Does nothing for
+       * anybody already in it or already holding a link, and never fails the connect.
+       */
+      if (payload && !inGroup) {
+        await this.teamGroup.offerAfterConnect(chat.id);
+      }
+
+      return;
+    }
+
+    if (command === '/join' && !inGroup) {
+      await this.join(chat.id);
 
       return;
     }
@@ -602,8 +697,49 @@ export class TelegramLinkService implements OnApplicationBootstrap {
 
     await this.telegram.send(
       chat.id,
-      `I only send shift reminders, and I do not read replies. Your attendance lives in Blinto HRMS: ${escapeHtml(this.appUrl)}\n\nSend /stop to disconnect.`,
+      `I only send shift reminders, and I do not read replies. Your attendance lives in Blinto HRMS: ${escapeHtml(this.appUrl)}\n\nSend /join for a link to the team group, or /stop to disconnect.`,
     );
+  }
+
+  /**
+   * `/join`: a fresh link into the team group, asked for from the private chat.
+   *
+   * The link itself arrives as the invite's own message; this only answers when there is
+   * nothing to send, saying why in a sentence the person can act on.
+   */
+  private async join(chatId: string): Promise<void> {
+    const user = await this.users.findOne({ where: { telegramChatId: chatId } });
+
+    if (!user) {
+      await this.telegram.send(
+        chatId,
+        'Connect your account first: open Blinto HRMS, go to your profile, and press <b>Connect Telegram</b>.',
+      );
+
+      return;
+    }
+
+    try {
+      const status = await this.teamGroup.invite(user.id, user.id);
+
+      if (status.state === 'JOINED') {
+        await this.telegram.send(chatId, 'You are already in the team group.');
+      } else if (status.state === 'LINK_SENT' && status.inviteLink) {
+        // Reused rather than replaced, because one was sent a moment ago. Sent again here,
+        // since the person evidently does not have it in front of them.
+        await this.telegram.send(
+          chatId,
+          `Here is your link to the team group again:\n${escapeHtml(status.inviteLink)}`,
+        );
+      }
+    } catch (error) {
+      const message =
+        error instanceof BadRequestException
+          ? ((error.getResponse() as { message?: string }).message ?? error.message)
+          : 'Something went wrong creating your link. Try again in a minute.';
+
+      await this.telegram.send(chatId, escapeHtml(message));
+    }
   }
 
   /** Clears tokens nobody redeemed. Called by the reminder pass, which already runs. */

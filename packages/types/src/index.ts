@@ -1,6 +1,7 @@
 export * from './api-keys';
 export * from './auth';
 export * from './hrms';
+export * from './onboarding';
 export * from './permissions';
 
 export type ServiceStatus = 'ok' | 'error' | 'shutting_down';

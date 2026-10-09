@@ -293,6 +293,14 @@ export const TelegramLinkPurpose = {
    * reason those two are apart: news posted into a room of arrivals is news nobody reads.
    */
   ANNOUNCEMENT_GROUP: 'ANNOUNCEMENT_GROUP',
+  /**
+   * An administrator binding the team group every employee is invited into.
+   *
+   * Not a feed -- nothing is posted there -- so unlike the three above it may share a chat
+   * with any of them. It still has its own purpose, because binding it is a decision about
+   * who the bot lets into a chat, and a token minted for a feed must not make it.
+   */
+  TEAM_GROUP: 'TEAM_GROUP',
 } as const;
 
 export type TelegramLinkPurpose = (typeof TelegramLinkPurpose)[keyof typeof TelegramLinkPurpose];
@@ -334,3 +342,27 @@ export const ScoreType = {
 export type ScoreType = (typeof ScoreType)[keyof typeof ScoreType];
 
 export const SCORE_TYPE_VALUES = Object.values(ScoreType);
+
+/**
+ * Where one invite into the team group stands.
+ *
+ * - `SENT`: a personal join link is live and waiting to be tapped.
+ * - `JOINED`: the person is in the group -- through this link, or found there already.
+ * - `EXPIRED`: the link ran out unused.
+ * - `REVOKED`: withdrawn -- replaced by a newer link, or its person disconnected or left.
+ * - `LEFT`: they were in the group and are not any more.
+ *
+ * Stored as checked text rather than a PostgreSQL enum, so a state added later is a
+ * constraint change instead of an `ALTER TYPE` that cannot run inside a transaction.
+ */
+export const TeamInviteStatus = {
+  SENT: 'SENT',
+  JOINED: 'JOINED',
+  EXPIRED: 'EXPIRED',
+  REVOKED: 'REVOKED',
+  LEFT: 'LEFT',
+} as const;
+
+export type TeamInviteStatus = (typeof TeamInviteStatus)[keyof typeof TeamInviteStatus];
+
+export const TEAM_INVITE_STATUS_VALUES = Object.values(TeamInviteStatus);
