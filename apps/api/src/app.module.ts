@@ -26,6 +26,7 @@ import { RemindersModule } from './modules/reminders/reminders.module';
 import { ScoreAdjustmentsModule } from './modules/score-adjustments/score-adjustments.module';
 import { TelegramModule } from './modules/telegram/telegram.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { OnboardingModule } from './modules/onboarding/onboarding.module';
 import { PollsModule } from './modules/polls/polls.module';
 import { LeaveModule } from './modules/leave/leave.module';
 import { MailModule } from './modules/mail/mail.module';
@@ -102,6 +103,7 @@ import { UsersModule } from './modules/users/users.module';
     CalendarModule,
     DashboardModule,
     TelegramModule,
+    OnboardingModule,
     RemindersModule,
     ScoreAdjustmentsModule,
     HealthModule,

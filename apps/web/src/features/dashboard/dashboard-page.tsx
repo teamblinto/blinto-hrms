@@ -13,11 +13,13 @@ import {
   useClockMutation,
   useEmployeeDashboard,
   useLeaveScore,
+  useMyOnboarding,
   useTeamDashboard,
   useTodayOverview,
 } from '@/data/queries';
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
+import { WelcomeCard } from '@/features/onboarding/welcome-card';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 
@@ -100,6 +102,15 @@ export function DashboardPage(): React.JSX.Element {
   // administrators -- a different capability from the attendance one, and asked separately.
   const seesEveryonesLeave = can(user, 'leave:read:any');
   const { data, error, isPending } = useEmployeeDashboard();
+  /*
+   * A new joiner's checklist, which takes over the dashboard until it is done.
+   *
+   * Never waited on: everybody who was here before onboarding existed has none, and a slow
+   * or failed answer falls through to the ordinary dashboard rather than holding it.
+   */
+  const myOnboarding = useMyOnboarding();
+  const welcoming =
+    myOnboarding.data?.onboarding?.status === 'IN_PROGRESS' ? myOnboarding.data.onboarding : null;
   const team = useTeamDashboard(manager);
   const clock = useClockMutation();
   const toast = useToast();
@@ -171,26 +182,50 @@ export function DashboardPage(): React.JSX.Element {
   const showWorkingDays = !isAdministrator;
   const rowPanels = [showBoard, showLate, showWorkingDays].filter(Boolean).length;
 
+  /*
+   * The hero takes the room it is given and Today's Status keeps a fixed column, which is
+   * the design's own split. Below `xl` they stack rather than shrinking: the status card
+   * carries two rows each holding an icon, a label, a time and a control, and there is no
+   * width between "half of 1100" and "all of 700" where that reads well.
+   */
+  const personalRow = (
+    <div className="grid gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+      <GreetingHero user={user} status={status} balances={balances} />
+      <TodayStatusCard
+        status={status}
+        onCheckIn={() => {
+          clockFor('in');
+        }}
+        onCheckOut={() => {
+          clockFor('out');
+        }}
+      />
+    </div>
+  );
+
+  /*
+   * The welcome dashboard: who they report to, what they do, and what is left -- in place
+   * of the everyday panels, which return by themselves once the last item is done. Their own
+   * clock stays above it, since a new joiner clocks in like everybody else, and so does the
+   * office news.
+   */
+  if (welcoming) {
+    return (
+      <>
+        {personalRow}
+        <WelcomeCard onboarding={welcoming} />
+        <div className="grid gap-4 sm:gap-6 xl:grid-cols-2">
+          <CelebrationsCard />
+          <EventsCard />
+          <AnnouncementsCard className="xl:col-span-2" />
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
-      {/*
-        The hero takes the room it is given and Today's Status keeps a fixed column, which is
-        the design's own split. Below `xl` they stack rather than shrinking: the status card
-        carries two rows each holding an icon, a label, a time and a control, and there is no
-        width between "half of 1100" and "all of 700" where that reads well.
-      */}
-      <div className="grid gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
-        <GreetingHero user={user} status={status} balances={balances} />
-        <TodayStatusCard
-          status={status}
-          onCheckIn={() => {
-            clockFor('in');
-          }}
-          onCheckOut={() => {
-            clockFor('out');
-          }}
-        />
-      </div>
+      {personalRow}
 
       {/* An administrator's shortcuts lead, with the two score lists among them. */}
       {isAdministrator ? <QuickActions user={user} withScores /> : null}

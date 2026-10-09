@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
@@ -6,7 +7,9 @@ import { Input, Select } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast-context';
 import { useCreateEmployee, useDepartments, useDesignations } from '@/data/queries';
+import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
+import { onboardingSetupPath } from '@/features/onboarding/setup-path';
 import { ApiError } from '@/lib/api-client';
 
 import { assignableAccessLevels } from './access-levels';
@@ -34,6 +37,7 @@ export interface AddEmployeeDialogProps {
  */
 export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JSX.Element {
   const currentUser = useCurrentUser();
+  const navigate = useNavigate();
   const create = useCreateEmployee();
   const departments = useDepartments();
   const designations = useDesignations();
@@ -83,6 +87,10 @@ export function AddEmployeeDialog({ onClose }: AddEmployeeDialogProps): React.JS
       toast.success(`${employee.fullName} onboarded`, {
         description: `${employee.employeeId ?? 'Employee'} — they can sign in with Google using ${employee.email} now.`,
       });
+      // On to their onboarding: manager, documents, gift. Only for whoever may set it up.
+      if (can(currentUser, 'user:update:any')) {
+        void navigate(onboardingSetupPath(employee.id));
+      }
     } catch (cause) {
       const message =
         cause instanceof ApiError ? cause.message : 'Could not onboard this employee.';

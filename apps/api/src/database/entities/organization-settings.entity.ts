@@ -127,6 +127,20 @@ export class OrganizationSettingsEntity {
   telegramAnnouncementGroupTitle!: string | null;
 
   /**
+   * The team group every employee is invited into.
+   *
+   * Not a feed: nothing is posted here. The bot sends each person who connects Telegram a
+   * personal join link and approves the request it brings back, so this may be the same chat
+   * as any of the feeds. Its presence is the switch -- no team group, no invites, and the
+   * onboarding step reads as not applicable.
+   */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  telegramTeamGroupChatId!: string | null;
+
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  telegramTeamGroupTitle!: string | null;
+
+  /**
    * Whether clocking in and out is announced at all.
    *
    * Separate from {@link remindersEnabled} because the two are different things to an

@@ -10,6 +10,7 @@ import { ApiError } from '@/lib/api-client';
 import { SaveError, SettingsPanel } from './settings-shared';
 import { TelegramBotPanel } from './telegram-bot-panel';
 import { TelegramGroupPanel } from './telegram-group-panel';
+import { TeamGroupPanel } from './team-group-panel';
 
 export interface RemindersSectionProps {
   /** HR and administrators: the two waits, and the switch. */
@@ -124,6 +125,11 @@ export function RemindersSection({
       <TelegramGroupPanel settings={settings} canEdit={canEditToken} feed="attendance" />
       <TelegramGroupPanel settings={settings} canEdit={canEditToken} feed="leave" />
       <TelegramGroupPanel settings={settings} canEdit={canEditToken} feed="announcements" />
+      {/*
+        Not a feed: nothing is posted to the team group. It is where every employee is
+        invited, so it may be any of the chats above.
+      */}
+      <TeamGroupPanel settings={settings} canEdit={canEditToken} />
 
       {/*
         Announcements are switched separately from reminders, because they are different

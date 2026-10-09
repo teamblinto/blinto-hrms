@@ -198,6 +198,14 @@ export interface ReminderSettings {
    */
   telegramAnnouncementGroupTitle: string | null;
   /**
+   * The team group every employee is invited into, or null when none is set up.
+   *
+   * Not a feed: nothing is posted there. The bot sends each employee a personal join link
+   * and approves the request that comes back, which is why it may share a chat with any of
+   * the feeds above.
+   */
+  telegramTeamGroupTitle: string | null;
+  /**
    * Whether the token in use was saved from these settings, rather than living in the
    * server's environment.
    *

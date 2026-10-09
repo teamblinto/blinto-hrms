@@ -16,6 +16,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { useToast } from '@/components/ui/toast-context';
 import { authApi, employeesApi } from '@/data/api';
 import { useCurrentUser, useSession } from '@/features/auth/session-context';
+import { OnboardingSection, TeamGroupSection } from '@/features/onboarding/onboarding-section';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 
@@ -62,7 +63,9 @@ export function ProfilePage(): React.JSX.Element {
 
         <DetailsSection />
         <EmploymentSection />
+        <OnboardingSection />
         <TelegramSection />
+        <TeamGroupSection />
         <PasswordSection />
       </Card>
     </>
