@@ -22,6 +22,7 @@ import type {
   Notification,
   NotificationCategory,
   NotificationCounts,
+  Onboarding,
   OrganizationSettings,
   PermissionChange,
   AttendanceScore,
@@ -29,7 +30,9 @@ import type {
   LeaveScore,
   PersonSummary,
   Role,
+  SaveOnboardingInput,
   TeamDashboard,
+  TeamGroupStatus,
   TodayOverview,
   UserStatus,
 } from '@repo/types';
@@ -42,6 +45,7 @@ import {
   attendanceApi,
   calendarApi,
   configurationApi,
+  onboardingApi,
   telegramApi,
   type LeaveHistoryFilters,
   type ReminderSettingsBody,
@@ -90,6 +94,8 @@ export const queryKeys = {
   notifications: ['notifications'] as const,
   apiKeys: ['api-keys'] as const,
   scoreAdjustments: ['score-adjustments'] as const,
+  onboarding: ['onboarding'] as const,
+  teamGroup: ['team-group'] as const,
 };
 
 export function useEmployeeDashboard(): UseQueryResult<EmployeeDashboard> {
@@ -1582,5 +1588,186 @@ export function useSetManager(): UseMutationResult<
         queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
       ]);
     },
+  });
+}
+
+/**
+ * The signed-in person's own onboarding, or `{ onboarding: null }` for everybody who never
+ * had one -- which is everybody who was here before onboarding existed.
+ *
+ * Not retried: a failure here must never hold the dashboard, which falls back to the ordinary
+ * one rather than waiting on a checklist.
+ */
+export function useMyOnboarding(enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.onboarding, 'me'],
+    queryFn: () => onboardingApi.mine(),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useOnboardingFor(userId: string, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.onboarding, 'user', userId],
+    queryFn: () => onboardingApi.forUser(userId),
+    enabled: enabled && userId.length > 0,
+  });
+}
+
+/** Everybody still being onboarded, for HR. */
+export function useOnboardingsInProgress(enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.onboarding, 'in-progress'],
+    queryFn: () => onboardingApi.inProgress(),
+    enabled,
+  });
+}
+
+/**
+ * Invalidates both halves of the checklist after anything that changes either: the record HR
+ * keeps and the team group the last line reads from.
+ */
+function useOnboardingInvalidation(): () => Promise<void> {
+  const queryClient = useQueryClient();
+
+  return async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.onboarding }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.teamGroup }),
+    ]);
+  };
+}
+
+export function useSaveOnboarding(): UseMutationResult<
+  Onboarding,
+  Error,
+  { userId: string; body: SaveOnboardingInput }
+> {
+  const invalidate = useOnboardingInvalidation();
+
+  return useMutation({
+    mutationFn: ({ body, userId }: { userId: string; body: SaveOnboardingInput }) =>
+      onboardingApi.save(userId, body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useCompleteOnboarding() {
+  const invalidate = useOnboardingInvalidation();
+
+  return useMutation({
+    mutationFn: (userId: string) => onboardingApi.complete(userId),
+    onSuccess: invalidate,
+  });
+}
+
+export function useReopenOnboarding() {
+  const invalidate = useOnboardingInvalidation();
+
+  return useMutation({
+    mutationFn: (userId: string) => onboardingApi.reopen(userId),
+    onSuccess: invalidate,
+  });
+}
+
+/**
+ * Re-asked every few seconds while a link is waiting, and only then.
+ *
+ * Joining happens in Telegram, which tells the bot rather than the page; watching while a
+ * link is live is what makes the line tick itself the moment the person is let in.
+ */
+function whileLinkIsLive(query: { state: { data?: TeamGroupStatus } }): number | false {
+  return query.state.data?.state === 'LINK_SENT' ? 5_000 : false;
+}
+
+export function useMyTeamGroup(enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.teamGroup, 'me'],
+    queryFn: () => telegramApi.myTeamGroup(),
+    enabled,
+    retry: false,
+    refetchInterval: whileLinkIsLive,
+  });
+}
+
+export function useSendMyTeamGroupLink() {
+  const invalidate = useOnboardingInvalidation();
+
+  return useMutation({
+    mutationFn: () => telegramApi.sendMyTeamGroupLink(),
+    onSuccess: invalidate,
+  });
+}
+
+export function useTeamGroupFor(userId: string, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.teamGroup, 'user', userId],
+    queryFn: () => telegramApi.teamGroupFor(userId),
+    enabled: enabled && userId.length > 0,
+    retry: false,
+  });
+}
+
+export function useInviteToTeamGroup() {
+  const invalidate = useOnboardingInvalidation();
+
+  return useMutation({
+    mutationFn: (userId: string) => telegramApi.inviteToTeamGroup(userId),
+    onSuccess: invalidate,
+  });
+}
+
+/** Whether the bot can invite people into the team group. Administrators only. */
+export function useTeamGroupHealth(enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.teamGroup, 'health'],
+    queryFn: () => configurationApi.teamGroupHealth(),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useTelegramTeamGroupLink() {
+  return useMutation({ mutationFn: () => configurationApi.teamGroupLink() });
+}
+
+/** Connecting or disconnecting the team group changes the settings and every status. */
+function useTeamGroupSettingsInvalidation(): () => Promise<void> {
+  const queryClient = useQueryClient();
+
+  return async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.configuration }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.teamGroup }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.onboarding }),
+    ]);
+  };
+}
+
+export function useConnectTelegramTeamGroup() {
+  const invalidate = useTeamGroupSettingsInvalidation();
+
+  return useMutation({
+    mutationFn: (chatId: string) => configurationApi.connectTeamGroup(chatId),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDisconnectTelegramTeamGroup() {
+  const invalidate = useTeamGroupSettingsInvalidation();
+
+  return useMutation({
+    mutationFn: () => configurationApi.disconnectTeamGroup(),
+    onSuccess: invalidate,
+  });
+}
+
+export function useInviteEveryoneToTeamGroup() {
+  const invalidate = useTeamGroupSettingsInvalidation();
+
+  return useMutation({
+    mutationFn: () => configurationApi.inviteEveryoneToTeamGroup(),
+    onSuccess: invalidate,
   });
 }

@@ -1,5 +1,6 @@
 import type { PendingSignup } from '@repo/types';
 import { type FormEvent, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -14,7 +15,9 @@ import {
   usePendingSignups,
   useRejectSignup,
 } from '@/data/queries';
+import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
+import { onboardingSetupPath } from '@/features/onboarding/setup-path';
 
 import { assignableAccessLevels } from './access-levels';
 import { EmploymentTypeFields } from './employment-type-fields';
@@ -135,7 +138,9 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
    * people up to its own level and no further. The server checks the same rule, so this
    * only avoids offering a choice that would come back refused.
    */
-  const accessLevels = assignableAccessLevels(useCurrentUser().role);
+  const viewer = useCurrentUser();
+  const accessLevels = assignableAccessLevels(viewer.role);
+  const navigate = useNavigate();
   const departments = useDepartments();
   const designations = useDesignations();
   const approve = useApproveSignup();
@@ -155,7 +160,7 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
     setError(null);
 
     try {
-      await approve.mutateAsync({
+      const approved = await approve.mutateAsync({
         id: signup.id,
         // An empty select means "not decided yet" rather than "cleared". The account works
         // without a department or a job title; both can be filled in from the directory
@@ -182,6 +187,10 @@ function ApproveDialog({ signup, onClose }: DialogProps): React.JSX.Element {
       toast.success(`${signup.fullName} approved`, {
         description: 'They have an employee code and can sign in now.',
       });
+      // On to their onboarding: manager, documents, gift. Only for whoever may set it up.
+      if (can(viewer, 'user:update:any')) {
+        void navigate(onboardingSetupPath(approved.id));
+      }
     } catch (cause) {
       const message = cause instanceof ApiError ? cause.message : 'Could not approve this signup.';
       setError(message);

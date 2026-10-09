@@ -15,6 +15,7 @@ import { useDepartments, useEmployees, useRestoreEmployee } from '@/data/queries
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { useClearSection } from '@/features/notifications/use-clear-section';
+import { OnboardingInProgress } from '@/features/onboarding/onboarding-in-progress';
 import { ApiError } from '@/lib/api-client';
 
 import { canManageAccessLevelOf } from './access-levels';
@@ -105,6 +106,9 @@ export function WorkforcePage(): React.JSX.Element {
         panel hides itself when the queue is empty, and both HR and administrators see it.
       */}
       {showRemoved || !canApproveSignups ? null : <SignupApprovals />}
+
+      {/* New joiners still working through their checklist, for whoever may read them. */}
+      {showRemoved || !can(user, 'user:read:any') ? null : <OnboardingInProgress />}
 
       {/*
         Two groups, not three peers. Searching and filtering both narrow the list below and

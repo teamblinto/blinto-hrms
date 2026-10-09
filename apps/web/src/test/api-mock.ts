@@ -568,6 +568,19 @@ export function mockApi(options: MockOptions = {}): void {
       telegramLeaveGroupTitle: null,
       // Nor an announcement group, for the same reason.
       telegramAnnouncementGroupTitle: null,
+      // Nor a team group: inviting everybody into a chat is opted into as well.
+      telegramTeamGroupTitle: null,
+    },
+    // Nobody is being onboarded unless a test says so -- which is what every employee who was
+    // here before onboarding existed looks like.
+    '/onboarding/me': { onboarding: null },
+    '/onboarding': [],
+    '/integrations/telegram/team-group/me': {
+      state: 'NOT_CONFIGURED',
+      groupTitle: null,
+      inviteLink: null,
+      inviteExpiresAt: null,
+      joinedAt: null,
     },
     // The dashboard's two feeds, empty: the tests about either fill them.
     '/announcements/feed': [],

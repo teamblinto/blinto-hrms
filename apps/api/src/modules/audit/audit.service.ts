@@ -99,6 +99,13 @@ export const AuditAction = {
   /** A credential for another system was minted or cut off. The secret is never logged. */
   API_KEY_CREATED: 'API_KEY_CREATED',
   API_KEY_REVOKED: 'API_KEY_REVOKED',
+  /** A new joiner's checklist was set up, edited, closed by hand, or reopened. */
+  ONBOARDING_STARTED: 'ONBOARDING_STARTED',
+  ONBOARDING_UPDATED: 'ONBOARDING_UPDATED',
+  ONBOARDING_COMPLETED: 'ONBOARDING_COMPLETED',
+  ONBOARDING_REOPENED: 'ONBOARDING_REOPENED',
+  /** Somebody sent an employee a link into the team's Telegram group. Never the link itself. */
+  TELEGRAM_TEAM_INVITE_SENT: 'TELEGRAM_TEAM_INVITE_SENT',
 } as const;
 
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];

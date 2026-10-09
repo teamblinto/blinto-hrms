@@ -1,7 +1,13 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
-import { TelegramLinkTokenEntity, UserEntity } from '../../database/entities';
+import {
+  OnboardingEntity,
+  TelegramLinkTokenEntity,
+  TelegramTeamInviteEntity,
+  UserEntity,
+} from '../../database/entities';
+import { TeamGroupService } from './team-group.service';
 import { TelegramController } from './telegram.controller';
 import { TelegramLinkService } from './telegram-link.service';
 import { TelegramService } from './telegram.service';
@@ -15,9 +21,16 @@ import { TelegramService } from './telegram.service';
  * purpose, and a second use for the channel needs nothing here to change.
  */
 @Module({
-  imports: [TypeOrmModule.forFeature([TelegramLinkTokenEntity, UserEntity])],
+  imports: [
+    TypeOrmModule.forFeature([
+      OnboardingEntity,
+      TelegramLinkTokenEntity,
+      TelegramTeamInviteEntity,
+      UserEntity,
+    ]),
+  ],
   controllers: [TelegramController],
-  providers: [TelegramService, TelegramLinkService],
-  exports: [TelegramService, TelegramLinkService],
+  providers: [TelegramService, TelegramLinkService, TeamGroupService],
+  exports: [TelegramService, TelegramLinkService, TeamGroupService],
 })
 export class TelegramModule {}

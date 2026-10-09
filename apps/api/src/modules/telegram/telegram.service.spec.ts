@@ -240,3 +240,150 @@ describe('sending a message', () => {
     expect(await service.isConfigured()).toBe(true);
   });
 });
+
+/** The JSON body of the n-th call to Telegram. */
+function bodyOf(index: number): Record<string, unknown> {
+  const sent = vi.mocked(fetch).mock.calls[index]?.[1]?.body;
+
+  return JSON.parse(typeof sent === 'string' ? sent : '{}') as Record<string, unknown>;
+}
+
+describe('reading updates', () => {
+  it('asks for join requests and membership changes as well as messages', async () => {
+    const { reply, service } = harnessFor(STORED_TOKEN);
+    reply(200, { ok: true, result: [] });
+
+    await service.updates(0);
+
+    expect(bodyOf(0).allowed_updates).toEqual(['message', 'chat_join_request', 'chat_member']);
+  });
+
+  it('reads a join request, with the link it came through and no chat to answer in', async () => {
+    const { reply, service } = harnessFor(STORED_TOKEN);
+    reply(200, {
+      ok: true,
+      result: [
+        {
+          update_id: 5,
+          chat_join_request: {
+            chat: { id: -100123 },
+            from: { id: 555 },
+            invite_link: { invite_link: 'https://t.me/+abc' },
+          },
+        },
+      ],
+    });
+
+    const [update] = await service.updates(0);
+
+    expect(update).toMatchObject({
+      updateId: 5,
+      // Empty, so the message handler never mistakes it for something said to the bot.
+      chatId: '',
+      joinRequest: { chatId: '-100123', userId: '555', inviteLink: 'https://t.me/+abc' },
+    });
+  });
+
+  it.each([
+    ['member', undefined, true],
+    ['administrator', undefined, true],
+    ['restricted', true, true],
+    ['restricted', false, false],
+    ['left', undefined, false],
+    ['kicked', undefined, false],
+  ] as const)('reads a %s membership change correctly', async (status, isMember, expected) => {
+    const { reply, service } = harnessFor(STORED_TOKEN);
+    reply(200, {
+      ok: true,
+      result: [
+        {
+          update_id: 6,
+          chat_member: {
+            chat: { id: -100123 },
+            new_chat_member: { status, is_member: isMember, user: { id: 555 } },
+          },
+        },
+      ],
+    });
+
+    const [update] = await service.updates(0);
+
+    expect(update?.memberChange).toEqual({ chatId: '-100123', userId: '555', isMember: expected });
+  });
+});
+
+describe('invite links', () => {
+  it('creates a join-request link named for the person, which expires', async () => {
+    const { reply, service } = harnessFor(STORED_TOKEN);
+    reply(200, { ok: true, result: { invite_link: 'https://t.me/+fresh' } });
+    const expiresAt = new Date('2026-10-10T00:00:00Z');
+
+    const result = await service.createInviteLink(
+      '-100',
+      'Somebody With A Very Long Name Indeed',
+      expiresAt,
+    );
+
+    expect(result).toEqual({ ok: true, inviteLink: 'https://t.me/+fresh', expiresAt });
+    expect(bodyOf(0)).toMatchObject({
+      chat_id: '-100',
+      creates_join_request: true,
+      expire_date: Math.floor(expiresAt.getTime() / 1000),
+    });
+    // Telegram's limit on a link's name.
+    expect(String(bodyOf(0).name)).toHaveLength(32);
+  });
+
+  it("returns Telegram's reason when it refuses, which is what tells an admin to fix it", async () => {
+    const { reply, service } = harnessFor(STORED_TOKEN);
+    reply(400, { ok: false, description: 'Bad Request: not enough rights' });
+
+    await expect(service.createInviteLink('-100', 'John', new Date())).resolves.toEqual({
+      ok: false,
+      reason: 'Bad Request: not enough rights',
+    });
+  });
+
+  it('never returns the token in a reason, even when the network fails', async () => {
+    const { fail, service } = harnessFor(STORED_TOKEN);
+    fail(`connect ECONNREFUSED https://api.telegram.org/bot${STORED_TOKEN}/createChatInviteLink`);
+
+    const result = await service.createInviteLink('-100', 'John', new Date());
+
+    expect(JSON.stringify(result)).not.toContain(STORED_TOKEN);
+  });
+
+  it('counts a request somebody already answered as approved', async () => {
+    const { reply, service } = harnessFor(STORED_TOKEN);
+    reply(400, { ok: false, description: 'Bad Request: HIDE_REQUESTER_MISSING' });
+
+    await expect(service.approveJoinRequest('-100', '555')).resolves.toBe(true);
+  });
+
+  it('reports any other refusal to approve', async () => {
+    const { reply, service } = harnessFor(STORED_TOKEN);
+    reply(400, { ok: false, description: 'Bad Request: not enough rights' });
+
+    await expect(service.approveJoinRequest('-100', '555')).resolves.toBe(false);
+  });
+});
+
+describe('membership', () => {
+  it('reads whether the bot may invite users', async () => {
+    const { reply, service } = harnessFor(STORED_TOKEN);
+    reply(200, { ok: true, result: { status: 'administrator', can_invite_users: true } });
+
+    await expect(service.chatMember('-100', '1')).resolves.toEqual({
+      status: 'administrator',
+      isMember: true,
+      canInviteUsers: true,
+    });
+  });
+
+  it('answers null, never "not a member", when Telegram does not say', async () => {
+    const { reply, service } = harnessFor(STORED_TOKEN);
+    reply(400, { ok: false, description: 'Bad Request: chat not found' });
+
+    await expect(service.chatMember('-100', '1')).resolves.toBeNull();
+  });
+});

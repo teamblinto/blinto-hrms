@@ -50,6 +50,62 @@ export interface TelegramUpdate {
   username: string | null;
   /** The message text, e.g. `/start abc123`. Empty for anything that is not text. */
   text: string;
+  /** Somebody asked to join a group through a join-request link. */
+  joinRequest?: TelegramJoinRequest;
+  /** Somebody's membership of a group changed: they joined, left, or were removed. */
+  memberChange?: TelegramMemberChange;
+}
+
+/** A request to join a group, which an administrator -- here, the bot -- must answer. */
+export interface TelegramJoinRequest {
+  chatId: string;
+  /** The Telegram user asking. Also their private chat id with the bot. */
+  userId: string;
+  /** The link they came through, when Telegram says. Matched against the links the bot sent. */
+  inviteLink: string | null;
+}
+
+/** A change to one person's membership of a group. */
+export interface TelegramMemberChange {
+  chatId: string;
+  userId: string;
+  /** Whether they are in the group after the change. */
+  isMember: boolean;
+}
+
+/** What Telegram says the bot, or a person, is in one chat. */
+export interface TelegramChatMember {
+  /** `creator`, `administrator`, `member`, `restricted`, `left` or `kicked`. */
+  status: string;
+  isMember: boolean;
+  /** Administrators only: whether they may invite people. */
+  canInviteUsers: boolean;
+}
+
+/** An invite link Telegram created, or why it would not. */
+export type InviteLinkResult =
+  { ok: true; inviteLink: string; expiresAt: Date } | { ok: false; reason: string };
+
+/**
+ * Whether a member status counts as being in the chat.
+ *
+ * `restricted` is the awkward one: a restricted user may or may not still be a member, and
+ * Telegram says which with `is_member`.
+ */
+function isMemberStatus(status: string | undefined, restrictedMember?: boolean): boolean {
+  return (
+    status === 'creator' ||
+    status === 'administrator' ||
+    status === 'member' ||
+    (status === 'restricted' && restrictedMember === true)
+  );
+}
+
+interface RawChatMember {
+  status?: string;
+  is_member?: boolean;
+  can_invite_users?: boolean;
+  user?: { id?: number | string };
 }
 
 const API_ROOT = 'https://api.telegram.org';
@@ -78,6 +134,8 @@ export class TelegramService {
   private cachedToken: string | null | undefined;
   /** Asked of Telegram once and remembered, because the connect link is built from it. */
   private botUsername: string | null = null;
+  /** The bot's own user id, asked once: it is how the bot asks what it may do in a group. */
+  private botId: string | null = null;
 
   constructor(
     private readonly settings: OrganizationSettingsService,
@@ -143,6 +201,7 @@ export class TelegramService {
   forget(): void {
     this.cachedToken = undefined;
     this.botUsername = null;
+    this.botId = null;
   }
 
   /**
@@ -291,13 +350,17 @@ export class TelegramService {
           chat?: { id?: number | string; type?: string; title?: string };
           from?: { username?: string };
         };
+        chat_join_request?: RawJoinRequest;
+        chat_member?: RawMemberUpdate;
       }[]
     >('getUpdates', {
       offset,
       timeout: timeoutSeconds,
       // Only what this bot acts on. Telegram then drops the rest rather than queueing
-      // updates nobody reads: edited messages, channel posts, reactions.
-      allowed_updates: ['message'],
+      // updates nobody reads: edited messages, channel posts, reactions. The two membership
+      // kinds are for the team group -- join requests to approve, and joins and departures
+      // to keep its list honest -- and `chat_member` is only ever sent when asked for here.
+      allowed_updates: ['message', 'chat_join_request', 'chat_member'],
     });
 
     if (!result) {
@@ -313,7 +376,121 @@ export class TelegramService {
       chatTitle: update.message?.chat?.title ?? null,
       username: update.message?.from?.username ?? null,
       text: update.message?.text ?? '',
+      joinRequest: toJoinRequest(update.chat_join_request),
+      memberChange: toMemberChange(update.chat_member),
     }));
+  }
+
+  /**
+   * The bot's own Telegram user id, fetched on first use and cached with the username.
+   *
+   * Needed to ask what the bot may do in a group: `getChatMember` takes a user id, and the
+   * bot is a user like any other there.
+   */
+  async botUserId(): Promise<string | null> {
+    if (this.botId || !(await this.token())) {
+      return this.botId;
+    }
+
+    const me = await this.call<{ id?: number | string; username?: string }>('getMe', {});
+    this.botId = me?.id === undefined ? null : String(me.id);
+    this.botUsername ??= me?.username ?? null;
+
+    return this.botId;
+  }
+
+  /**
+   * Somebody's standing in a chat, or null when Telegram would not say.
+   *
+   * Null covers a chat the bot is not in and a network failure alike. Callers treat it as
+   * "unknown", never as "not a member": refusing somebody because Telegram was slow would
+   * be worse than asking again.
+   */
+  async chatMember(chatId: string, userId: string): Promise<TelegramChatMember | null> {
+    const member = await this.call<RawChatMember>('getChatMember', {
+      chat_id: chatId,
+      user_id: userId,
+    });
+
+    if (!member?.status) {
+      return null;
+    }
+
+    return {
+      status: member.status,
+      isMember: isMemberStatus(member.status, member.is_member),
+      canInviteUsers:
+        member.status === 'creator' ||
+        (member.status === 'administrator' && member.can_invite_users === true),
+    };
+  }
+
+  /**
+   * Creates a personal join-request link into a group.
+   *
+   * A join *request*, not a direct join: Telegram cannot tie a link to one person, so the
+   * link only asks, and the bot approves the request when it comes from the right account.
+   * Telegram refuses `member_limit` together with join requests, which is fine -- the
+   * approval is the limit.
+   *
+   * Reports Telegram's reason on failure, because the usual one -- the bot is not an
+   * administrator there -- is something a person can fix, and they need to be told so.
+   */
+  async createInviteLink(chatId: string, name: string, expiresAt: Date): Promise<InviteLinkResult> {
+    const { description, result } = await this.request<{ invite_link?: string }>(
+      'createChatInviteLink',
+      {
+        chat_id: chatId,
+        // Telegram's limit. Shown in the group's own list of links, which is how an
+        // administrator can tell whose link is whose.
+        name: name.slice(0, 32),
+        expire_date: Math.floor(expiresAt.getTime() / 1000),
+        creates_join_request: true,
+      },
+    );
+
+    if (!result?.invite_link) {
+      return { ok: false, reason: description ?? 'Telegram did not create the link' };
+    }
+
+    return { ok: true, inviteLink: result.invite_link, expiresAt };
+  }
+
+  /** Withdraws a link so it can no longer be used. False when Telegram refused. */
+  async revokeInviteLink(chatId: string, inviteLink: string): Promise<boolean> {
+    const result = await this.call<unknown>('revokeChatInviteLink', {
+      chat_id: chatId,
+      invite_link: inviteLink,
+    });
+
+    return result !== null;
+  }
+
+  /**
+   * Lets somebody into a group they asked to join.
+   *
+   * Telegram answers `HIDE_REQUESTER_MISSING` when the request has already been answered --
+   * by an administrator by hand, or by this bot on an earlier pass -- and
+   * `USER_ALREADY_PARTICIPANT` when they are in already. Both are success here.
+   */
+  async approveJoinRequest(chatId: string, userId: string): Promise<boolean> {
+    const { description, result } = await this.request<boolean>('approveChatJoinRequest', {
+      chat_id: chatId,
+      user_id: userId,
+    });
+
+    return (
+      result === true || /HIDE_REQUESTER_MISSING|USER_ALREADY_PARTICIPANT/i.test(description ?? '')
+    );
+  }
+
+  async declineJoinRequest(chatId: string, userId: string): Promise<boolean> {
+    const { description, result } = await this.request<boolean>('declineChatJoinRequest', {
+      chat_id: chatId,
+      user_id: userId,
+    });
+
+    return result === true || /HIDE_REQUESTER_MISSING/i.test(description ?? '');
   }
 
   /**
@@ -328,10 +505,25 @@ export class TelegramService {
     body: Record<string, unknown>,
     candidate?: string,
   ): Promise<T | null> {
+    return (await this.request<T>(method, body, candidate)).result;
+  }
+
+  /**
+   * {@link call}, keeping Telegram's reason for a refusal.
+   *
+   * The reason is Telegram's own sentence ("not enough rights to manage chat invite links"),
+   * never anything built from the URL, so it is safe to show: the token appears only in the
+   * path, and nothing returned here repeats the path.
+   */
+  private async request<T>(
+    method: string,
+    body: Record<string, unknown>,
+    candidate?: string,
+  ): Promise<{ result: T | null; description: string | null }> {
     const token = candidate ?? (await this.token());
 
     if (!token) {
-      return null;
+      return { result: null, description: 'No Telegram bot is configured' };
     }
 
     try {
@@ -343,20 +535,21 @@ export class TelegramService {
       const payload = (await response.json()) as { ok?: boolean; description?: string; result?: T };
 
       if (!response.ok || !payload.ok) {
-        this.logger.warn(
-          `Telegram ${method} failed: ${payload.description ?? `HTTP ${String(response.status)}`}`,
-        );
+        const description = payload.description ?? `HTTP ${String(response.status)}`;
+        this.logger.warn(`Telegram ${method} failed: ${description}`);
 
-        return null;
+        return { result: null, description };
       }
 
-      return payload.result ?? null;
+      return { result: payload.result ?? null, description: null };
     } catch (error) {
+      // A network error's message can carry the request URL, and the URL carries the token.
+      // Logged for the operator; only a generic sentence goes back to a caller.
       this.logger.warn(
         `Telegram ${method} failed: ${error instanceof Error ? error.message : String(error)}`,
       );
 
-      return null;
+      return { result: null, description: 'Could not reach Telegram' };
     }
   }
 }
@@ -376,4 +569,41 @@ export function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+interface RawJoinRequest {
+  chat?: { id?: number | string };
+  from?: { id?: number | string };
+  invite_link?: { invite_link?: string };
+}
+
+interface RawMemberUpdate {
+  chat?: { id?: number | string };
+  new_chat_member?: RawChatMember;
+}
+
+function toJoinRequest(raw: RawJoinRequest | undefined): TelegramJoinRequest | undefined {
+  if (raw?.chat?.id === undefined || raw.from?.id === undefined) {
+    return undefined;
+  }
+
+  return {
+    chatId: String(raw.chat.id),
+    userId: String(raw.from.id),
+    inviteLink: raw.invite_link?.invite_link ?? null,
+  };
+}
+
+function toMemberChange(raw: RawMemberUpdate | undefined): TelegramMemberChange | undefined {
+  const member = raw?.new_chat_member;
+
+  if (raw?.chat?.id === undefined || member?.user?.id === undefined) {
+    return undefined;
+  }
+
+  return {
+    chatId: String(raw.chat.id),
+    userId: String(member.user.id),
+    isMember: isMemberStatus(member.status, member.is_member),
+  };
 }

@@ -23,6 +23,8 @@ import type {
   NamedOption,
   OrganizationSettings,
   ReminderSettings,
+  TeamGroupBulkInviteResult,
+  TeamGroupHealth,
   TelegramGroupLink,
 } from '@repo/types';
 
@@ -33,6 +35,7 @@ import { TelegramLinkPurpose } from '../../database/enums';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { OrganizationSettingsEntity } from '../../database/entities';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
+import { TeamGroupService } from '../telegram/team-group.service';
 import { TelegramLinkService } from '../telegram/telegram-link.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { ConfigurationService, toAttendancePolicy } from './configuration.service';
@@ -68,6 +71,7 @@ export class ConfigurationController {
     private readonly settings: OrganizationSettingsService,
     private readonly telegram: TelegramService,
     private readonly links: TelegramLinkService,
+    private readonly teamGroup: TeamGroupService,
     private readonly audit: AuditService,
   ) {}
 
@@ -490,6 +494,94 @@ export class ConfigurationController {
     }
   }
 
+  @Post('telegram-team-group')
+  @Permissions(Permission.CONFIG_TELEGRAM)
+  @ApiOperation({
+    summary: 'Start connecting the team group every employee is invited into (Admin)',
+    description:
+      'The same single-use link as the feeds. Nothing is posted to the team group: the bot sends each employee who connects Telegram a personal join-request link and approves the request from that account only, so it may be the same chat as any feed. The bot must be an administrator there with permission to invite users.',
+  })
+  @ApiOkResponse()
+  teamGroupLink(@CurrentUser('id') userId: string): Promise<TelegramGroupLink> {
+    return this.links.createGroupLink(userId, TelegramLinkPurpose.TEAM_GROUP);
+  }
+
+  @Put('telegram-team-group')
+  @Permissions(Permission.CONFIG_TELEGRAM)
+  @ApiOperation({
+    summary: 'Connect the team group by its chat id (Admin)',
+    description:
+      'Telegram is asked about the chat before it is saved, so the bot must already be a member. Live links into a previous team group are withdrawn.',
+  })
+  @ApiOkResponse()
+  async connectTeamGroup(
+    @Body() dto: ConnectTelegramGroupDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<ReminderSettings> {
+    const title = await this.links.connectTeamGroup(dto.chatId);
+    const updated = await this.settings.get();
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      newValues: { telegramTeamGroup: title },
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
+  @Delete('telegram-team-group')
+  @Permissions(Permission.CONFIG_TELEGRAM)
+  @ApiOperation({
+    summary: 'Stop inviting employees into the team group (Admin)',
+    description:
+      'Live invite links are withdrawn. Nobody is removed from the group, and the record of who joined is kept.',
+  })
+  @ApiOkResponse()
+  async disconnectTeamGroup(@CurrentUser('id') actorUserId: string): Promise<ReminderSettings> {
+    await this.links.disconnectTeamGroup();
+    const updated = await this.settings.get();
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      newValues: { telegramTeamGroup: null },
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
+  @Get('telegram-team-group/health')
+  @Permissions(Permission.CONFIG_TELEGRAM)
+  @ApiOperation({
+    summary: 'Whether the bot can invite people into the team group (Admin)',
+    description:
+      'Asked of Telegram each time: whether the bot is in the group, is an administrator there, and may invite users. `problem` says what to fix when it cannot.',
+  })
+  @ApiOkResponse()
+  teamGroupHealth(): Promise<TeamGroupHealth> {
+    return this.teamGroup.health();
+  }
+
+  @Post('telegram-team-group/invite-pending')
+  @Permissions(Permission.CONFIG_TELEGRAM)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Invite every connected employee who is not in the team group yet (Admin)',
+    description:
+      'For the moment the bot is first made an administrator of the group. Skips anybody already in it or holding a live link, and refuses outright while the bot cannot invite.',
+  })
+  @ApiOkResponse()
+  inviteEveryoneToTeamGroup(
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<TeamGroupBulkInviteResult> {
+    return this.teamGroup.inviteEveryone(actorUserId);
+  }
+
   @Patch('telegram-token')
   @Permissions(Permission.CONFIG_TELEGRAM)
   @ApiOperation({
@@ -563,6 +655,7 @@ export class ConfigurationController {
       // The other feed, named the same way and never mixed with it.
       telegramLeaveGroupTitle: settings.telegramLeaveGroupTitle,
       telegramAnnouncementGroupTitle: settings.telegramAnnouncementGroupTitle,
+      telegramTeamGroupTitle: settings.telegramTeamGroupTitle,
     };
   }
 

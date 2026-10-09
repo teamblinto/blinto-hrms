@@ -22,6 +22,8 @@ import { LeaveRequestEntity } from './leave-request.entity';
 import { LeaveTypeEntity } from './leave-type.entity';
 import { NotificationRecipientEntity } from './notification-recipient.entity';
 import { NotificationEntity } from './notification.entity';
+import { OnboardingDocumentEntity } from './onboarding-document.entity';
+import { OnboardingEntity } from './onboarding.entity';
 import { OrganizationSettingsEntity } from './organization-settings.entity';
 import { PollOptionEntity } from './poll-option.entity';
 import { PollVoteEntity } from './poll-vote.entity';
@@ -33,6 +35,7 @@ import { SessionEntity } from './session.entity';
 import { TeamEntity } from './team.entity';
 import { TelegramDigestDeliveryEntity } from './telegram-digest-delivery.entity';
 import { TelegramLinkTokenEntity } from './telegram-link-token.entity';
+import { TelegramTeamInviteEntity } from './telegram-team-invite.entity';
 import { UserPermissionOverrideEntity } from './user-permission-override.entity';
 import { UserEntity } from './user.entity';
 
@@ -60,6 +63,8 @@ export { LeaveRequestEntity } from './leave-request.entity';
 export { LeaveTypeEntity } from './leave-type.entity';
 export { NotificationRecipientEntity } from './notification-recipient.entity';
 export { NotificationEntity } from './notification.entity';
+export { OnboardingDocumentEntity } from './onboarding-document.entity';
+export { OnboardingEntity } from './onboarding.entity';
 export { OrganizationSettingsEntity } from './organization-settings.entity';
 export { PollOptionEntity } from './poll-option.entity';
 export { PollVoteEntity } from './poll-vote.entity';
@@ -69,6 +74,7 @@ export { ReminderDeliveryEntity } from './reminder-delivery.entity';
 export { ScoreAdjustmentEntity } from './score-adjustment.entity';
 export { TelegramDigestDeliveryEntity } from './telegram-digest-delivery.entity';
 export { TelegramLinkTokenEntity } from './telegram-link-token.entity';
+export { TelegramTeamInviteEntity } from './telegram-team-invite.entity';
 export { SessionEntity, type Session } from './session.entity';
 export { TeamEntity } from './team.entity';
 export { UserPermissionOverrideEntity } from './user-permission-override.entity';
@@ -122,6 +128,8 @@ export const ENTITIES = [
   LeaveTypeEntity,
   NotificationEntity,
   NotificationRecipientEntity,
+  OnboardingDocumentEntity,
+  OnboardingEntity,
   OrganizationSettingsEntity,
   PollEntity,
   PollOptionEntity,
@@ -133,6 +141,7 @@ export const ENTITIES = [
   TeamEntity,
   TelegramDigestDeliveryEntity,
   TelegramLinkTokenEntity,
+  TelegramTeamInviteEntity,
   UserEntity,
   UserPermissionOverrideEntity,
 ];
