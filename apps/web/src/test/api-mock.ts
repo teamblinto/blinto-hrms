@@ -3,6 +3,8 @@ import type {
   EmployeeDashboard,
   LeaveRequest,
   LeaveScore,
+  ScoreCriterion,
+  ScoreCriterionLine,
   TodayMember,
   TodayOverview,
   EmployeeType,
@@ -340,21 +342,34 @@ export function buildAttendanceScore(overrides: Partial<AttendanceScore> = {}): 
     // Nothing adjusted by default: the calculation and the score agree.
     calculatedScore: 60,
     adjusted: false,
-    criteria: [
-      { criterion: 'EXCESS_LATE', calculatedDeduction: 20, deduction: 20, adjusted: false },
-      {
-        criterion: 'UNAUTHORIZED_ABSENCE',
-        calculatedDeduction: 20,
-        deduction: 20,
-        adjusted: false,
-      },
-    ],
+    criteria: [criterionLine('EXCESS_LATE', 2, 10), criterionLine('UNAUTHORIZED_ABSENCE', 1, 20)],
     lateCount: 4,
     excessLateCount: 2,
     unauthorizedAbsenceCount: 1,
     countedFrom: '2026-08-01',
     freeLateAllowance: 2,
     ...overrides,
+  };
+}
+
+/**
+ * One deduction on a score as calculated: `count` of them at `pointsEach`. Pass `now` for
+ * one an administrator has adjusted.
+ */
+export function criterionLine<C extends ScoreCriterion>(
+  criterion: C,
+  count: number,
+  pointsEach: number,
+  now?: { count: number; deduction: number },
+): ScoreCriterionLine<C> {
+  return {
+    criterion,
+    calculatedCount: count,
+    calculatedDeduction: count * pointsEach,
+    count: now?.count ?? count,
+    deduction: now?.deduction ?? count * pointsEach,
+    pointsEach,
+    adjusted: now !== undefined,
   };
 }
 
@@ -380,14 +395,9 @@ export function buildLeaveScore(overrides: Partial<LeaveScore> = {}): LeaveScore
     calculatedScore: 80,
     adjusted: false,
     criteria: [
-      {
-        criterion: 'OUT_OF_POLICY_REQUEST',
-        calculatedDeduction: 10,
-        deduction: 10,
-        adjusted: false,
-      },
-      { criterion: 'MISSING_HANDOVER', calculatedDeduction: 10, deduction: 10, adjusted: false },
-      { criterion: 'UNAPPROVED_LEAVE', calculatedDeduction: 0, deduction: 0, adjusted: false },
+      criterionLine('OUT_OF_POLICY_REQUEST', 1, 10),
+      criterionLine('MISSING_HANDOVER', 1, 10),
+      criterionLine('UNAPPROVED_LEAVE', 0, 20),
     ],
     outOfPolicyRequestCount: 1,
     missingHandoverCount: 1,

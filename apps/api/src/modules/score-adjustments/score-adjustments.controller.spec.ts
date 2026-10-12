@@ -111,6 +111,15 @@ describe('what an adjustment must say', () => {
     ]);
   });
 
+  it('accepts a corrected count, or none, and refuses one that is not a whole number from 0', async () => {
+    await expect(errorsFor({ ...valid, adjustedCount: 0 })).resolves.toEqual([]);
+    await expect(errorsFor({ ...valid, adjustedCount: null })).resolves.toEqual([]);
+    await expect(errorsFor({ ...valid, adjustedCount: -1 })).resolves.toEqual(['adjustedCount']);
+    await expect(errorsFor({ ...valid, adjustedCount: 1.5 })).resolves.toEqual(['adjustedCount']);
+    await expect(errorsFor({ ...valid, adjustedCount: 101 })).resolves.toEqual(['adjustedCount']);
+    await expect(errorsFor({ ...valid, adjustedCount: '0' })).resolves.toEqual(['adjustedCount']);
+  });
+
   it('requires a reason', async () => {
     await expect(errorsFor({ ...valid, reason: '  ' })).resolves.toEqual(['reason']);
     await expect(errorsFor({ ...valid, reason: undefined })).resolves.toEqual(['reason']);

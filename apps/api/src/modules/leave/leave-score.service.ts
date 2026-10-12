@@ -15,12 +15,13 @@ import { UsersService } from '../users/users.service';
 import { ScoreAdjustmentLookup } from '../score-adjustments/score-adjustment-lookup.service';
 import {
   applyAdjustments,
+  countOf,
   type DeductionOverrides,
   NO_OVERRIDES,
 } from '../score-adjustments/score-breakdown';
 import {
   countLeaveMonth,
-  leaveDeductions,
+  leaveCriteria,
   MINIMUM_SCORE,
   type ScorableLeave,
   STARTING_SCORE,
@@ -115,16 +116,20 @@ export class LeaveScoreService {
     }));
 
     const counts = countLeaveMonth(scorable);
+    // `score` after any administrator override; `calculatedScore` the calculation alone.
+    const breakdown = applyAdjustments(SCORE_CRITERIA.LEAVE, leaveCriteria(counts), overrides, {
+      starting: STARTING_SCORE,
+      minimum: MINIMUM_SCORE,
+    });
 
     return {
       employee,
       month,
-      // `score` after any administrator override; `calculatedScore` the calculation alone.
-      ...applyAdjustments(SCORE_CRITERIA.LEAVE, leaveDeductions(counts), overrides, {
-        starting: STARTING_SCORE,
-        minimum: MINIMUM_SCORE,
-      }),
-      ...counts,
+      ...breakdown,
+      // The counts are after any correction too, so the card agrees with the score.
+      outOfPolicyRequestCount: countOf(breakdown, 'OUT_OF_POLICY_REQUEST'),
+      missingHandoverCount: countOf(breakdown, 'MISSING_HANDOVER'),
+      unapprovedLeaveCount: countOf(breakdown, 'UNAPPROVED_LEAVE'),
       approvedDays: leaves
         .filter((leave) => leave.status === LeaveRequestStatus.APPROVED)
         .reduce((total, leave) => total + Number(leave.requestedDays), 0),

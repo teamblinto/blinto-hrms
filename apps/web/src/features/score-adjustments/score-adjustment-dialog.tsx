@@ -23,7 +23,7 @@ import {
 import { ApiError } from '@/lib/api-client';
 import { formatMonth } from '@/lib/format';
 
-import { CRITERION_LABELS, deductionLabel } from './score-labels';
+import { COUNT_LABELS, CRITERION_LABELS, deductionLabel } from './score-labels';
 
 export interface ScoreAdjustmentDialogProps {
   scoreType: ScoreType;
@@ -64,7 +64,7 @@ export function ScoreAdjustmentDialog({
       onClose={onClose}
       size="lg"
       title={`Adjust ${scoreType === 'ATTENDANCE' ? 'attendance' : 'leave'} score`}
-      description={`${score.employee.fullName} · ${formatMonth(score.month)}. Attendance and leave records are not changed; each adjustment overrides one deduction and is recorded with your reason.`}
+      description={`${score.employee.fullName} · ${formatMonth(score.month)}. Attendance and leave records are not changed; each adjustment overrides one deduction -- its count, its points, or both -- and is recorded with your reason.`}
     >
       <div className="flex flex-col gap-4">
         <p className="flex flex-wrap items-baseline gap-2 text-sm text-ink-500">
@@ -130,7 +130,7 @@ function CriterionRow({
     try {
       await remove.mutateAsync(adjustment.id);
       toast.success('Adjustment removed', {
-        description: `${label} is back to its calculated ${deductionLabel(line.calculatedDeduction)}.`,
+        description: `${label} is back to its calculated ${String(line.calculatedCount)} · ${deductionLabel(line.calculatedDeduction)}.`,
       });
     } catch (cause) {
       toast.error('Not removed', {
@@ -148,8 +148,10 @@ function CriterionRow({
             {line.adjusted ? <Badge tone="brand">Adjusted</Badge> : null}
           </p>
           <p className="mt-1 text-sm text-ink-500 tabular-nums">
-            Calculated {deductionLabel(line.calculatedDeduction)}
-            {line.adjusted ? ` · now ${deductionLabel(line.deduction)}` : ''}
+            Calculated {line.calculatedCount} · {deductionLabel(line.calculatedDeduction)}
+            {line.adjusted
+              ? ` → now ${String(line.count)} · ${deductionLabel(line.deduction)}`
+              : ''}
           </p>
           {adjustment ? (
             <p className="mt-1 text-xs text-ink-400">
@@ -208,22 +210,41 @@ function AdjustmentForm({
   const toast = useToast();
   const create = useCreateScoreAdjustment();
   const update = useUpdateScoreAdjustment();
+  // A new adjustment starts as a waiver -- none of them, nothing taken off -- which is what
+  // most corrections are. An existing one starts where it was left.
+  const [count, setCount] = useState(String(adjustment ? line.count : 0));
   const [deduction, setDeduction] = useState(String(adjustment?.adjustedDeduction ?? 0));
+  // Once the points are typed by hand they are the administrator's, and a later change to
+  // the count no longer reprices them.
+  const [pointsTouched, setPointsTouched] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const saving = create.isPending || update.isPending;
+
+  function changeCount(next: string): void {
+    setCount(next);
+
+    const parsed = Number(next);
+
+    if (!pointsTouched && next !== '' && Number.isInteger(parsed) && parsed >= 0) {
+      setDeduction(String(Math.min(100, parsed * line.pointsEach)));
+    }
+  }
 
   async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setError(null);
 
     const adjustedDeduction = Number(deduction);
+    // The calculated count is stored as "not overridden", so the record only claims a
+    // correction when there is one.
+    const adjustedCount = Number(count) === line.calculatedCount ? null : Number(count);
 
     try {
       const result = adjustment
         ? await update.mutateAsync({
             id: adjustment.id,
-            body: { adjustedDeduction, reason },
+            body: { adjustedDeduction, adjustedCount, reason },
           })
         : await create.mutateAsync({
             userId: score.employee.id,
@@ -231,6 +252,7 @@ function AdjustmentForm({
             month: score.month,
             criterion: line.criterion,
             adjustedDeduction,
+            ...(adjustedCount === null ? {} : { adjustedCount }),
             reason,
           });
 
@@ -250,20 +272,43 @@ function AdjustmentForm({
           {error}
         </p>
       ) : null}
-      <Field label="Deduction (points)" className="sm:w-48">
-        {(props) => (
-          <Input
-            {...props}
-            type="number"
-            min={0}
-            max={100}
-            step={1}
-            required
-            value={deduction}
-            onChange={(event) => setDeduction(event.target.value)}
-          />
-        )}
-      </Field>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <Field
+          label={COUNT_LABELS[line.criterion]}
+          hint={`Calculated ${String(line.calculatedCount)}. ${String(line.pointsEach)} points each.`}
+          className="sm:w-64"
+        >
+          {(props) => (
+            <Input
+              {...props}
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              required
+              value={count}
+              onChange={(event) => changeCount(event.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="Deduction (points)" className="sm:w-48">
+          {(props) => (
+            <Input
+              {...props}
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              required
+              value={deduction}
+              onChange={(event) => {
+                setPointsTouched(true);
+                setDeduction(event.target.value);
+              }}
+            />
+          )}
+        </Field>
+      </div>
       <Field label="Reason">
         {(props) => (
           <Textarea

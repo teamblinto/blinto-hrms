@@ -37,6 +37,10 @@ import { UserEntity } from './user.entity';
   `("score_type" = 'ATTENDANCE' AND "criterion" IN ('EXCESS_LATE', 'UNAUTHORIZED_ABSENCE')) OR ("score_type" = 'LEAVE' AND "criterion" IN ('OUT_OF_POLICY_REQUEST', 'MISSING_HANDOVER', 'UNAPPROVED_LEAVE'))`,
 )
 @Check(
+  'chk_score_adjustment_counts',
+  '("original_count" IS NULL OR "original_count" >= 0) AND ("adjusted_count" IS NULL OR ("adjusted_count" >= 0 AND "adjusted_count" <= 100))',
+)
+@Check(
   'chk_score_adjustment_deductions',
   '"original_deduction" >= 0 AND "adjusted_deduction" >= 0 AND "adjusted_deduction" <= 100',
 )
@@ -74,6 +78,17 @@ export class ScoreAdjustmentEntity {
   /** The deduction the score now subtracts for this criterion, in points. */
   @Column({ type: 'integer' })
   adjustedDeduction!: number;
+
+  /**
+   * What the records counted -- absences, late arrivals past the allowance, requests --
+   * when the adjustment was last saved. Null on adjustments made before counts could be.
+   */
+  @Column({ type: 'integer', nullable: true })
+  originalCount!: number | null;
+
+  /** The count an administrator set. Null when they changed only the points. */
+  @Column({ type: 'integer', nullable: true })
+  adjustedCount!: number | null;
 
   @Column({ type: 'varchar', length: 300 })
   reason!: string;

@@ -414,6 +414,8 @@ export interface CreateScoreAdjustmentBody {
   month: string;
   criterion: ScoreCriterion;
   adjustedDeduction: number;
+  /** The count the score should report; absent leaves the calculated count. */
+  adjustedCount?: number;
   reason: string;
 }
 
@@ -430,7 +432,8 @@ export const scoreAdjustmentsApi = {
 
   update: (
     id: string,
-    body: { adjustedDeduction?: number; reason: string },
+    /** `adjustedCount: null` returns the count to the calculation. */
+    body: { adjustedDeduction?: number; adjustedCount?: number | null; reason: string },
   ): Promise<ScoreAdjustmentResult> =>
     apiRequest(`/score-adjustments/${id}`, { method: 'PATCH', body }),
 

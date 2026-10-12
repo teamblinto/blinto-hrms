@@ -687,7 +687,7 @@ export function useUpdateScoreAdjustment() {
       id,
     }: {
       id: string;
-      body: { adjustedDeduction?: number; reason: string };
+      body: { adjustedDeduction?: number; adjustedCount?: number | null; reason: string };
     }) => scoreAdjustmentsApi.update(id, body),
     onSuccess: invalidate,
   });

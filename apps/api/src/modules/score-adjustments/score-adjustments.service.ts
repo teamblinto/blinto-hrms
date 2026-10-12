@@ -13,6 +13,7 @@ import {
   type ScoreAdjustment,
   type ScoreAdjustmentResult,
   type ScoreCriterion,
+  type ScoreCriterionLine,
 } from '@repo/types';
 import { DataSource, type FindOptionsWhere, Repository } from 'typeorm';
 
@@ -34,11 +35,15 @@ export interface CreateScoreAdjustmentInput {
   month: string;
   criterion: ScoreCriterion;
   adjustedDeduction: number;
+  /** Absent or null leaves the count as calculated. */
+  adjustedCount?: number | null;
   reason: string;
 }
 
 export interface UpdateScoreAdjustmentInput {
   adjustedDeduction?: number;
+  /** Omitted keeps the count override as it is; null removes it. */
+  adjustedCount?: number | null;
   reason: string;
 }
 
@@ -127,7 +132,7 @@ export class ScoreAdjustmentsService {
       throw duplicate(existing.id);
     }
 
-    const originalDeduction = calculatedDeduction(
+    const calculated = calculatedLine(
       await this.scoreFor(input.scoreType, input.userId, input.month),
       input.criterion,
     );
@@ -139,7 +144,9 @@ export class ScoreAdjustmentsService {
         const saved = await manager.getRepository(ScoreAdjustmentEntity).save(
           manager.getRepository(ScoreAdjustmentEntity).create({
             ...input,
-            originalDeduction,
+            adjustedCount: input.adjustedCount ?? null,
+            originalDeduction: calculated.deduction,
+            originalCount: calculated.count,
             adjustedById: actorUserId,
           }),
         );
@@ -178,7 +185,7 @@ export class ScoreAdjustmentsService {
     const current = await this.require(id);
     // Refreshed on every change, so the record always says what the calculation gave at the
     // moment somebody last overrode it.
-    const originalDeduction = calculatedDeduction(
+    const calculated = calculatedLine(
       await this.scoreFor(current.scoreType, current.userId, current.month),
       current.criterion,
     );
@@ -196,8 +203,11 @@ export class ScoreAdjustmentsService {
       const before = auditValues(row);
 
       row.adjustedDeduction = input.adjustedDeduction ?? row.adjustedDeduction;
+      row.adjustedCount =
+        input.adjustedCount === undefined ? row.adjustedCount : input.adjustedCount;
       row.reason = input.reason;
-      row.originalDeduction = originalDeduction;
+      row.originalDeduction = calculated.deduction;
+      row.originalCount = calculated.count;
       row.adjustedById = actorUserId;
 
       const saved = await repository.save(row);
@@ -317,11 +327,19 @@ export function calculatedDeduction(
   score: AttendanceScore | LeaveScore,
   criterion: ScoreCriterion,
 ): number {
-  const line = (
-    score.criteria as { criterion: ScoreCriterion; calculatedDeduction: number }[]
-  ).find((entry) => entry.criterion === criterion);
+  return calculatedLine(score, criterion).deduction;
+}
 
-  return line?.calculatedDeduction ?? 0;
+/** What the calculation gives for one criterion: its deduction and its count. */
+export function calculatedLine(
+  score: AttendanceScore | LeaveScore,
+  criterion: ScoreCriterion,
+): { deduction: number; count: number } {
+  const line = (score.criteria as ScoreCriterionLine[]).find(
+    (entry) => entry.criterion === criterion,
+  );
+
+  return { deduction: line?.calculatedDeduction ?? 0, count: line?.calculatedCount ?? 0 };
 }
 
 function duplicate(existingId: string | null): ConflictException {
@@ -349,6 +367,8 @@ function auditValues(row: ScoreAdjustmentEntity): Record<string, unknown> {
     criterion: row.criterion,
     originalDeduction: row.originalDeduction,
     adjustedDeduction: row.adjustedDeduction,
+    originalCount: row.originalCount,
+    adjustedCount: row.adjustedCount,
     reason: row.reason,
   };
 }
@@ -366,6 +386,8 @@ export function toScoreAdjustment(row: ScoreAdjustmentEntity): ScoreAdjustment {
     criterion: row.criterion,
     originalDeduction: row.originalDeduction,
     adjustedDeduction: row.adjustedDeduction,
+    originalCount: row.originalCount,
+    adjustedCount: row.adjustedCount,
     reason: row.reason,
     adjustedBy: row.adjustedBy ? toPersonSummary(row.adjustedBy) : null,
     createdAt: row.createdAt.toISOString(),

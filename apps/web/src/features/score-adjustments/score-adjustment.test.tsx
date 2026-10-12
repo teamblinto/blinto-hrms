@@ -11,6 +11,7 @@ import {
   buildAttendanceScore,
   buildLeaveScore,
   buildUser,
+  criterionLine,
   mockApi,
   requestedUrl,
 } from '@/test/api-mock';
@@ -25,10 +26,7 @@ const CALCULATED = buildAttendanceScore({
   lateCount: 0,
   excessLateCount: 0,
   unauthorizedAbsenceCount: 1,
-  criteria: [
-    { criterion: 'EXCESS_LATE', calculatedDeduction: 0, deduction: 0, adjusted: false },
-    { criterion: 'UNAUTHORIZED_ABSENCE', calculatedDeduction: 20, deduction: 20, adjusted: false },
-  ],
+  criteria: [criterionLine('EXCESS_LATE', 0, 10), criterionLine('UNAUTHORIZED_ABSENCE', 1, 20)],
 });
 
 /** The same month after an administrator waived the absence. */
@@ -36,9 +34,10 @@ const ADJUSTED = buildAttendanceScore({
   ...CALCULATED,
   score: 100,
   adjusted: true,
+  unauthorizedAbsenceCount: 0,
   criteria: [
-    { criterion: 'EXCESS_LATE', calculatedDeduction: 0, deduction: 0, adjusted: false },
-    { criterion: 'UNAUTHORIZED_ABSENCE', calculatedDeduction: 20, deduction: 0, adjusted: true },
+    criterionLine('EXCESS_LATE', 0, 10),
+    criterionLine('UNAUTHORIZED_ABSENCE', 1, 20, { count: 0, deduction: 0 }),
   ],
 });
 
@@ -50,6 +49,8 @@ const ADJUSTMENT: ScoreAdjustment = {
   criterion: 'UNAUTHORIZED_ABSENCE',
   originalDeduction: 20,
   adjustedDeduction: 0,
+  originalCount: 1,
+  adjustedCount: 0,
   reason: 'Attendance information was incorrect.',
   adjustedBy: null,
   createdAt: '2026-10-01T04:00:00.000Z',
@@ -136,12 +137,14 @@ describe('the attendance score list', () => {
     const dialog = await screen.findByRole('dialog');
     const absences = within(dialog).getByText('Unauthorised absences').closest('li');
     expect(absences).not.toBeNull();
-    expect(within(absences as HTMLElement).getByText('Calculated −20')).toBeInTheDocument();
+    expect(within(absences as HTMLElement).getByText('Calculated 1 · −20')).toBeInTheDocument();
 
     await user.click(within(absences as HTMLElement).getByRole('button', { name: 'Adjust' }));
-    const deduction = within(dialog).getByLabelText('Deduction (points)');
-    await user.clear(deduction);
-    await user.type(deduction, '0');
+    // Starts as a waiver: none of them, and nothing taken off.
+    expect(within(dialog).getByRole('spinbutton', { name: /Unauthorised absences/ })).toHaveValue(
+      0,
+    );
+    expect(within(dialog).getByLabelText('Deduction (points)')).toHaveValue(0);
     await user.type(
       within(dialog).getByLabelText('Reason'),
       'Attendance information was incorrect.',
@@ -155,8 +158,87 @@ describe('the attendance score list', () => {
       month: '2026-09',
       criterion: 'UNAUTHORIZED_ABSENCE',
       adjustedDeduction: 0,
+      adjustedCount: 0,
       reason: 'Attendance information was incorrect.',
     });
+  });
+
+  it('prices a changed count until the points are typed by hand', async () => {
+    const twoAbsences = buildAttendanceScore({
+      ...CALCULATED,
+      score: 60,
+      calculatedScore: 60,
+      unauthorizedAbsenceCount: 2,
+      criteria: [criterionLine('EXCESS_LATE', 0, 10), criterionLine('UNAUTHORIZED_ABSENCE', 2, 20)],
+    });
+    const user = renderAt('/attendance-scores', 'ADMIN', {
+      '/attendance/scores': [twoAbsences],
+      '/score-adjustments': adjustmentsRoute([]),
+    });
+
+    await user.click(
+      await screen.findByRole('button', { name: `Adjust ${EMPLOYEE.fullName}'s attendance score` }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    const absences = within(dialog).getByText('Unauthorised absences').closest('li');
+    await user.click(within(absences as HTMLElement).getByRole('button', { name: 'Adjust' }));
+
+    const count = within(dialog).getByRole('spinbutton', { name: /Unauthorised absences/ });
+    const points = within(dialog).getByLabelText('Deduction (points)');
+
+    await user.clear(count);
+    await user.type(count, '1');
+    // One absence at twenty points each.
+    expect(points).toHaveValue(20);
+
+    await user.clear(points);
+    await user.type(points, '5');
+    await user.clear(count);
+    await user.type(count, '0');
+    // Typed by hand, so the count no longer reprices it.
+    expect(points).toHaveValue(5);
+  });
+
+  it('leaves the count out when it is the calculated one, so only the points change', async () => {
+    const user = renderAt('/attendance-scores', 'ADMIN', {
+      '/attendance/scores': [CALCULATED],
+      '/score-adjustments': adjustmentsRoute([]),
+    });
+
+    await user.click(
+      await screen.findByRole('button', { name: `Adjust ${EMPLOYEE.fullName}'s attendance score` }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    const absences = within(dialog).getByText('Unauthorised absences').closest('li');
+    await user.click(within(absences as HTMLElement).getByRole('button', { name: 'Adjust' }));
+
+    const count = within(dialog).getByRole('spinbutton', { name: /Unauthorised absences/ });
+    await user.clear(count);
+    await user.type(count, '1');
+    const points = within(dialog).getByLabelText('Deduction (points)');
+    await user.clear(points);
+    await user.type(points, '10');
+    await user.type(within(dialog).getByLabelText('Reason'), 'Half the absence was approved.');
+    await user.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
+
+    const [call] = callsTo('/score-adjustments', 'POST');
+    const body = JSON.parse(call?.[1]?.body as string) as Record<string, unknown>;
+    expect(body).toMatchObject({ adjustedDeduction: 10 });
+    expect(body).not.toHaveProperty('adjustedCount');
+  });
+
+  it('shows a corrected count beside the calculated one', async () => {
+    const user = renderAt('/attendance-scores', 'ADMIN', {
+      '/attendance/scores': [ADJUSTED],
+      '/score-adjustments': adjustmentsRoute([ADJUSTMENT]),
+    });
+
+    await user.click(
+      await screen.findByRole('button', { name: `Adjust ${EMPLOYEE.fullName}'s attendance score` }),
+    );
+    const dialog = await screen.findByRole('dialog');
+
+    expect(await within(dialog).findByText('Calculated 1 · −20 → now 0 · 0')).toBeInTheDocument();
   });
 
   it('lets an administrator reset an adjustment back to the calculation', async () => {

@@ -80,6 +80,7 @@ export class ScoreAdjustmentsController {
         month: dto.month,
         criterion: dto.criterion,
         adjustedDeduction: dto.adjustedDeduction,
+        adjustedCount: dto.adjustedCount ?? null,
         reason: dto.reason,
       },
       actorUserId,
@@ -88,7 +89,7 @@ export class ScoreAdjustmentsController {
 
   @Patch(':id')
   @ApiOperation({
-    summary: 'Change an adjustment’s deduction or reason',
+    summary: 'Change an adjustment’s deduction, count or reason',
     description: 'A reason is required on every change, so the history says why each was made.',
   })
   update(
@@ -98,7 +99,11 @@ export class ScoreAdjustmentsController {
   ): Promise<ScoreAdjustmentResult> {
     return this.adjustments.update(
       id,
-      { adjustedDeduction: dto.adjustedDeduction, reason: dto.reason },
+      {
+        adjustedDeduction: dto.adjustedDeduction,
+        adjustedCount: dto.adjustedCount,
+        reason: dto.reason,
+      },
       actorUserId,
     );
   }
