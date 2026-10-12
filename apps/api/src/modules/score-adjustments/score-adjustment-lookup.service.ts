@@ -5,7 +5,7 @@ import { In, Repository } from 'typeorm';
 
 import { ScoreAdjustmentEntity } from '../../database/entities';
 import type { ScoreType } from '../../database/enums';
-import { type DeductionOverrides, NO_OVERRIDES } from './score-breakdown';
+import { type CriterionOverride, type DeductionOverrides, NO_OVERRIDES } from './score-breakdown';
 
 /**
  * Reads the overrides a month's scores are adjusted by.
@@ -28,7 +28,7 @@ export class ScoreAdjustmentLookup {
     month: string,
     userIds: readonly string[],
   ): Promise<Map<string, DeductionOverrides>> {
-    const byUser = new Map<string, Map<ScoreCriterion, number>>();
+    const byUser = new Map<string, Map<ScoreCriterion, CriterionOverride>>();
 
     if (userIds.length === 0) {
       return byUser;
@@ -36,12 +36,15 @@ export class ScoreAdjustmentLookup {
 
     const rows = await this.adjustments.find({
       where: { scoreType, month, userId: In([...userIds]) },
-      select: { userId: true, criterion: true, adjustedDeduction: true },
+      select: { userId: true, criterion: true, adjustedDeduction: true, adjustedCount: true },
     });
 
     for (const row of rows) {
-      const overrides = byUser.get(row.userId) ?? new Map<ScoreCriterion, number>();
-      overrides.set(row.criterion, row.adjustedDeduction);
+      const overrides = byUser.get(row.userId) ?? new Map<ScoreCriterion, CriterionOverride>();
+      overrides.set(row.criterion, {
+        deduction: row.adjustedDeduction,
+        count: row.adjustedCount ?? null,
+      });
       byUser.set(row.userId, overrides);
     }
 

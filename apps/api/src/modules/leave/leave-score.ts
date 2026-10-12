@@ -60,6 +60,31 @@ export function leaveScore(counts: LeaveScoreCounts): number {
  * Each deduction in points, by criterion -- the figures an administrator may override.
  * {@link leaveScore} is 100 minus these, floored.
  */
+/** Each criterion as the adjustment layer needs it: how many, what one costs, and the total. */
+export function leaveCriteria(
+  counts: LeaveScoreCounts,
+): Record<LeaveScoreCriterion, { count: number; pointsEach: number; deduction: number }> {
+  const deductions = leaveDeductions(counts);
+
+  return {
+    OUT_OF_POLICY_REQUEST: {
+      count: counts.outOfPolicyRequestCount,
+      pointsEach: PENALTY.outOfPolicyRequest,
+      deduction: deductions.OUT_OF_POLICY_REQUEST,
+    },
+    MISSING_HANDOVER: {
+      count: counts.missingHandoverCount,
+      pointsEach: PENALTY.missingHandover,
+      deduction: deductions.MISSING_HANDOVER,
+    },
+    UNAPPROVED_LEAVE: {
+      count: counts.unapprovedLeaveCount,
+      pointsEach: PENALTY.unapprovedLeave,
+      deduction: deductions.UNAPPROVED_LEAVE,
+    },
+  };
+}
+
 export function leaveDeductions(counts: LeaveScoreCounts): Record<LeaveScoreCriterion, number> {
   return {
     OUT_OF_POLICY_REQUEST: PENALTY.outOfPolicyRequest * counts.outOfPolicyRequestCount,

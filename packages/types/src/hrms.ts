@@ -771,7 +771,13 @@ export interface ScoreCriterionLine<C extends ScoreCriterion = ScoreCriterion> {
   criterion: C;
   calculatedDeduction: number;
   deduction: number;
-  /** An administrator has overridden this deduction for the month. */
+  /** How many the records give: unauthorised absences, late arrivals past the allowance. */
+  calculatedCount: number;
+  /** How many the score counts -- the records' figure, or an administrator's override. */
+  count: number;
+  /** What one of them costs, so a changed count can be priced the same way. */
+  pointsEach: number;
+  /** An administrator has overridden this deduction, its count, or both, for the month. */
   adjusted: boolean;
 }
 
@@ -792,6 +798,10 @@ export interface ScoreAdjustment {
   criterion: ScoreCriterion;
   originalDeduction: number;
   adjustedDeduction: number;
+  /** What the records counted when the adjustment was last saved. Null on older records. */
+  originalCount: number | null;
+  /** The count an administrator set; null when only the points were changed. */
+  adjustedCount: number | null;
   reason: string;
   adjustedBy: PersonSummary | null;
   createdAt: string;

@@ -27,7 +27,7 @@ import { countOfficeWorkingDays, policyVersionOn } from '../leave/working-calend
 import { fillAttendanceSeries } from './attendance-series';
 import type { SummaryEmployee } from './attendance-summary-csv';
 import {
-  attendanceDeductions,
+  attendanceCriteria,
   countableDays,
   countedFrom,
   countMonth,
@@ -41,6 +41,7 @@ import {
 import { ScoreAdjustmentLookup } from '../score-adjustments/score-adjustment-lookup.service';
 import {
   applyAdjustments,
+  countOf,
   type DeductionOverrides,
   NO_OVERRIDES,
 } from '../score-adjustments/score-breakdown';
@@ -1589,18 +1590,22 @@ export function toScore(
   const counts = countMonth(days);
   const breakdown = applyAdjustments(
     SCORE_CRITERIA.ATTENDANCE,
-    attendanceDeductions(counts),
+    attendanceCriteria(counts),
     overrides,
     { starting: STARTING_SCORE, minimum: MINIMUM_SCORE },
   );
+  const excess = countOf(breakdown, 'EXCESS_LATE');
 
   return {
     employee,
     month,
     ...breakdown,
-    lateCount: counts.lateCount,
-    excessLateCount: excessLateCount(counts.lateCount),
-    unauthorizedAbsenceCount: counts.unauthorizedAbsenceCount,
+    // The counts the score reports are after any correction, so a card never says "1
+    // unauthorised absence" beside a score an administrator has cleared of it. A corrected
+    // excess moves the late total by the same amount: the allowance is still spent first.
+    lateCount: Math.max(0, counts.lateCount + excess - excessLateCount(counts.lateCount)),
+    excessLateCount: excess,
+    unauthorizedAbsenceCount: countOf(breakdown, 'UNAUTHORIZED_ABSENCE'),
     freeLateAllowance: FREE_LATE_ARRIVALS,
     countedFrom: from,
   };

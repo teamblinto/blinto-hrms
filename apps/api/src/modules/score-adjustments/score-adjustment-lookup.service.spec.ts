@@ -6,6 +6,8 @@ interface Row {
   month: string;
   criterion: string;
   adjustedDeduction: number;
+  /** Absent on rows saved before counts could be corrected. */
+  adjustedCount?: number | null;
 }
 
 /** A repository that answers `find` the way Postgres would, from a list of rows. */
@@ -53,6 +55,7 @@ const ROWS: Row[] = [
     month: '2026-09',
     criterion: 'EXCESS_LATE',
     adjustedDeduction: 10,
+    adjustedCount: 1,
   },
 ];
 
@@ -63,7 +66,9 @@ describe('reading a month’s overrides', () => {
     const september = await lookup.overridesForOne('ATTENDANCE', '2026-09', 'a');
 
     // Not October's adjustment for the same person, and not their leave adjustment.
-    expect([...september.entries()]).toEqual([['UNAUTHORIZED_ABSENCE', 0]]);
+    expect([...september.entries()]).toEqual([
+      ['UNAUTHORIZED_ABSENCE', { deduction: 0, count: null }],
+    ]);
   });
 
   it('keeps each person’s overrides to themselves', async () => {
@@ -71,8 +76,13 @@ describe('reading a month’s overrides', () => {
 
     const both = await lookup.overridesFor('ATTENDANCE', '2026-09', ['a', 'b']);
 
-    expect([...(both.get('a')?.entries() ?? [])]).toEqual([['UNAUTHORIZED_ABSENCE', 0]]);
-    expect([...(both.get('b')?.entries() ?? [])]).toEqual([['EXCESS_LATE', 10]]);
+    expect([...(both.get('a')?.entries() ?? [])]).toEqual([
+      ['UNAUTHORIZED_ABSENCE', { deduction: 0, count: null }],
+    ]);
+    // A corrected count travels with the points.
+    expect([...(both.get('b')?.entries() ?? [])]).toEqual([
+      ['EXCESS_LATE', { deduction: 10, count: 1 }],
+    ]);
   });
 
   it('is empty for a month nobody adjusted, and asks nothing for nobody', async () => {

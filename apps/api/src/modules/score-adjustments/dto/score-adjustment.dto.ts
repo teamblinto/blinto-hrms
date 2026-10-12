@@ -17,6 +17,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 /** A calendar month, `YYYY-MM`, with a real month number. */
@@ -29,6 +30,9 @@ const ALL_CRITERIA: readonly ScoreCriterion[] = [
 
 /** A deduction is points off a score of 100, so it can be anything from none to all of it. */
 const MAX_DEDUCTION = 100;
+
+/** Far past any real month's count, and the same ceiling the database holds. */
+const MAX_COUNT = 100;
 
 const trimmed = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -62,6 +66,21 @@ export class CreateScoreAdjustmentDto {
   @Max(MAX_DEDUCTION)
   adjustedDeduction!: number;
 
+  @ApiPropertyOptional({
+    minimum: 0,
+    maximum: MAX_COUNT,
+    nullable: true,
+    example: 0,
+    description:
+      'The count the score should report for this criterion, e.g. 0 unauthorised absences. Omitted or null leaves the calculated count.',
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_COUNT)
+  adjustedCount?: number | null;
+
   @ApiProperty({ minLength: 3, maxLength: 300, example: 'The absence was an approved site visit.' })
   @Transform(trimmed)
   @IsString()
@@ -77,6 +96,19 @@ export class UpdateScoreAdjustmentDto {
   @Min(0)
   @Max(MAX_DEDUCTION)
   adjustedDeduction?: number;
+
+  @ApiPropertyOptional({
+    minimum: 0,
+    maximum: MAX_COUNT,
+    nullable: true,
+    description: 'Omitted keeps the count as it is; null returns it to the calculated count.',
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_COUNT)
+  adjustedCount?: number | null;
 
   /** Required on every change, so the audit trail says why each one was made. */
   @ApiProperty({ minLength: 3, maxLength: 300 })

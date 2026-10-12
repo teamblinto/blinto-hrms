@@ -68,6 +68,29 @@ export function attendanceDeductions(
   };
 }
 
+/**
+ * Each criterion as the adjustment layer needs it: how many, what one costs, and the
+ * deduction -- the count being the one an administrator may correct alongside the points.
+ */
+export function attendanceCriteria(
+  counts: ScoreCounts,
+): Record<AttendanceScoreCriterion, { count: number; pointsEach: number; deduction: number }> {
+  const deductions = attendanceDeductions(counts);
+
+  return {
+    EXCESS_LATE: {
+      count: excessLateCount(counts.lateCount),
+      pointsEach: PENALTY.excessLate,
+      deduction: deductions.EXCESS_LATE,
+    },
+    UNAUTHORIZED_ABSENCE: {
+      count: counts.unauthorizedAbsenceCount,
+      pointsEach: PENALTY.unauthorizedAbsence,
+      deduction: deductions.UNAUTHORIZED_ABSENCE,
+    },
+  };
+}
+
 /** The month's score: 100 minus the deductions, and never below the floor. */
 export function attendanceScore(counts: ScoreCounts): number {
   const deducted =

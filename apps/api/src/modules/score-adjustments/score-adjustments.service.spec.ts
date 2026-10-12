@@ -29,11 +29,22 @@ function attendanceScore(deduction = 20, adjusted = false) {
     calculatedScore: 80,
     adjusted,
     criteria: [
-      { criterion: 'EXCESS_LATE', calculatedDeduction: 0, deduction: 0, adjusted: false },
+      {
+        criterion: 'EXCESS_LATE',
+        calculatedDeduction: 0,
+        deduction: 0,
+        calculatedCount: 0,
+        count: 0,
+        pointsEach: 10,
+        adjusted: false,
+      },
       {
         criterion: 'UNAUTHORIZED_ABSENCE',
         calculatedDeduction: 20,
         deduction,
+        calculatedCount: 1,
+        count: 1,
+        pointsEach: 20,
         adjusted,
       },
     ],
@@ -50,6 +61,8 @@ function row(overrides: Partial<ScoreAdjustmentEntity> = {}): ScoreAdjustmentEnt
     criterion: 'UNAUTHORIZED_ABSENCE',
     originalDeduction: 20,
     adjustedDeduction: 0,
+    originalCount: 1,
+    adjustedCount: null,
     reason: 'Attendance information was incorrect.',
     adjustedById: ADMIN,
     adjustedBy: null,
@@ -211,6 +224,34 @@ describe('creating an adjustment', () => {
   });
 });
 
+describe('correcting a count', () => {
+  it('stores the corrected count with the calculated one beside it', async () => {
+    const { audit, service, txRepository } = setup();
+
+    await service.create({ ...CREATE, adjustedCount: 0 }, ADMIN);
+
+    expect(txRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ adjustedCount: 0, originalCount: 1, originalDeduction: 20 }),
+    );
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        newValues: expect.objectContaining({ adjustedCount: 0, originalCount: 1 }) as object,
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('leaves the count alone when only the points are adjusted', async () => {
+    const { service, txRepository } = setup();
+
+    await service.create(CREATE, ADMIN);
+
+    expect(txRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ adjustedCount: null, originalCount: 1 }),
+    );
+  });
+});
+
 describe('changing an adjustment', () => {
   it('locks the row, applies the change, and audits before and after', async () => {
     const { audit, service, txRepository } = setup({ found: [row(), row()] });
@@ -240,6 +281,51 @@ describe('changing an adjustment', () => {
 
     expect(txRepository.save).toHaveBeenCalledWith(
       expect.objectContaining({ adjustedDeduction: 0, reason: 'Better wording.' }),
+    );
+  });
+
+  it('changes the count, and records what the records counted beside it', async () => {
+    const { audit, service, txRepository } = setup({ found: [row(), row()] });
+
+    await service.update(
+      'adj-1',
+      { adjustedDeduction: 0, adjustedCount: 0, reason: 'The absence was a site visit.' },
+      ADMIN,
+    );
+
+    expect(txRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ adjustedCount: 0, originalCount: 1, adjustedDeduction: 0 }),
+    );
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        oldValues: expect.objectContaining({ adjustedCount: null }) as object,
+        newValues: expect.objectContaining({ adjustedCount: 0, originalCount: 1 }) as object,
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('keeps a corrected count when only the reason changes', async () => {
+    const { service, txRepository } = setup({
+      found: [row({ adjustedCount: 0 }), row({ adjustedCount: 0 })],
+      locked: row({ adjustedCount: 0 }),
+    });
+
+    await service.update('adj-1', { reason: 'Better wording.' }, ADMIN);
+
+    expect(txRepository.save).toHaveBeenCalledWith(expect.objectContaining({ adjustedCount: 0 }));
+  });
+
+  it('returns the count to the calculation when asked to with null', async () => {
+    const { service, txRepository } = setup({
+      found: [row({ adjustedCount: 0 }), row()],
+      locked: row({ adjustedCount: 0 }),
+    });
+
+    await service.update('adj-1', { adjustedCount: null, reason: 'Count was right.' }, ADMIN);
+
+    expect(txRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ adjustedCount: null }),
     );
   });
 
