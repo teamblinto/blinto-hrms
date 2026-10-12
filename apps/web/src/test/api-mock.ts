@@ -570,6 +570,8 @@ export function mockApi(options: MockOptions = {}): void {
       telegramAnnouncementGroupTitle: null,
       // Nor a team group: inviting everybody into a chat is opted into as well.
       telegramTeamGroupTitle: null,
+      teamGroupWelcomeTemplate: null,
+      teamGroupDirectWelcomeTemplate: null,
     },
     // Nobody is being onboarded unless a test says so -- which is what every employee who was
     // here before onboarding existed looks like.

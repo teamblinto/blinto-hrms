@@ -1,7 +1,16 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { TeamGroupBulkInviteResult, TeamGroupHealth, TeamGroupStatus } from '@repo/types';
+import {
+  DEFAULT_DIRECT_WELCOME,
+  DEFAULT_GROUP_WELCOME,
+  type TeamGroupBulkInviteResult,
+  type TeamGroupHealth,
+  type TeamGroupStatus,
+  type WelcomeValues,
+  welcomeLines,
+  welcomeRole,
+} from '@repo/types';
 import { In, IsNull, LessThan, Not, QueryFailedError, type Repository } from 'typeorm';
 
 import { OnboardingEntity, TelegramTeamInviteEntity, UserEntity } from '../../database/entities';
@@ -732,14 +741,31 @@ export class TeamGroupService {
             ? 'NEW_JOINER'
             : 'MEMBER';
       const groupTitle = settings.telegramTeamGroupTitle ?? 'the team group';
+      // A new joiner is welcomed in the words an administrator chose; the lighter hellos
+      // for everybody else are not editable.
+      const newJoiner = kind === 'NEW_JOINER';
 
       const direct = await this.telegram.send(
         telegramUserId,
-        joinedText(person, settings.organizationName, groupTitle, kind),
+        newJoiner
+          ? renderWelcome(
+              settings.telegramTeamGroupDirectWelcomeTemplate ?? DEFAULT_DIRECT_WELCOME,
+              person,
+              settings.organizationName,
+              groupTitle,
+            )
+          : joinedText(person, settings.organizationName, groupTitle, kind),
       );
       const group = await this.telegram.send(
         chatId,
-        groupWelcomeText(person, settings.organizationName, kind),
+        newJoiner
+          ? renderWelcome(
+              settings.telegramTeamGroupWelcomeTemplate ?? DEFAULT_GROUP_WELCOME,
+              person,
+              settings.organizationName,
+              groupTitle,
+            )
+          : groupWelcomeText(person, settings.organizationName, kind),
       );
       const failures = [direct, group].flatMap((result) => (result.ok ? [] : [result.reason]));
 
@@ -811,15 +837,55 @@ function mention(person: WelcomePerson): string {
   return `<a href="tg://user?id=${escapeHtml(person.telegramUserId)}">${escapeHtml(person.fullName)}</a>`;
 }
 
-/** "Product Designer in Design", or as much of it as is known, or null. */
-function roleLine(person: WelcomePerson): string | null {
-  if (person.designation && person.department) {
-    return `${escapeHtml(person.designation)} in ${escapeHtml(person.department)}`;
-  }
+/**
+ * A welcome message as an administrator wrote it, filled in for one person, in Telegram's
+ * HTML.
+ *
+ * Everything is escaped -- the template and every value -- so neither an administrator's
+ * `<` nor an employee's name can break the message. `{name}` becomes a mention, so the new
+ * joiner is notified and the team can tap through to them.
+ */
+export function renderWelcome(
+  template: string,
+  person: WelcomePerson,
+  organizationName: string,
+  groupTitle: string,
+): string {
+  const values: WelcomeValues = {
+    name: person.fullName,
+    firstName: person.firstName,
+    company: organizationName,
+    role: welcomeRole(person.designation, person.department),
+    designation: person.designation,
+    department: person.department,
+    manager: person.managerName,
+    group: groupTitle,
+  };
 
-  const either = person.designation ?? person.department;
+  return welcomeLines(template, values)
+    .map((line) => {
+      // Neighbouring bold runs -- "*Hi {firstName}!*" is three -- become one <b>.
+      const runs: { bold: boolean; html: string }[] = [];
 
-  return either ? escapeHtml(either) : null;
+      for (const segment of line) {
+        const html =
+          segment.kind === 'text'
+            ? escapeHtml(segment.text)
+            : segment.field === 'name'
+              ? mention(person)
+              : escapeHtml(values[segment.field] ?? '');
+        const previous = runs.at(-1);
+
+        if (previous?.bold === segment.bold) {
+          previous.html += html;
+        } else {
+          runs.push({ bold: segment.bold, html });
+        }
+      }
+
+      return runs.map((run) => (run.bold ? `<b>${run.html}</b>` : run.html)).join('');
+    })
+    .join('\n');
 }
 
 /** The note in the person's own chat once the bot has let them into the group. */
@@ -848,15 +914,7 @@ export function joinedText(
     ].join('\n');
   }
 
-  return [
-    `🥳 <b>You are in, ${name}!</b>`,
-    '',
-    `Welcome to ${group}, the home of the ${escapeHtml(organizationName)} team on Telegram. I have just told everyone you arrived, so expect a few hellos 💬`,
-    '',
-    '✨ Every great journey starts with a first step, and you have just taken yours. Ask questions, meet people, and enjoy your first days. We are really glad you chose us.',
-    '',
-    'Your onboarding checklist has ticked this one off for you ✅',
-  ].join('\n');
+  return renderWelcome(DEFAULT_DIRECT_WELCOME, person, organizationName, groupTitle);
 }
 
 /** The hello posted in the group itself, so the team can greet the person. */
@@ -873,21 +931,5 @@ export function groupWelcomeText(
     return `👋 ${mention(person)} just joined the group. Say hi!`;
   }
 
-  const role = roleLine(person);
-  const lines = [
-    '🎉 <b>Please welcome our newest teammate!</b>',
-    '',
-    `Everyone, say hello to ${mention(person)}, who joins ${escapeHtml(organizationName)}${role ? ` as ${role}` : ''}.`,
-  ];
-
-  if (person.managerName) {
-    lines.push(`🤝 Working with ${escapeHtml(person.managerName)}.`);
-  }
-
-  lines.push(
-    '',
-    `${escapeHtml(person.firstName)}, we are thrilled to have you on board. Drop a hello and tell us a little about yourself! 🚀`,
-  );
-
-  return lines.join('\n');
+  return renderWelcome(DEFAULT_GROUP_WELCOME, person, organizationName, 'the team group');
 }

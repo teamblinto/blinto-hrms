@@ -1,4 +1,5 @@
 import type { ApiKey, AttendancePolicy, AttendancePolicyRules } from '@repo/types';
+import { DEFAULT_DIRECT_WELCOME, DEFAULT_GROUP_WELCOME } from '@repo/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -306,7 +307,7 @@ describe('settings screen', () => {
     const user = userEvent.setup();
     renderSettings('HR');
 
-    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Telegram' }));
 
     expect(await screen.findByLabelText(/chase a missing clock-in after/i)).toHaveValue(30);
     expect(screen.getByLabelText(/chase a missing clock-out after/i)).toHaveValue(30);
@@ -348,7 +349,7 @@ describe('settings screen', () => {
       </QueryClientProvider>,
     );
 
-    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Telegram' }));
   }
 
   it('says outright when nothing can be sent, rather than reading as switched on', async () => {
@@ -381,7 +382,7 @@ describe('settings screen', () => {
     const user = userEvent.setup();
     renderSettings('ADMIN');
 
-    await user.click(await screen.findByRole('tab', { name: /reminders/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Telegram' }));
 
     expect(await screen.findByText('Group feed')).toBeInTheDocument();
     expect(screen.getByText('Leave summary')).toBeInTheDocument();
@@ -541,7 +542,7 @@ describe('settings screen', () => {
     const user = userEvent.setup();
     renderSettings('EMPLOYEE');
 
-    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Telegram' }));
 
     expect(
       await screen.findByText(/only hr and administrators can change when reminders go out/i),
@@ -754,6 +755,90 @@ describe('settings screen', () => {
         await screen.findByText(/sent a personal link to join Blinto Team/),
       ).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /team group/i })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the welcome messages', () => {
+    /** A whole line of a preview, which is split into runs of text. */
+    function previewLines(text: string): HTMLElement[] {
+      return screen.queryAllByText(
+        (_, element) => element?.tagName === 'P' && (element.textContent ?? '').includes(text),
+      );
+    }
+
+    it('starts from the default, previewed for an example employee', async () => {
+      await openReminders('ADMIN');
+
+      const editor = await screen.findByRole('textbox', { name: 'Welcome in the team group' });
+      expect(editor).toHaveValue(DEFAULT_GROUP_WELCOME);
+      expect(previewLines('Joining Blinto as Software Engineer in Engineering')).not.toHaveLength(
+        0,
+      );
+      expect(screen.getByRole('button', { name: 'Save welcome messages' })).toBeDisabled();
+    });
+
+    it('previews an edit as it is typed, and saves both messages', async () => {
+      const user = userEvent.setup();
+      await openReminders('ADMIN');
+
+      const editor = await screen.findByRole('textbox', { name: 'Welcome in the team group' });
+      await user.clear(editor);
+      await user.type(editor, 'Say hi to {{name}, our new {{designation}!');
+
+      await waitFor(() => {
+        expect(
+          previewLines('Say hi to Imran Hossain, our new Software Engineer!'),
+        ).not.toHaveLength(0);
+      });
+      await user.click(screen.getByRole('button', { name: 'Save welcome messages' }));
+
+      await waitFor(() => {
+        const call = vi
+          .mocked(fetch)
+          .mock.calls.find(
+            ([url, init]) =>
+              requestedUrl(url).endsWith('/telegram-team-group/welcome-messages') &&
+              init?.method === 'PUT',
+          );
+
+        expect(call?.[1]).toMatchObject({
+          body: JSON.stringify({
+            groupTemplate: 'Say hi to {name}, our new {designation}!',
+            directTemplate: DEFAULT_DIRECT_WELCOME,
+          }),
+        });
+      });
+    });
+
+    it('refuses a placeholder that does not exist before anything is sent', async () => {
+      const user = userEvent.setup();
+      await openReminders('ADMIN');
+
+      const editor = await screen.findByRole('textbox', { name: 'Note to the new joiner' });
+      await user.clear(editor);
+      await user.type(editor, 'Hello {{fullname}');
+
+      expect(await screen.findByText(/\{fullname\} is not a placeholder/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save welcome messages' })).toBeDisabled();
+    });
+
+    it('leaves out the manager line for somebody without one', async () => {
+      const user = userEvent.setup();
+      await openReminders('ADMIN');
+
+      await screen.findByRole('textbox', { name: 'Welcome in the team group' });
+      expect(previewLines('Working with Tanvir Ahmed')).not.toHaveLength(0);
+
+      await user.click(screen.getByLabelText('Preview somebody without a manager'));
+
+      expect(previewLines('Working with')).toHaveLength(0);
+    });
+
+    it('is not offered to HR', async () => {
+      await openReminders('HR');
+
+      expect((await screen.findAllByText(/team group/i)).length).toBeGreaterThan(0);
+      expect(screen.queryByText('Welcome messages')).not.toBeInTheDocument();
     });
   });
 

@@ -1,9 +1,4 @@
-import type {
-  InputHTMLAttributes,
-  ReactNode,
-  SelectHTMLAttributes,
-  TextareaHTMLAttributes,
-} from 'react';
+import type { ComponentProps, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
 
 import chevronDown from '@/assets/icons/chevron-down-muted.svg';
 import searchIcon from '@/assets/icons/search.svg';
@@ -39,7 +34,9 @@ export function Input({ className, type = 'text', ...rest }: InputProps): React.
   return <input type={type} className={cn(CONTROL_BASE, className)} {...rest} />;
 }
 
-export type TextareaProps = TextareaHTMLAttributes<HTMLTextAreaElement>;
+// `ComponentProps` rather than the bare attributes so `ref` is accepted: React 19 hands it
+// to a function component as an ordinary prop, and the spread below passes it on.
+export type TextareaProps = ComponentProps<'textarea'>;
 
 export function Textarea({ className, rows = 4, ...rest }: TextareaProps): React.JSX.Element {
   return <textarea rows={rows} className={cn(CONTROL_BASE, 'resize-y', className)} {...rest} />;

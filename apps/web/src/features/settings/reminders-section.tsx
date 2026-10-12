@@ -11,6 +11,7 @@ import { SaveError, SettingsPanel } from './settings-shared';
 import { TelegramBotPanel } from './telegram-bot-panel';
 import { TelegramGroupPanel } from './telegram-group-panel';
 import { TeamGroupPanel } from './team-group-panel';
+import { WelcomeMessagesPanel } from './welcome-messages-panel';
 
 export interface RemindersSectionProps {
   /** HR and administrators: the two waits, and the switch. */
@@ -43,7 +44,10 @@ export function RemindersSection({
 
   if (reminders.isPending || !settings) {
     return (
-      <SettingsPanel title="Reminders" description="When the shift reminders go out.">
+      <SettingsPanel
+        title="Telegram"
+        description="The bot, its reminders, and the groups it posts to."
+      >
         <p role="status" className="py-6 text-center text-sm text-ink-400">
           Loading…
         </p>
@@ -83,8 +87,8 @@ export function RemindersSection({
 
   return (
     <SettingsPanel
-      title="Reminders"
-      description="Telegram messages when a shift starts and ends, a nudge for anyone who has not clocked in or out, an announcement each time somebody clocks, and a morning summary of who is on leave. Nothing is sent on a day off, on a holiday, or to somebody on approved leave."
+      title="Telegram"
+      description="Everything the bot does: shift reminders and nudges for anyone who has not clocked in or out, the clock-in, leave and announcement groups, and the team group every new employee joins. Reminders are never sent on a day off, on a holiday, or to somebody on approved leave."
       readOnlyNote={
         canEdit ? undefined : 'Only HR and administrators can change when reminders go out.'
       }
@@ -130,6 +134,16 @@ export function RemindersSection({
         invited, so it may be any of the chats above.
       */}
       <TeamGroupPanel settings={settings} canEdit={canEditToken} />
+      {/*
+        Administrators only, like the bot and the groups: these words go out in the
+        organisation's name. Keyed on the saved text, so saving elsewhere refreshes the boxes.
+      */}
+      {canEditToken ? (
+        <WelcomeMessagesPanel
+          key={`${settings.teamGroupWelcomeTemplate ?? ''}|${settings.teamGroupDirectWelcomeTemplate ?? ''}`}
+          settings={settings}
+        />
+      ) : null}
 
       {/*
         Announcements are switched separately from reminders, because they are different

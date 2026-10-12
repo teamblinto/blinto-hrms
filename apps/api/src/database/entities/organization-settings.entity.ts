@@ -141,6 +141,18 @@ export class OrganizationSettingsEntity {
   telegramTeamGroupTitle!: string | null;
 
   /**
+   * The welcome posted in the team group when a new joiner arrives, as an administrator
+   * wrote it, with `{name}`-style placeholders. Null means the built-in message, so a change
+   * to that default reaches everybody who never edited theirs.
+   */
+  @Column({ type: 'text', nullable: true })
+  telegramTeamGroupWelcomeTemplate!: string | null;
+
+  /** The note sent to the new joiner in their own chat at the same moment; null likewise. */
+  @Column({ type: 'text', nullable: true })
+  telegramTeamGroupDirectWelcomeTemplate!: string | null;
+
+  /**
    * Whether clocking in and out is announced at all.
    *
    * Separate from {@link remindersEnabled} because the two are different things to an

@@ -192,7 +192,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
     if (!username) {
       throw new BadRequestException({
         code: 'TELEGRAM_NOT_CONFIGURED',
-        message: 'Add a Telegram bot first, under Settings, Reminders.',
+        message: 'Add a Telegram bot first, under Settings, Telegram.',
       });
     }
 
@@ -260,7 +260,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
     if (!(await this.telegram.isConfigured())) {
       throw new BadRequestException({
         code: 'TELEGRAM_NOT_CONFIGURED',
-        message: 'Add a Telegram bot first, under Settings, Reminders.',
+        message: 'Add a Telegram bot first, under Settings, Telegram.',
       });
     }
 
@@ -304,7 +304,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
     if (!(await this.telegram.isConfigured())) {
       throw new BadRequestException({
         code: 'TELEGRAM_NOT_CONFIGURED',
-        message: 'Add a Telegram bot first, under Settings, Reminders.',
+        message: 'Add a Telegram bot first, under Settings, Telegram.',
       });
     }
 
@@ -622,7 +622,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
         payload
           ? await this.redeem(payload, chat)
           : inGroup
-            ? 'To post clock-ins here, an administrator connects this group from Settings, Reminders in Blinto HRMS.'
+            ? 'To post clock-ins here, an administrator connects this group from Settings, Telegram in Blinto HRMS.'
             : 'Open Blinto HRMS, go to your profile, and press <b>Connect Telegram</b>. That link brings you back here already connected.',
       );
 
@@ -654,7 +654,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
           await this.disconnectGroup();
           await this.telegram.send(
             chat.id,
-            'Stopped. Clock-ins will not be posted here any more. An administrator can connect this group again from Settings, Reminders.',
+            'Stopped. Clock-ins will not be posted here any more. An administrator can connect this group again from Settings, Telegram.',
           );
 
           return;
@@ -664,7 +664,7 @@ export class TelegramLinkService implements OnApplicationBootstrap {
           await this.disconnectAnnouncementGroup();
           await this.telegram.send(
             chat.id,
-            'Stopped. Announcements will not be posted here any more. An administrator can connect this group again from Settings, Reminders.',
+            'Stopped. Announcements will not be posted here any more. An administrator can connect this group again from Settings, Telegram.',
           );
 
           return;
