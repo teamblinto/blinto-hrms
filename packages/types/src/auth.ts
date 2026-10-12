@@ -55,6 +55,20 @@ export interface PersonSummary {
 }
 
 /** The authenticated principal as returned to clients. Never includes credentials. */
+/** Sent to delete a removed employee for good. */
+export interface PurgeEmployeeInput {
+  /** The employee's full name, typed out, so a stray click or script cannot do this. */
+  confirmName: string;
+}
+
+/** What a permanent deletion did. */
+export interface PurgeEmployeeResult {
+  id: string;
+  fullName: string;
+  /** Announcements, events and polls they wrote, now credited to whoever deleted them. */
+  reassigned: { announcements: number; events: number; polls: number };
+}
+
 export interface AuthenticatedUser extends PersonSummary {
   email: string;
   phone: string | null;

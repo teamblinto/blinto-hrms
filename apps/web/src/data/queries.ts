@@ -913,6 +913,24 @@ export function useRestoreEmployee() {
   });
 }
 
+/** Deletes a removed employee for good. */
+export function usePurgeEmployee() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, confirmName }: { id: string; confirmName: string }) =>
+      employeesApi.purge(id, confirmName),
+    onSuccess: async (_result, { id }) => {
+      // Dropped rather than refetched: the record no longer exists, and a refetch of it
+      // would only answer 404 for a page about to be left.
+      queryClient.removeQueries({ queryKey: [...queryKeys.employees, 'detail', id] });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.employees });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.attendance });
+    },
+  });
+}
+
 /**
  * A month's late report.
  *

@@ -68,6 +68,13 @@ export const Permission = {
    * somebody who holds it.
    */
   USER_DELETE: 'user:delete',
+  /**
+   * Delete a removed employee for good, with every record that belongs to them.
+   *
+   * Administrators only, and never delegable. It cannot be undone, and it takes attendance
+   * and leave history with it -- the one action in the application that changes the past.
+   */
+  USER_PURGE: 'user:purge',
   /** Issue a new temporary password for another user. */
   USER_RESET_PASSWORD: 'user:reset:password',
   /** Force-logout another user's sessions. */
@@ -213,6 +220,7 @@ export type Permission = (typeof Permission)[keyof typeof Permission];
 export const ADMIN_ONLY_PERMISSIONS: readonly Permission[] = [
   Permission.PERMISSION_MANAGE,
   Permission.SCORE_ADJUST,
+  Permission.USER_PURGE,
 ];
 
 export const ALL_PERMISSIONS: readonly Permission[] = Object.values(Permission);

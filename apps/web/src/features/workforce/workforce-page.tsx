@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -10,13 +10,17 @@ import { PageHeader } from '@/components/ui/page-header';
 import { SearchInput } from '@/components/ui/input';
 import { TableFooter } from '@/components/ui/pagination';
 import { DataTable, TableHeadRow, TableRow, Td, Th } from '@/components/ui/table';
-import { useDepartments, useEmployees } from '@/data/queries';
+import { useToast } from '@/components/ui/toast-context';
+import { useDepartments, useEmployees, useRestoreEmployee } from '@/data/queries';
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { useClearSection } from '@/features/notifications/use-clear-section';
 import { OnboardingInProgress } from '@/features/onboarding/onboarding-in-progress';
+import { ApiError } from '@/lib/api-client';
 
+import { canManageAccessLevelOf } from './access-levels';
 import { AddEmployeeDialog } from './add-employee-dialog';
+import { PurgeEmployeeDialog } from './purge-employee-dialog';
 import { SignupApprovals } from './signup-approvals';
 
 const PAGE_SIZE = 10;
@@ -44,7 +48,17 @@ export function WorkforcePage(): React.JSX.Element {
    * is plainly labelled, is the honest arrangement -- and it gives a removed employee
    * somewhere to be found, which is what makes restoring one possible at all.
    */
-  const [showRemoved, setShowRemoved] = useState(false);
+  // Opened on the removed list by `?view=removed`, which is where deleting somebody for good
+  // from their own page returns to.
+  const [searchParams] = useSearchParams();
+  const [showRemoved, setShowRemoved] = useState(searchParams.get('view') === 'removed');
+  const toast = useToast();
+  const restore = useRestoreEmployee();
+  const [purging, setPurging] = useState<{ id: string; fullName: string } | null>(null);
+  const mayRestore = can(user, 'user:delete');
+  const mayPurge = can(user, 'user:purge');
+  // The removed list carries its two actions on each row; the directory carries none.
+  const showActions = showRemoved && (mayRestore || mayPurge);
   const [onboarding, setOnboarding] = useState(false);
   const departmentFilterId = useId();
 
@@ -171,7 +185,8 @@ export function WorkforcePage(): React.JSX.Element {
               <Th className="pl-6 text-lg">Employee</Th>
               <Th className="text-lg">Role</Th>
               <Th className="text-lg">Department</Th>
-              <Th className="pr-6 text-right text-lg">Access</Th>
+              <Th className={showActions ? 'text-lg' : 'pr-6 text-right text-lg'}>Access</Th>
+              {showActions ? <Th className="pr-6 text-right text-lg">Actions</Th> : null}
             </TableHeadRow>
           }
         >
@@ -204,11 +219,55 @@ export function WorkforcePage(): React.JSX.Element {
               <Td label="Department" className="text-ink-500">
                 {employee.department ?? '—'}
               </Td>
-              <Td label="Access" className="pr-6">
-                <span className="flex items-center justify-end">
+              <Td label="Access" className={showActions ? undefined : 'pr-6'}>
+                <span
+                  className={showActions ? 'flex items-center' : 'flex items-center justify-end'}
+                >
                   <EnumBadge value={employee.role} />
                 </span>
               </Td>
+              {showActions ? (
+                <Td label="Actions" className="pr-6">
+                  <span className="flex flex-wrap items-center justify-end gap-2">
+                    {mayRestore && canManageAccessLevelOf(user.role, employee.role) ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label={`Restore ${employee.fullName}`}
+                        disabled={restore.isPending}
+                        onClick={() => {
+                          restore.mutate(employee.id, {
+                            onSuccess: () =>
+                              toast.success(`${employee.fullName} restored`, {
+                                description: 'They are back in the directory and can sign in.',
+                              }),
+                            onError: (cause) =>
+                              toast.error('Could not restore this employee', {
+                                description:
+                                  cause instanceof ApiError ? cause.message : 'Try again.',
+                              }),
+                          });
+                        }}
+                      >
+                        {restore.isPending && restore.variables === employee.id
+                          ? 'Restoring…'
+                          : 'Restore'}
+                      </Button>
+                    ) : null}
+                    {mayPurge && employee.id !== user.id ? (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        aria-label={`Delete ${employee.fullName} permanently`}
+                        disabled={restore.isPending}
+                        onClick={() => setPurging({ id: employee.id, fullName: employee.fullName })}
+                      >
+                        Delete permanently
+                      </Button>
+                    ) : null}
+                  </span>
+                </Td>
+              ) : null}
             </TableRow>
           ))}
         </DataTable>
@@ -218,6 +277,8 @@ export function WorkforcePage(): React.JSX.Element {
             {showRemoved ? 'Nobody has been removed.' : 'No employees match that search.'}
           </p>
         ) : null}
+
+        {purging ? <PurgeEmployeeDialog person={purging} onClose={() => setPurging(null)} /> : null}
 
         <TableFooter
           page={page}
