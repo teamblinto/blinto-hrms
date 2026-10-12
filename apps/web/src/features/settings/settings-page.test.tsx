@@ -307,7 +307,7 @@ describe('settings screen', () => {
     const user = userEvent.setup();
     renderSettings('HR');
 
-    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Telegram' }));
 
     expect(await screen.findByLabelText(/chase a missing clock-in after/i)).toHaveValue(30);
     expect(screen.getByLabelText(/chase a missing clock-out after/i)).toHaveValue(30);
@@ -349,7 +349,7 @@ describe('settings screen', () => {
       </QueryClientProvider>,
     );
 
-    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Telegram' }));
   }
 
   it('says outright when nothing can be sent, rather than reading as switched on', async () => {
@@ -382,7 +382,7 @@ describe('settings screen', () => {
     const user = userEvent.setup();
     renderSettings('ADMIN');
 
-    await user.click(await screen.findByRole('tab', { name: /reminders/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Telegram' }));
 
     expect(await screen.findByText('Group feed')).toBeInTheDocument();
     expect(screen.getByText('Leave summary')).toBeInTheDocument();
@@ -542,7 +542,7 @@ describe('settings screen', () => {
     const user = userEvent.setup();
     renderSettings('EMPLOYEE');
 
-    await user.click(await screen.findByRole('tab', { name: /^reminders$/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Telegram' }));
 
     expect(
       await screen.findByText(/only hr and administrators can change when reminders go out/i),

@@ -44,7 +44,10 @@ export function RemindersSection({
 
   if (reminders.isPending || !settings) {
     return (
-      <SettingsPanel title="Reminders" description="When the shift reminders go out.">
+      <SettingsPanel
+        title="Telegram"
+        description="The bot, its reminders, and the groups it posts to."
+      >
         <p role="status" className="py-6 text-center text-sm text-ink-400">
           Loading…
         </p>
@@ -84,8 +87,8 @@ export function RemindersSection({
 
   return (
     <SettingsPanel
-      title="Reminders"
-      description="Telegram messages when a shift starts and ends, a nudge for anyone who has not clocked in or out, an announcement each time somebody clocks, and a morning summary of who is on leave. Nothing is sent on a day off, on a holiday, or to somebody on approved leave."
+      title="Telegram"
+      description="Everything the bot does: shift reminders and nudges for anyone who has not clocked in or out, the clock-in, leave and announcement groups, and the team group every new employee joins. Reminders are never sent on a day off, on a holiday, or to somebody on approved leave."
       readOnlyNote={
         canEdit ? undefined : 'Only HR and administrators can change when reminders go out.'
       }

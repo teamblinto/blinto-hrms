@@ -44,9 +44,9 @@ export function SettingsPage(): React.JSX.Element {
   const tabs: SettingsTab[] = [
     { id: 'leave-types', label: 'Leave Types' },
     { id: 'shift', label: 'Shift & Working Days' },
-    // Next to the shift, because that is where its times come from: reminders are measured
-    // from the working day this organisation has already described.
-    { id: 'reminders', label: 'Reminders' },
+    // Everything the bot does: shift reminders, the group feeds, and the team group. Next to
+    // the shift, because that is where the reminders' times come from.
+    { id: 'telegram', label: 'Telegram' },
     { id: 'holidays', label: 'Holidays' },
     { id: 'organization', label: 'Organisation' },
     // The one tab that is hidden rather than read-only: the list names what each outside
@@ -72,7 +72,7 @@ export function SettingsPage(): React.JSX.Element {
         {active === 'shift' ? (
           <ShiftPolicySection canEdit={held('config:attendance-policy')} />
         ) : null}
-        {active === 'reminders' ? (
+        {active === 'telegram' ? (
           // Two gates, because the tab holds two different kinds of decision. The timings are
           // a judgement about the working day and belong to the attendance policy; the bot
           // token is a credential that can message every employee who has connected a chat,
