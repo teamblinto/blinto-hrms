@@ -205,6 +205,10 @@ export interface ReminderSettings {
    * the feeds above.
    */
   telegramTeamGroupTitle: string | null;
+  /** The group's welcome for a new joiner as an administrator wrote it; null for the default. */
+  teamGroupWelcomeTemplate: string | null;
+  /** The new joiner's own welcome note, likewise; null for the default. */
+  teamGroupDirectWelcomeTemplate: string | null;
   /**
    * Whether the token in use was saved from these settings, rather than living in the
    * server's environment.

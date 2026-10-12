@@ -11,6 +11,7 @@ import { SaveError, SettingsPanel } from './settings-shared';
 import { TelegramBotPanel } from './telegram-bot-panel';
 import { TelegramGroupPanel } from './telegram-group-panel';
 import { TeamGroupPanel } from './team-group-panel';
+import { WelcomeMessagesPanel } from './welcome-messages-panel';
 
 export interface RemindersSectionProps {
   /** HR and administrators: the two waits, and the switch. */
@@ -130,6 +131,16 @@ export function RemindersSection({
         invited, so it may be any of the chats above.
       */}
       <TeamGroupPanel settings={settings} canEdit={canEditToken} />
+      {/*
+        Administrators only, like the bot and the groups: these words go out in the
+        organisation's name. Keyed on the saved text, so saving elsewhere refreshes the boxes.
+      */}
+      {canEditToken ? (
+        <WelcomeMessagesPanel
+          key={`${settings.teamGroupWelcomeTemplate ?? ''}|${settings.teamGroupDirectWelcomeTemplate ?? ''}`}
+          settings={settings}
+        />
+      ) : null}
 
       {/*
         Announcements are switched separately from reminders, because they are different

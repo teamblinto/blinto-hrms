@@ -27,6 +27,7 @@ import type {
   TeamGroupHealth,
   TelegramGroupLink,
 } from '@repo/types';
+import { DEFAULT_DIRECT_WELCOME, DEFAULT_GROUP_WELCOME, welcomeTemplateProblem } from '@repo/types';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
@@ -53,6 +54,7 @@ import {
   UpdateReminderSettingsDto,
   UpdateTelegramTokenDto,
   ConnectTelegramGroupDto,
+  SetWelcomeMessagesDto,
 } from './dto/configuration.dto';
 import { groupTestText } from '../reminders/group-broadcasts';
 
@@ -555,6 +557,39 @@ export class ConfigurationController {
     return this.toReminderSettings(updated);
   }
 
+  @Put('telegram-team-group/welcome-messages')
+  @Permissions(Permission.CONFIG_TELEGRAM)
+  @ApiOperation({
+    summary: 'Change the welcome messages for a new joiner (Admin)',
+    description:
+      'The group welcome and the private note the bot sends when a new joiner enters the team group. A message identical to the default, or null, is stored as the default.',
+  })
+  @ApiOkResponse()
+  async setWelcomeMessages(
+    @Body() dto: SetWelcomeMessagesDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<ReminderSettings> {
+    const group = storedWelcome(dto.groupTemplate, DEFAULT_GROUP_WELCOME, 'The group welcome');
+    const direct = storedWelcome(dto.directTemplate, DEFAULT_DIRECT_WELCOME, 'The private welcome');
+    const updated = await this.settings.update({
+      telegramTeamGroupWelcomeTemplate: group,
+      telegramTeamGroupDirectWelcomeTemplate: direct,
+    });
+
+    await this.audit.record({
+      actorUserId,
+      action: AuditAction.ORGANIZATION_UPDATED,
+      entityType: 'organization_settings',
+      entityId: updated.id,
+      newValues: {
+        telegramTeamGroupWelcomeTemplate: group,
+        telegramTeamGroupDirectWelcomeTemplate: direct,
+      },
+    });
+
+    return this.toReminderSettings(updated);
+  }
+
   @Get('telegram-team-group/health')
   @Permissions(Permission.CONFIG_TELEGRAM)
   @ApiOperation({
@@ -656,6 +691,8 @@ export class ConfigurationController {
       telegramLeaveGroupTitle: settings.telegramLeaveGroupTitle,
       telegramAnnouncementGroupTitle: settings.telegramAnnouncementGroupTitle,
       telegramTeamGroupTitle: settings.telegramTeamGroupTitle,
+      teamGroupWelcomeTemplate: settings.telegramTeamGroupWelcomeTemplate,
+      teamGroupDirectWelcomeTemplate: settings.telegramTeamGroupDirectWelcomeTemplate,
     };
   }
 
@@ -677,4 +714,35 @@ export class ConfigurationController {
 
     return this.settings.toResponse(updated);
   }
+}
+
+/**
+ * What to store for one welcome message: null for the default -- asked for, or written out
+ * identically -- and otherwise the message, refused with a sentence when it cannot be sent.
+ */
+export function storedWelcome(
+  template: string | null,
+  fallback: string,
+  label: string,
+): string | null {
+  if (template === null) {
+    return null;
+  }
+
+  const normalised = template.replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+
+  if (normalised === fallback) {
+    return null;
+  }
+
+  const problem = welcomeTemplateProblem(normalised);
+
+  if (problem) {
+    throw new BadRequestException({
+      code: 'WELCOME_TEMPLATE_INVALID',
+      message: `${label}: ${problem}`,
+    });
+  }
+
+  return normalised;
 }

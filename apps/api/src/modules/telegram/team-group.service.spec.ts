@@ -141,6 +141,9 @@ interface Setup {
   linkRefusal?: string;
   /** What Telegram says the bot is in the group. */
   bot?: { status: string; isMember: boolean; canInviteUsers: boolean } | null;
+  /** Welcome messages an administrator wrote; the defaults when absent. */
+  groupWelcome?: string | null;
+  directWelcome?: string | null;
   /** John's onboarding, when he has one. */
   onboarding?: Row | null;
 }
@@ -181,6 +184,8 @@ function setup(options: Setup = {}) {
         organizationName: 'Blinto',
         telegramTeamGroupChatId: options.groupChatId === undefined ? GROUP : options.groupChatId,
         telegramTeamGroupTitle: 'Blinto Team',
+        telegramTeamGroupWelcomeTemplate: options.groupWelcome ?? null,
+        telegramTeamGroupDirectWelcomeTemplate: options.directWelcome ?? null,
       }),
     ),
   };
@@ -588,6 +593,34 @@ describe('welcoming somebody into the group', () => {
     expect(group).toContain(`<a href="tg://user?id=${JOHN_TG}">John Doe</a>`);
   });
 
+  it('welcomes a new joiner in the words an administrator wrote', async () => {
+    const { service, telegram } = setup({
+      invites: [invite()],
+      onboarding: newJoiner,
+      groupWelcome: 'Hey team, meet *{name}* from {company}!\n👔 Reports to {manager}',
+      directWelcome: 'Hi {firstName}, welcome to {group}.',
+    });
+
+    await service.handleJoinRequest({ chatId: GROUP, userId: JOHN_TG, inviteLink: LINK });
+
+    // John has no manager on record, so that line is left out rather than left blank.
+    expect(sentTo(telegram, GROUP)).toEqual([
+      `Hey team, meet <b><a href="tg://user?id=${JOHN_TG}">John Doe</a></b> from Blinto!`,
+    ]);
+    expect(sentTo(telegram, JOHN_TG)).toEqual(['Hi John, welcome to Blinto Team.']);
+  });
+
+  it('keeps the lighter hellos for anybody who is not new, whatever was written', async () => {
+    const { service, telegram } = setup({
+      invites: [invite()],
+      groupWelcome: 'Custom new-joiner welcome for {name}',
+    });
+
+    await service.handleJoinRequest({ chatId: GROUP, userId: JOHN_TG, inviteLink: LINK });
+
+    expect(sentTo(telegram, GROUP)[0]).toContain('just joined the group');
+  });
+
   it('greets each arrival once, though Telegram reports it twice', async () => {
     const { service, telegram } = setup({ invites: [invite()], onboarding: newJoiner });
 
@@ -672,8 +705,8 @@ describe('the welcome messages', () => {
     const text = groupWelcomeText(person, 'A & B', 'NEW_JOINER');
 
     expect(text).toContain('<a href="tg://user?id=42">Ali &lt;B&gt; &amp; Co</a>');
-    expect(text).toContain('joins A &amp; B as R&amp;D Lead in Design.');
-    expect(text).toContain('Working with Hana &lt;Rahman&gt;.');
+    expect(text).toContain('Joining A &amp; B as R&amp;D Lead in Design');
+    expect(text).toContain('Working with Hana &lt;Rahman&gt;');
   });
 
   it('leaves out whatever is not known about them', () => {
@@ -683,8 +716,10 @@ describe('the welcome messages', () => {
       'NEW_JOINER',
     );
 
-    expect(text).toContain('who joins Blinto.');
+    // Lines naming something unknown are left out whole, never left with a gap.
+    expect(text).not.toContain('Joining');
     expect(text).not.toContain('Working with');
+    expect(text).toContain('say hello to');
   });
 
   it('escapes the private note too', () => {

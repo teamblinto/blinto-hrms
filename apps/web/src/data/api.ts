@@ -905,6 +905,16 @@ export const configurationApi = {
   disconnectTeamGroup: (): Promise<ReminderSettings> =>
     apiRequest('/configuration/telegram-team-group', { method: 'DELETE' }),
 
+  /** The welcome messages for a new joiner. Null for either restores its default. */
+  setWelcomeMessages: (
+    groupTemplate: string | null,
+    directTemplate: string | null,
+  ): Promise<ReminderSettings> =>
+    apiRequest('/configuration/telegram-team-group/welcome-messages', {
+      method: 'PUT',
+      body: { groupTemplate, directTemplate },
+    }),
+
   /** Whether the bot can actually invite people there, asked of Telegram each time. */
   teamGroupHealth: (): Promise<TeamGroupHealth> =>
     apiRequest('/configuration/telegram-team-group/health'),

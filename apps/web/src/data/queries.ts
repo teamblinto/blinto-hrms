@@ -1745,6 +1745,21 @@ export function useDisconnectTelegramTeamGroup() {
   });
 }
 
+export function useSetWelcomeMessages() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      directTemplate,
+      groupTemplate,
+    }: {
+      groupTemplate: string | null;
+      directTemplate: string | null;
+    }) => configurationApi.setWelcomeMessages(groupTemplate, directTemplate),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.configuration }),
+  });
+}
+
 export function useInviteEveryoneToTeamGroup() {
   const invalidate = useTeamGroupSettingsInvalidation();
 

@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { WELCOME_TEMPLATE_MAX } from '@repo/types';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -460,6 +461,28 @@ export class ConnectTelegramGroupDto {
     message: 'must be a Telegram chat id such as -1001234567890, or a channel @username',
   })
   chatId!: string;
+}
+
+export class SetWelcomeMessagesDto {
+  @ApiProperty({
+    nullable: true,
+    description:
+      'The welcome posted in the team group when a new joiner arrives. Placeholders: {name}, {firstName}, {company}, {role}, {designation}, {department}, {manager}, {group}; *text* is bold. Null restores the default.',
+  })
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(WELCOME_TEMPLATE_MAX)
+  groupTemplate!: string | null;
+
+  @ApiProperty({
+    nullable: true,
+    description:
+      'The note sent to the new joiner in their own chat. Same placeholders. Null restores the default.',
+  })
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(WELCOME_TEMPLATE_MAX)
+  directTemplate!: string | null;
 }
 
 export class UpdateTelegramTokenDto {

@@ -3,6 +3,7 @@ export * from './auth';
 export * from './hrms';
 export * from './onboarding';
 export * from './permissions';
+export * from './welcome-template';
 
 export type ServiceStatus = 'ok' | 'error' | 'shutting_down';
 
