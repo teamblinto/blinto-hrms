@@ -1,4 +1,5 @@
 export * from './api-keys';
+export * from './attendance-curve';
 export * from './auth';
 export * from './hrms';
 export * from './onboarding';

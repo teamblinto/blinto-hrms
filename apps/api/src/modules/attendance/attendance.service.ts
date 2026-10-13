@@ -365,7 +365,17 @@ export class AttendanceService {
    * not on today's, for the same reason lateness does: moving the working week in July must
    * not turn every June Saturday into an absence.
    */
-  async history(userId: string, from: string, to: string): Promise<AttendanceDay[]> {
+  async history(
+    userId: string,
+    from: string,
+    to: string,
+    /**
+     * `throughToday` fills today too, so a working day nobody has clocked in on reads as
+     * absent. Only for a caller that knows the day is over -- the curve, once the shift has
+     * ended. Everything else leaves today out until it has happened.
+     */
+    options: { throughToday?: boolean } = {},
+  ): Promise<AttendanceDay[]> {
     if (to < from) {
       throw new BadRequestException({
         code: 'INVALID_RANGE',
@@ -418,7 +428,7 @@ export class AttendanceService {
     return fillAttendanceSeries({
       from,
       to,
-      today: businessDate(timezone),
+      today: options.throughToday ? addDays(businessDate(timezone), 1) : businessDate(timezone),
       records: records.map(toAttendanceDay),
       holidays: new Map(holidays.map((holiday) => [holiday.holidayDate, holiday.name])),
       leave: new Map(

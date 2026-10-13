@@ -12,6 +12,8 @@ import {
 } from '../../database/entities';
 import { ScoreAdjustmentLookupModule } from '../score-adjustments/score-adjustment-lookup.module';
 import { UsersModule } from '../users/users.module';
+import { AttendanceCurveController } from './attendance-curve.controller';
+import { AttendanceCurveService } from './attendance-curve.service';
 import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
 
@@ -32,8 +34,8 @@ import { AttendanceService } from './attendance.service';
     // The score reads an administrator's overrides for the month on the way out.
     ScoreAdjustmentLookupModule,
   ],
-  controllers: [AttendanceController],
-  providers: [AttendanceService],
+  controllers: [AttendanceController, AttendanceCurveController],
+  providers: [AttendanceService, AttendanceCurveService],
   exports: [AttendanceService],
 })
 export class AttendanceModule {}

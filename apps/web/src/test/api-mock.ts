@@ -1,5 +1,8 @@
 import type {
+  AttendanceCurve,
+  AttendanceReport,
   AttendanceScore,
+  CurveDay,
   EmployeeDashboard,
   LeaveRequest,
   LeaveScore,
@@ -353,6 +356,98 @@ export function buildAttendanceScore(overrides: Partial<AttendanceScore> = {}): 
 }
 
 /**
+ * Imran's October so far, 1st to 9th: on time, a late Monday, a weekend, a day's leave, an
+ * absence -- one of everything the wave draws.
+ */
+export function buildAttendanceCurve(overrides: Partial<AttendanceCurve> = {}): AttendanceCurve {
+  const day = (date: string, status: CurveDay['status'], note: string | null = null): CurveDay => ({
+    date,
+    status,
+    clockInAt: status === 'ON_TIME' || status === 'LATE' ? `${date}T03:00:00.000Z` : null,
+    note,
+  });
+
+  return {
+    employee: buildAttendanceScore().employee,
+    period: 'THIS_MONTH',
+    from: '2026-10-01',
+    to: '2026-10-09',
+    step: 'WEEK',
+    days: [
+      day('2026-10-01', 'ON_TIME'),
+      day('2026-10-02', 'ON_TIME'),
+      day('2026-10-03', 'OFF'),
+      day('2026-10-04', 'OFF'),
+      day('2026-10-05', 'LATE'),
+      day('2026-10-06', 'ON_TIME'),
+      day('2026-10-07', 'LEAVE', 'Casual Leave'),
+      day('2026-10-08', 'ABSENT'),
+      day('2026-10-09', 'NOT_COUNTED'),
+    ],
+    buckets: [
+      {
+        key: '2026-10-01',
+        from: '2026-10-01',
+        to: '2026-10-04',
+        counts: { onTime: 2, late: 0, absent: 0, leave: 0 },
+      },
+      {
+        key: '2026-10-05',
+        from: '2026-10-05',
+        to: '2026-10-09',
+        counts: { onTime: 1, late: 1, absent: 1, leave: 1 },
+      },
+    ],
+    totals: { onTime: 3, late: 1, absent: 1, leave: 1 },
+    ...overrides,
+  };
+}
+
+/** A company of two in two departments, for the Attendance Reports page. */
+export function buildAttendanceReport(overrides: Partial<AttendanceReport> = {}): AttendanceReport {
+  const imran = buildAttendanceScore().employee;
+  const mukta = {
+    ...imran,
+    id: '22222222-2222-4222-8222-222222222222',
+    employeeId: 'EMP-0003',
+    employeeCode: 'BLT-0003',
+    firstName: 'Mukta',
+    lastName: 'Rahman',
+    fullName: 'Mukta Rahman',
+    department: 'Engineering',
+  };
+
+  return {
+    period: 'THIS_MONTH',
+    from: '2026-10-01',
+    to: '2026-10-09',
+    step: 'WEEK',
+    employeeCount: 2,
+    totals: { onTime: 10, late: 4, absent: 1, leave: 1 },
+    buckets: buildAttendanceCurve().buckets,
+    departments: [
+      {
+        departmentId: 'dep-design',
+        name: 'Design',
+        employeeCount: 1,
+        counts: { onTime: 6, late: 0, absent: 0, leave: 1 },
+      },
+      {
+        departmentId: 'dep-eng',
+        name: 'Engineering',
+        employeeCount: 1,
+        counts: { onTime: 4, late: 4, absent: 1, leave: 0 },
+      },
+    ],
+    employees: [
+      { employee: imran, counts: { onTime: 6, late: 0, absent: 0, leave: 1 }, onTimeRate: 100 },
+      { employee: mukta, counts: { onTime: 4, late: 4, absent: 1, leave: 0 }, onTimeRate: 44 },
+    ],
+    ...overrides,
+  };
+}
+
+/**
  * One deduction on a score as calculated: `count` of them at `pointsEach`. Pass `now` for
  * one an administrator has adjusted.
  */
@@ -540,6 +635,8 @@ export function mockApi(options: MockOptions = {}): void {
     '/dashboard/team': buildTeamDashboard(),
     '/attendance/workforce': buildDashboard().workforce,
     '/attendance/score': buildAttendanceScore(),
+    '/attendance/curve/me': buildAttendanceCurve(),
+    '/attendance/reports': buildAttendanceReport(),
     // Only ever fetched by somebody who may read everybody's attendance; the tests about
     // who that is override it or assert the request was never made.
     '/attendance/today': buildTodayOverview(),

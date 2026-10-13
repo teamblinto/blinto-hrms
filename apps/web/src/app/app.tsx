@@ -5,6 +5,7 @@ import { ToastProvider } from '@/components/ui/toast-provider';
 import { AnnouncementsPage } from '@/features/announcements/announcements-page';
 import { AttendancePage } from '@/features/attendance/attendance-page';
 import { AttendanceScoresPage } from '@/features/attendance/attendance-scores-page';
+import { AttendanceReportsPage } from '@/features/attendance-reports/attendance-reports-page';
 import { LoginPage } from '@/features/auth/login-page';
 import { CalendarPage } from '@/features/calendar/calendar-page';
 import { EventsPage } from '@/features/calendar/events-page';
@@ -58,6 +59,7 @@ export function App(): React.JSX.Element {
             */}
             <Route element={<RequireRole requires={['attendance:read:any']} />}>
               <Route path={ROUTES.attendanceScores} element={<AttendanceScoresPage />} />
+              <Route path={ROUTES.attendanceReports} element={<AttendanceReportsPage />} />
             </Route>
             {/* The history opens to a manager, scoped by the server to their reports. */}
             <Route element={<RequireRole requires={['leave:approve:reports']} />}>

@@ -17,6 +17,7 @@ import {
   useTeamDashboard,
   useTodayOverview,
 } from '@/data/queries';
+import { AttendanceCurveCard } from '@/features/attendance-curve/attendance-curve-card';
 import { can } from '@/features/auth/permissions';
 import { useCurrentUser } from '@/features/auth/session-context';
 import { WelcomeCard } from '@/features/onboarding/welcome-card';
@@ -240,23 +241,23 @@ export function DashboardPage(): React.JSX.Element {
       {overview.data ? <TodayOverviewSection overview={overview.data} /> : null}
 
       {/*
-        The two monthly scores, side by side.
+        The attendance curve, then the two monthly scores.
 
-        Two columns because they are two halves of one question -- how the month went -- and
-        a reader comparing them should not have to scroll between the answers. Both run to
-        100 and stop at 0, so the columns read on one scale. Below `md` they stack, and
-        either renders alone while the other is still loading rather than holding the row.
+        Mobile first: one column, curve on top, because it is the fuller answer to "how is my
+        attendance going" and the scores are its summary. On a tablet the curve takes the
+        width and the two scores sit side by side beneath it; on a wide screen the curve
+        takes the left half and the scores stack in the right. Either score renders alone
+        while the other is still loading rather than holding the row.
       */}
-      {myScore.data || myLeaveScore.data ? (
-        <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
-          {myScore.data ? (
-            <AttendanceScoreCard score={myScore.data} seesEveryone={seesWorkforceAttendance} />
-          ) : null}
-          {myLeaveScore.data ? (
-            <LeaveScoreCard score={myLeaveScore.data} seesEveryone={seesEveryonesLeave} />
-          ) : null}
-        </div>
-      ) : null}
+      <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
+        <AttendanceCurveCard className="md:col-span-2 xl:col-span-1 xl:row-span-2" />
+        {myScore.data ? (
+          <AttendanceScoreCard score={myScore.data} seesEveryone={seesWorkforceAttendance} />
+        ) : null}
+        {myLeaveScore.data ? (
+          <LeaveScoreCard score={myLeaveScore.data} seesEveryone={seesEveryonesLeave} />
+        ) : null}
+      </div>
 
       {isAdministrator ? null : <QuickActions user={user} />}
 

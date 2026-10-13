@@ -1,4 +1,8 @@
 import type {
+  AttendanceCurve,
+  AttendanceReport,
+  AttendanceReportFilters,
+  CurvePeriod,
   EmployeeType,
   EntitlementRunSummary,
   Announcement,
@@ -100,6 +104,21 @@ export const authApi = {
   /** Adds a first password to an account that has only ever used Google. */
   setPassword: (newPassword: string): Promise<AuthenticatedUser> =>
     apiRequest('/auth/set-password', { method: 'POST', body: { newPassword } }),
+};
+
+/**
+ * The attendance curve. Your own on the dashboard; anybody's, and the company-wide report,
+ * for HR and administrators.
+ */
+export const attendanceCurveApi = {
+  mine: (period: CurvePeriod): Promise<AttendanceCurve> =>
+    apiRequest('/attendance/curve/me', { query: { period } }),
+
+  forEmployee: (userId: string, period: CurvePeriod): Promise<AttendanceCurve> =>
+    apiRequest(`/attendance/curve/users/${userId}`, { query: { period } }),
+
+  report: (filters: AttendanceReportFilters): Promise<AttendanceReport> =>
+    apiRequest('/attendance/reports', { query: { ...filters } }),
 };
 
 export const attendanceApi = {
@@ -712,6 +731,10 @@ export const exportsApi = {
 
   calendar: (from: string, to: string): Promise<void> =>
     downloadFile('/calendar/export', { from, to }),
+
+  /** The Attendance Reports employee table, with the same filters as the page. */
+  attendanceReport: (filters: AttendanceReportFilters): Promise<void> =>
+    downloadFile('/attendance/reports/export', { ...filters }),
 };
 
 export interface LeaveTypeBody {

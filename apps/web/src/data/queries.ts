@@ -7,6 +7,10 @@ import {
 } from '@tanstack/react-query';
 
 import type {
+  AttendanceCurve,
+  AttendanceReport,
+  AttendanceReportFilters,
+  CurvePeriod,
   ApiKey,
   ApproveSignupInput,
   AuthenticatedUser,
@@ -43,6 +47,7 @@ import {
   announcementsApi,
   apiKeysApi,
   attendanceApi,
+  attendanceCurveApi,
   calendarApi,
   configurationApi,
   onboardingApi,
@@ -135,6 +140,37 @@ export function useTodayOverview(enabled = true): UseQueryResult<TodayOverview> 
  * Held for a few minutes: it moves when a day is recorded or corrected, neither of which
  * happens while somebody is reading their own card.
  */
+/**
+ * An attendance curve: your own with no employee, or a colleague's with one.
+ *
+ * Kept a minute, like the scores it sits beside: a curve is a period's history, and the only
+ * day that can still change is today.
+ */
+export function useAttendanceCurve(
+  period: CurvePeriod,
+  userId?: string,
+): UseQueryResult<AttendanceCurve> {
+  return useQuery({
+    queryKey: [...queryKeys.attendance, 'curve', userId ?? 'me', period],
+    queryFn: () =>
+      userId ? attendanceCurveApi.forEmployee(userId, period) : attendanceCurveApi.mine(period),
+    staleTime: 60_000,
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** The Attendance Reports page, for one set of filters. HR and administrators only. */
+export function useAttendanceReport(
+  filters: AttendanceReportFilters,
+): UseQueryResult<AttendanceReport> {
+  return useQuery({
+    queryKey: [...queryKeys.attendance, 'report', filters],
+    queryFn: () => attendanceCurveApi.report(filters),
+    staleTime: 60_000,
+    placeholderData: (previous) => previous,
+  });
+}
+
 export function useMyAttendanceScore(month?: string): UseQueryResult<AttendanceScore> {
   return useAttendanceScore(undefined, month);
 }

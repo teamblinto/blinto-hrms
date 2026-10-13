@@ -16,6 +16,8 @@ import navPermissionsActive from '@/assets/icons/nav-permissions-active.svg';
 import navPermissions from '@/assets/icons/nav-permissions.svg';
 import navPollsActive from '@/assets/icons/nav-polls-active.svg';
 import navPolls from '@/assets/icons/nav-polls.svg';
+import navReportsActive from '@/assets/icons/nav-reports-active.svg';
+import navReports from '@/assets/icons/nav-reports.svg';
 import navTeamOperationsActive from '@/assets/icons/nav-team-operations-active.svg';
 import navTeamOperations from '@/assets/icons/nav-team-operations.svg';
 import navWorkforceActive from '@/assets/icons/nav-workforce-active.svg';
@@ -42,6 +44,8 @@ export const ROUTES = {
    * their own day, while the organisation's is a list somebody sits down with.
    */
   attendanceScores: '/attendance-scores',
+  /** On time, late, absent and leave across the company. HR and administrators. */
+  attendanceReports: '/attendance-reports',
   calendar: '/calendar',
   dashboard: '/dashboard',
   /**
@@ -163,6 +167,13 @@ const NAV_ITEMS: NavItem[] = [
     icon: navAttendance,
     label: 'Attendance',
     to: ROUTES.attendance,
+  },
+  {
+    activeIcon: navReportsActive,
+    icon: navReports,
+    label: 'Attendance Reports',
+    requires: 'attendance:read:any',
+    to: ROUTES.attendanceReports,
   },
   {
     activeIcon: navWorkforceActive,
