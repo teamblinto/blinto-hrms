@@ -54,6 +54,7 @@ import {
   businessTime,
   compareClockMinute,
   datesBetween,
+  instantAt,
   isoWeekday,
 } from '../../common/time/business-date';
 import {
@@ -1345,6 +1346,107 @@ export class AttendanceService {
         firstClockInAt: changes.firstClockInAt?.toISOString() ?? null,
         lastClockOutAt: changes.lastClockOutAt?.toISOString() ?? null,
       },
+    });
+
+    return toAttendanceDay(await this.records.findOneOrFail({ where: { id: recordId } }));
+  }
+
+  /**
+   * Sets the time somebody clocked in on a day, on their behalf.
+   *
+   * For HR, or whoever holds the capability: a badge forgotten at the door, a phone that
+   * would not connect. The day is judged again against the rules in force *that* day, so
+   * moving 9:40 to 9:05 turns a late arrival into an on-time one exactly as if they had
+   * clocked in then. The first work session moves with it, so the hours worked stay true;
+   * a day with nothing recorded gets its clock-in and no hours, which the employee's own
+   * clock-out -- or a later correction -- completes.
+   *
+   * No reason is asked for, by request. The audit log keeps the before and after, and who.
+   */
+  async adjustClockIn(
+    userId: string,
+    date: string,
+    time: string,
+    actorUserId: string,
+  ): Promise<AttendanceDay> {
+    const timezone = await this.settings.timezone();
+    const today = businessDate(timezone);
+
+    if (date > today) {
+      throw new BadRequestException({
+        code: 'CLOCK_IN_IN_FUTURE',
+        message: 'A clock-in can be adjusted for today or an earlier day only.',
+      });
+    }
+
+    const at = instantAt(date, time, timezone);
+
+    if (at.getTime() > Date.now()) {
+      throw new BadRequestException({
+        code: 'CLOCK_IN_IN_FUTURE',
+        message: 'That time has not come yet today.',
+      });
+    }
+
+    // 404 for somebody who does not exist or has been removed, before anything is written.
+    const user = await this.users.getById(userId);
+
+    const recordId = await this.dataSource.transaction(async (manager) => {
+      const record = await this.ensureRecord(manager, userId, date);
+      // Taken now, before anything changes, so the audit entry says what the day was.
+      const before = {
+        date,
+        firstClockInAt: record.firstClockInAt?.toISOString() ?? null,
+        attendanceStatus: record.attendanceStatus,
+      };
+      const sessions = manager.getRepository(AttendanceSessionEntity);
+      const first = await sessions.findOne({
+        where: { attendanceRecordId: record.id },
+        order: { startedAt: 'ASC' },
+      });
+
+      // Otherwise the first session would end before it began, and its hours go negative.
+      if (first?.endedAt && at.getTime() >= first.endedAt.getTime()) {
+        throw new BadRequestException({
+          code: 'CLOCK_IN_AFTER_CLOCK_OUT',
+          message: `The clock-in has to be before the first clock-out that day, ${businessTime(timezone, first.endedAt).slice(0, 5)}.`,
+        });
+      }
+
+      const policyVersion = await this.users.resolvePolicyVersion(user, date, manager);
+      const attendanceStatus = policyVersion
+        ? classifyArrival(`${time}:00`, policyVersion.onTimeUntil, policyVersion.bufferUntil)
+        : null;
+
+      await manager.getRepository(AttendanceRecordEntity).update(
+        { id: record.id },
+        {
+          firstClockInAt: at,
+          policyVersionId: policyVersion?.id ?? null,
+          attendanceStatus,
+          requiresReview: false,
+        },
+      );
+
+      if (first) {
+        await sessions.update({ id: first.id }, { startedAt: at });
+      }
+
+      await this.recalculate(manager, record.id);
+
+      await this.audit.record(
+        {
+          actorUserId,
+          action: AuditAction.ATTENDANCE_CORRECTED,
+          entityType: 'attendance_record',
+          entityId: record.id,
+          oldValues: before,
+          newValues: { date, firstClockInAt: at.toISOString(), attendanceStatus },
+        },
+        manager,
+      );
+
+      return record.id;
     });
 
     return toAttendanceDay(await this.records.findOneOrFail({ where: { id: recordId } }));

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import navAttendance from '@/assets/icons/nav-attendance.svg';
@@ -9,6 +10,7 @@ import scoreChart from '@/assets/icons/score-chart.svg';
 import { ROUTES } from '@/app/navigation';
 import { Icon } from '@/components/ui/icon';
 import type { CurrentUser } from '@/data/types';
+import { AdjustClockInDialog } from '@/features/attendance/adjust-clock-in-dialog';
 import { can } from '@/features/auth/permissions';
 import { cn } from '@/lib/cn';
 
@@ -18,6 +20,8 @@ interface QuickAction {
   /** Tailwind background for the round icon chip. */
   chipClassName: string;
   to: string;
+  /** Opens a dialog in place instead of going to `to`. */
+  dialog?: 'ADJUST_CLOCK_IN';
   /** The primary action, drawn with a brand border. Exactly one is marked. */
   primary?: boolean;
 }
@@ -35,7 +39,8 @@ interface QuickAction {
  * whoever may open the directory, Polls for everybody else.
  *
  * An administrator's dashboard adds two more, Attendance Scores and Leave Scores, in place of
- * the personal score cards that would otherwise have linked to those lists.
+ * the personal score cards that would otherwise have linked to those lists. Whoever may
+ * correct attendance also gets Adjust Clock-in, which opens its dialog in place.
  */
 function actionsFor(user: Pick<CurrentUser, 'permissions'>, withScores: boolean): QuickAction[] {
   const shared: QuickAction[] = [
@@ -91,6 +96,23 @@ function actionsFor(user: Pick<CurrentUser, 'permissions'>, withScores: boolean)
       ]
     : [];
 
+  /*
+   * Setting somebody's clock-in, for whoever may correct attendance -- HR by default, and
+   * anybody an administrator grants it to. A dialog rather than a page: it is three fields,
+   * and the person doing it is usually in the middle of something else.
+   */
+  const corrections: QuickAction[] = can(user, 'attendance:correct')
+    ? [
+        {
+          chipClassName: 'bg-brand-650',
+          icon: navAttendance,
+          label: 'Adjust Clock-in',
+          to: ROUTES.dashboard,
+          dialog: 'ADJUST_CLOCK_IN',
+        },
+      ]
+    : [];
+
   return [
     ...shared,
     can(user, 'user:list')
@@ -101,6 +123,7 @@ function actionsFor(user: Pick<CurrentUser, 'permissions'>, withScores: boolean)
           to: ROUTES.workforce,
         }
       : { chipClassName: 'bg-accent-500', icon: navPolls, label: 'Polls', to: ROUTES.polls },
+    ...corrections,
     ...scores,
   ];
 }
@@ -119,6 +142,7 @@ export function QuickActions({
 }: QuickActionsProps): React.JSX.Element {
   const navigate = useNavigate();
   const actions = actionsFor(user, withScores);
+  const [dialog, setDialog] = useState<QuickAction['dialog'] | null>(null);
 
   return (
     <section
@@ -151,7 +175,13 @@ export function QuickActions({
           <button
             key={action.label}
             type="button"
-            onClick={() => void navigate(action.to)}
+            onClick={() => {
+              if (action.dialog) {
+                setDialog(action.dialog);
+              } else {
+                void navigate(action.to);
+              }
+            }}
             className={cn(
               'group flex items-center gap-2 rounded-xl border bg-white px-2.5 py-3 text-left shadow-card sm:gap-2.5 sm:pr-3 sm:pl-4',
               'transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-card-hover',
@@ -199,6 +229,10 @@ export function QuickActions({
           </button>
         ))}
       </div>
+
+      {dialog === 'ADJUST_CLOCK_IN' ? (
+        <AdjustClockInDialog onClose={() => setDialog(null)} />
+      ) : null}
     </section>
   );
 }

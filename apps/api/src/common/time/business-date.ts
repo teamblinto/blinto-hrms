@@ -47,6 +47,55 @@ export function businessTime(timezone: string, at: Date = new Date()): string {
 }
 
 /**
+ * The instant a business date and clock time name in a timezone: `2026-10-14`, `09:15`,
+ * `Asia/Dhaka` is 03:15 UTC that day.
+ *
+ * Found by taking the wall time as if it were UTC and correcting by the zone's offset at
+ * that guess -- twice, so a guess that landed on the far side of a daylight-saving change
+ * settles on the right offset.
+ */
+export function instantAt(date: string, time: string, timezone: string): Date {
+  const [year = 1970, month = 1, day = 1] = date.split('-').map(Number);
+  const [hour = 0, minute = 0] = time.split(':').map(Number);
+  const wall = Date.UTC(year, month - 1, day, hour, minute);
+  let guess = wall;
+
+  for (let pass = 0; pass < 2; pass += 1) {
+    guess = wall - zoneOffset(timezone, new Date(guess));
+  }
+
+  return new Date(guess);
+}
+
+/** How far a timezone's clock is ahead of UTC at an instant, in milliseconds. */
+function zoneOffset(timezone: string, at: Date): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .formatToParts(at)
+      .map((part) => [part.type, part.value]),
+  );
+  const asIfUtc = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour),
+    Number(parts.minute),
+    Number(parts.second),
+  );
+
+  return asIfUtc - Math.floor(at.getTime() / 1000) * 1000;
+}
+
+/**
  * ISO weekday for a `YYYY-MM-DD` business date, 1 = Monday through 7 = Sunday.
  *
  * The date is read at midday UTC so that neither end of any timezone offset can push it

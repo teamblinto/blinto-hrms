@@ -80,6 +80,15 @@ export class CorrectAttendanceDto {
   note?: string;
 }
 
+export class AdjustClockInDto {
+  @ApiProperty({
+    example: '09:05',
+    description: 'The clock-in time, `HH:MM` on a 24-hour clock, in the office’s timezone.',
+  })
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'time must be HH:MM on a 24-hour clock' })
+  time!: string;
+}
+
 export class ScoreQueryDto {
   /** Whose score. Omitted means the caller's own, which needs no extra capability. */
   @ApiPropertyOptional({ format: 'uuid' })

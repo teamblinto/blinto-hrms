@@ -127,6 +127,16 @@ export const attendanceApi = {
    */
   historyFor: (userId: string, from: string, to: string): Promise<AttendanceDay[]> =>
     apiRequest(`/attendance/users/${userId}`, { query: { from, to } }),
+
+  /**
+   * Sets when an employee clocked in on a day, `HH:MM` in the office's timezone. For whoever
+   * holds `attendance:correct`; the day is judged on time, in grace, or late again.
+   */
+  adjustClockIn: (userId: string, date: string, time: string): Promise<AttendanceDay> =>
+    apiRequest(`/attendance/users/${userId}/days/${date}/clock-in`, {
+      method: 'PUT',
+      body: { time },
+    }),
 };
 
 export interface CreateLeaveRequestBody {

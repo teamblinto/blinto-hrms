@@ -382,6 +382,23 @@ export function useEmployeeBalances(userId: string, enabled = true) {
   });
 }
 
+/**
+ * Sets an employee's clock-in on a day. Their history, the scores, the curve and the
+ * dashboard all read that day, so all of them are refreshed.
+ */
+export function useAdjustClockIn() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ date, time, userId }: { userId: string; date: string; time: string }) =>
+      attendanceApi.adjustClockIn(userId, date, time),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.attendance });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
 export function useEmployeeAttendance(userId: string, from: string, to: string, enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.attendance, 'history', userId, from, to],
