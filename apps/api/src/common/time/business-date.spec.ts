@@ -4,6 +4,7 @@ import {
   businessTime,
   compareClockMinute,
   datesBetween,
+  instantAt,
   isoWeekday,
   leaveYearOf,
 } from './business-date';
@@ -82,5 +83,32 @@ describe('business dates', () => {
     expect(compareClockMinute('08:46:00', '08:45:00')).toBe(1);
     expect(compareClockMinute('08:46:59', '08:45:00')).toBe(1);
     expect(compareClockMinute('09:15:00', '08:45:00')).toBe(30);
+  });
+});
+
+describe('the instant a wall-clock time names', () => {
+  it('reads the time in the office’s own timezone', () => {
+    // Dhaka is six hours ahead of UTC all year.
+    expect(instantAt('2026-10-14', '09:15', DHAKA).toISOString()).toBe('2026-10-14T03:15:00.000Z');
+  });
+
+  it('crosses back into the previous UTC day for an early clock-in', () => {
+    expect(instantAt('2026-10-14', '04:30', DHAKA).toISOString()).toBe('2026-10-13T22:30:00.000Z');
+  });
+
+  it('follows daylight saving where a zone has it', () => {
+    expect(instantAt('2026-01-15', '09:00', 'Europe/London').toISOString()).toBe(
+      '2026-01-15T09:00:00.000Z',
+    );
+    expect(instantAt('2026-07-15', '09:00', 'Europe/London').toISOString()).toBe(
+      '2026-07-15T08:00:00.000Z',
+    );
+  });
+
+  it('reads back as the same date and time it was given', () => {
+    const at = instantAt('2026-10-14', '23:59', DHAKA);
+
+    expect(businessDate(DHAKA, at)).toBe('2026-10-14');
+    expect(businessTime(DHAKA, at)).toBe('23:59:00');
   });
 });

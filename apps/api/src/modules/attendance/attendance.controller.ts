@@ -45,6 +45,7 @@ import { AttendanceService } from './attendance.service';
 import {
   AttendanceExportDto,
   AttendanceRangeDto,
+  AdjustClockInDto,
   CorrectAttendanceDto,
   LateReportDto,
   PunctualityQueryDto,
@@ -371,6 +372,22 @@ export class AttendanceController {
     @CurrentUser() actor: RequestUser,
   ): Promise<AttendanceDay> {
     return this.attendance.markAbsence(userId, assertIsoDate(date), actor, dto.note);
+  }
+
+  @Put('users/:userId/days/:date/clock-in')
+  @Permissions(Permission.ATTENDANCE_CORRECT)
+  @ApiOperation({
+    summary: 'Set when an employee clocked in on a day (HR, or whoever is granted it)',
+    description:
+      'Today or an earlier day. The day is judged again as on time, within grace, or late by the rules in force that day, and the first work session moves with it. No reason is needed; the audit log keeps the before and after.',
+  })
+  adjustClockIn(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Param('date') date: string,
+    @Body() dto: AdjustClockInDto,
+    @CurrentUser('id') actorUserId: string,
+  ): Promise<AttendanceDay> {
+    return this.attendance.adjustClockIn(userId, assertIsoDate(date), dto.time, actorUserId);
   }
 
   @Delete('users/:userId/absences/:date')

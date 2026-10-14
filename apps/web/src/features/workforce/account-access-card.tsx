@@ -1,5 +1,5 @@
 import type { AuthenticatedUser, Role as ApiRole } from '@repo/types';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { ROUTES } from '@/app/navigation';
@@ -53,7 +53,6 @@ export function AccountAccessCard({
   const remove = useRemoveEmployee();
   const restore = useRestoreEmployee();
 
-  const hintId = useId();
   const [level, setLevel] = useState<ApiRole>(person.role);
   const [confirming, setConfirming] = useState(false);
   const [purging, setPurging] = useState(false);
@@ -230,14 +229,8 @@ export function AccountAccessCard({
           {mayManageLevel ? (
             <div className="flex flex-col gap-2">
               {/*
-                The hint is deliberately outside this row.
-                *
-                `items-end` aligns to each child's bottom edge, and a `Field` carrying a
-                hint ends at the hint -- so Save used to sit level with the explanatory
-                text rather than with the control it applies to. Lifting the hint out of
-                the row makes the select's own bottom edge the thing Save aligns to, and
-                `size="md"` gives the button the same vertical padding as the select, so
-                the two match in height rather than merely sharing a baseline.
+                `items-end` lines Save up with the bottom of the select, and `size="md"` gives
+                the button the select's own height, so the two read as one row.
               */}
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                 {/*
@@ -252,7 +245,6 @@ export function AccountAccessCard({
                       {...props}
                       // Field only wires up its own hint, and this one lives outside it, so
                       // the association is made here rather than lost.
-                      aria-describedby={hintId}
                       value={level}
                       onChange={(event) => setLevel(event.target.value as ApiRole)}
                       options={levels.map(({ value, label }) => ({ value, label }))}
@@ -276,9 +268,6 @@ export function AccountAccessCard({
                   {updateRole.isPending ? 'Saving…' : 'Save'}
                 </Button>
               </div>
-              <p id={hintId} className="text-xs leading-relaxed text-ink-500">
-                {levels.find((option) => option.value === level)?.summary}
-              </p>
             </div>
           ) : null}
 

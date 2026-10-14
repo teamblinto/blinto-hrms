@@ -13,22 +13,10 @@ import type { Role } from '@/data/types';
  * everything here is labelled "access level" instead -- two fields both called role, one of
  * which grants power, is how somebody ends up an administrator by accident.
  */
-export const ACCESS_LEVELS: readonly { value: ApiRole; label: string; summary: string }[] = [
-  {
-    value: 'ADMIN',
-    label: 'Admin — full access, manage accounts',
-    summary: 'Everything HR can do, plus access levels, suspensions, and organisation settings.',
-  },
-  {
-    value: 'HR',
-    label: 'HR — approve leave, correct attendance',
-    summary: 'Runs the workforce: approvals, attendance corrections, leave, and announcements.',
-  },
-  {
-    value: 'EMPLOYEE',
-    label: 'Employee — own records only',
-    summary: 'Their own attendance and leave, and the shared calendar.',
-  },
+export const ACCESS_LEVELS: readonly { value: ApiRole; label: string }[] = [
+  { value: 'ADMIN', label: 'Admin' },
+  { value: 'HR', label: 'HR' },
+  { value: 'EMPLOYEE', label: 'Employee' },
 ];
 
 /**
