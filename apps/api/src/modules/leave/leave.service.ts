@@ -3027,12 +3027,10 @@ export class LeaveService {
       }
 
       const today = await this.today();
-      const users = await manager
-        .getRepository(UserEntity)
-        .find({
-          where: { id: In([retained.userId, ...locked.map((row) => row.userId)]) },
-          relations: { team: true },
-        });
+      const users = await manager.getRepository(UserEntity).find({
+        where: { id: In([retained.userId, ...locked.map((row) => row.userId)]) },
+        relations: { team: true },
+      });
       const teamOf = (userId: string): string | null => {
         const user = users.find((candidate) => candidate.id === userId);
 
