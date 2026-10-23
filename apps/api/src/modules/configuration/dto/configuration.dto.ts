@@ -90,7 +90,11 @@ export class LeavePolicyTierDto {
  */
 const POLICY_FIELDS_DESCRIPTION = {
   autoApproval:
-    'ALWAYS approves every request on the spot (sick leave). BY_NOTICE measures each request against policyTiers. NEVER sends every request to a manager, which is the default.',
+    'How requests are measured against the notice policy. Every request waits for HR whatever this says. ALWAYS is in policy however short the notice (sick leave). BY_NOTICE measures each request against policyTiers. NEVER is not assessed, which is the default.',
+  monthlyLimitDays:
+    'The most days of this type one employee may request per calendar month, pending and approved together. Null for no cap. Casual leave is 2.',
+  halfDayFundingOrder:
+    'Where this type sits in the order half days are paid from (1 pays first), or null when it does not allow half days. Casual leave is 1, Annual Leave 2.',
   policyTiers:
     'Length bands, shortest first, read only for BY_NOTICE. A request longer than every band always needs a decision.',
   requiresHandover:
@@ -189,6 +193,29 @@ export class CreateLeaveTypeDto {
   @IsOptional()
   @IsBoolean()
   requiresHandover?: boolean;
+  @ApiPropertyOptional({
+    example: 2,
+    nullable: true,
+    description: POLICY_FIELDS_DESCRIPTION.monthlyLimitDays,
+  })
+  @IsOptional()
+  @ValidateIf((dto: { monthlyLimitDays?: number | null }) => dto.monthlyLimitDays !== null)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.5)
+  @Max(31)
+  monthlyLimitDays?: number | null;
+
+  @ApiPropertyOptional({
+    example: 1,
+    nullable: true,
+    description: POLICY_FIELDS_DESCRIPTION.halfDayFundingOrder,
+  })
+  @IsOptional()
+  @ValidateIf((dto: { halfDayFundingOrder?: number | null }) => dto.halfDayFundingOrder !== null)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  halfDayFundingOrder?: number | null;
 }
 
 export class UpdateLeaveTypeDto {
@@ -281,6 +308,29 @@ export class UpdateLeaveTypeDto {
   @IsOptional()
   @IsBoolean()
   requiresHandover?: boolean;
+  @ApiPropertyOptional({
+    example: 2,
+    nullable: true,
+    description: POLICY_FIELDS_DESCRIPTION.monthlyLimitDays,
+  })
+  @IsOptional()
+  @ValidateIf((dto: { monthlyLimitDays?: number | null }) => dto.monthlyLimitDays !== null)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.5)
+  @Max(31)
+  monthlyLimitDays?: number | null;
+
+  @ApiPropertyOptional({
+    example: 1,
+    nullable: true,
+    description: POLICY_FIELDS_DESCRIPTION.halfDayFundingOrder,
+  })
+  @IsOptional()
+  @ValidateIf((dto: { halfDayFundingOrder?: number | null }) => dto.halfDayFundingOrder !== null)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  halfDayFundingOrder?: number | null;
 }
 
 export class CreateHolidayDto {

@@ -993,12 +993,17 @@ export class UsersService {
     // Whether they decide leave themselves, which is what sends their own request past HR
     // to an administrator. Read from the effective capabilities rather than from the role,
     // so somebody granted `leave:approve` by hand is routed like the HR user they now are.
-    const decidesLeave = effectivePermissionsFor({
+    const permissions = effectivePermissionsFor({
       role: user.role,
       permissionOverrides: overrides,
-    }).includes(Permission.LEAVE_APPROVE);
+    });
 
-    return routeLeaveApproval(userId, user.managerUserId, decidesLeave);
+    return routeLeaveApproval(
+      userId,
+      user.managerUserId,
+      permissions.includes(Permission.LEAVE_APPROVE),
+      permissions.includes(Permission.PERMISSION_MANAGE),
+    );
   }
 
   /** Who is named as this person's manager, for the handover and the suggested dates. */

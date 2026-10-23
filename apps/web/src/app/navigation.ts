@@ -83,6 +83,8 @@ export const ROUTES = {
   profile: '/profile',
   settings: '/settings',
   teamOperations: '/team-operations',
+  /** Teams, which leave conflicts are judged within. */
+  teams: '/teams',
   workforce: '/workforce',
   /**
    * One employee's record, opened from the workforce table or the approval queue.
@@ -245,6 +247,17 @@ const NAV_ITEMS: NavItem[] = [
    * manager hands that manager an approval queue, so it is handed out like access rather
    * than like an employee detail -- and can be granted to HR from the permission editor.
    */
+  /*
+   * HR and administrators, who read everybody's leave: teams are what the leave conflict view
+   * groups by, so whoever reads it needs to see them. Editing needs `team:manage`.
+   */
+  {
+    activeIcon: navWorkforceActive,
+    icon: navWorkforce,
+    label: 'Teams',
+    requires: 'leave:read:any',
+    to: ROUTES.teams,
+  },
   {
     activeIcon: navManagersActive,
     icon: navManagers,

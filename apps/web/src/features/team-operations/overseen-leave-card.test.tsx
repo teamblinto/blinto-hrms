@@ -52,10 +52,6 @@ function renderTeamOperations(
       '/leave/requests/overseen': overseen,
       ...(first
         ? {
-            [`/leave/requests/${first.id}/handover`]: {
-              ...first,
-              handover: { done: true, markedBy: MANAGER_SUMMARY, markedAt: null },
-            },
             [`/leave/requests/${first.id}/propose-change`]: first,
             [`/leave/requests/${first.id}/propose-cancel`]: first,
           }
@@ -112,78 +108,61 @@ afterEach(() => {
 });
 
 describe('the leave a manager oversees', () => {
-  it('lists it with the handover answered in the row', async () => {
-    /*
-     * Leave that approved itself never passed through the queue, so this list is the only
-     * place a manager meets it -- and the handover is theirs to answer, so the answer is two
-     * radio buttons in the row rather than a dialog away.
-     */
+  it('lists it without any handover question: handover tracking is disabled', async () => {
     renderTeamOperations();
 
     const panel = await card();
 
     expect(within(panel).getByText('Imran Hossain')).toBeInTheDocument();
     expect(within(panel).getByText('By policy')).toBeInTheDocument();
-    expect(within(panel).getByRole('radio', { name: 'No' })).toBeChecked();
-    expect(within(panel).getByRole('radio', { name: 'Yes' })).not.toBeChecked();
+    expect(within(panel).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(panel).queryByText(/handed over/i)).not.toBeInTheDocument();
   });
 
-  it('records the handover with one click', async () => {
-    renderTeamOperations();
+  it('shows a half day as a half day, with its half', async () => {
+    renderTeamOperations([
+      buildLeaveRequest({
+        manager: MANAGER_SUMMARY,
+        durationType: 'HALF_DAY',
+        halfDayPeriod: 'SECOND_HALF',
+        requestedDays: 0.5,
+        startDate: '2026-12-21',
+        endDate: '2026-12-21',
+      }),
+    ]);
 
-    await userEvent.click(within(await card()).getByRole('radio', { name: 'Yes' }));
-
-    expect(await sentTo('/handover', 'PUT')).toEqual({ done: true });
+    expect(within(await card()).getByText('Half day · Second half (0.5 day)')).toBeInTheDocument();
   });
 
-  it('moves the dot as soon as it is clicked, before the server has answered', async () => {
-    /*
-     * The row is drawn from the list, and the list is not refetched until the save returns --
-     * so the answer used to sit unchanged for the length of a round trip, which on a control
-     * whose whole content is one of two words reads as a click that missed.
-     *
-     * The fixture never changes its answer: `/leave/requests/overseen` keeps returning the
-     * request with the handover unconfirmed however many times it is asked. So "Yes" being
-     * checked here can only be the answer the reader just gave.
-     */
-    renderTeamOperations();
-
-    const panel = await card();
-
-    await userEvent.click(within(panel).getByRole('radio', { name: 'Yes' }));
-
-    expect(within(panel).getByRole('radio', { name: 'Yes' })).toBeChecked();
-    expect(within(panel).getByRole('radio', { name: 'No' })).not.toBeChecked();
-  });
-
-  it('moves the dot in the dialog too, where nothing refetches it at all', async () => {
-    /*
-     * Worse here than in the row: the dialog is handed a copy of the request taken when it
-     * was opened, which no refetch replaces. The answer did not appear until the dialog was
-     * closed and opened again.
-     */
+  it('never asks about the handover in the dialog either', async () => {
     renderTeamOperations();
 
     await userEvent.click(within(await card()).getByRole('button', { name: 'Manage' }));
 
     const dialog = await screen.findByRole('dialog');
 
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Yes' }));
-
-    expect(within(dialog).getByRole('radio', { name: 'Yes' })).toBeChecked();
-    expect(within(dialog).getByRole('radio', { name: 'No' })).not.toBeChecked();
+    expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Work handed over')).not.toBeInTheDocument();
   });
 
-  it('says so when the type needs no handover', async () => {
-    // Sick leave: nobody can hand over work they did not know they would be missing.
+  it('offers nothing to change on leave that is already in the past', async () => {
     renderTeamOperations([
-      buildLeaveRequest({ manager: MANAGER_SUMMARY, leaveTypeName: 'Sick Leave', handover: null }),
+      buildLeaveRequest({
+        manager: MANAGER_SUMMARY,
+        lockState: 'HISTORICAL',
+        startDate: '2026-01-05',
+        endDate: '2026-01-06',
+      }),
     ]);
 
-    const panel = await card();
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Manage' }));
 
-    expect(within(panel).getByText('Not needed')).toBeInTheDocument();
-    expect(within(panel).queryByRole('radio')).not.toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByText(/in the past, so it is read-only/)).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('button', { name: 'Suggest different dates' }),
+    ).not.toBeInTheDocument();
   });
 
   it('opens the manager’s controls, and sends a suggested change', async () => {
@@ -208,7 +187,7 @@ describe('the leave a manager oversees', () => {
     });
   });
 
-  it('gives the manager the handover and the dates, and no way to call the leave off', async () => {
+  it('gives the manager the dates, and no way to call the leave off', async () => {
     /*
      * The manager's whole remit now. Asking an employee to give granted days back is HR's,
      * and it is taken on Employee Leaves beside the decision it belongs with.
@@ -260,9 +239,8 @@ describe('the leave a manager oversees', () => {
 
   it('gives HR the list without the manager’s controls on somebody else’s report', async () => {
     /*
-     * HR is told about leave that approved itself; it is not put in charge of it. The row is
-     * there to read, and the handover radio is the manager's, so an HR user sees the answer
-     * but cannot give it.
+     * HR decides leave; suggesting other dates is the manager's. On somebody else's report HR
+     * sees the leave, and can only ask the employee to cancel it.
      */
     renderTeamOperations([buildLeaveRequest({ manager: MANAGER_SUMMARY })], HR);
 
@@ -274,18 +252,16 @@ describe('the leave a manager oversees', () => {
       within(dialog).queryByRole('button', { name: 'Suggest different dates' }),
     ).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
-    expect(within(dialog).getByText('Not confirmed')).toBeInTheDocument();
     // What HR does get on granted leave: the question, never the act.
     expect(
       within(dialog).getByRole('button', { name: 'Ask to cancel this leave' }),
     ).toBeInTheDocument();
   });
 
-  it('gives HR no handover controls even for somebody with no manager named', async () => {
+  it('lets HR ask to cancel even for somebody with no manager named', async () => {
     /*
-     * Nobody to hand work over to: the server publishes no handover for them, and HR is not
-     * a stand-in for a manager. Asking them to cancel is a different power and HR keeps it,
-     * because that one follows from deciding leave rather than from managing the person.
+     * Asking somebody to cancel follows from deciding leave rather than from managing the
+     * person, so HR keeps it whoever the manager is.
      */
     renderTeamOperations([buildLeaveRequest({ manager: null, handover: null })], HR);
 

@@ -48,14 +48,34 @@ describe('routing a leave request', () => {
     expect(routeLeaveApproval('hr-1', MANAGER, true)).toEqual({ to: 'ADMIN' });
   });
 
-  it('routes somebody set as their own manager to themselves', () => {
+  it('never lets an employee named as their own manager decide their own leave', () => {
+    /*
+     * Every request goes to HR. Somebody set as their own manager who is not an administrator
+     * is routed like everybody else -- otherwise their request would wait on themselves, and
+     * an employee holds no approval rights to answer it with.
+     */
+    expect(routeLeaveApproval(REPORT, REPORT, false)).toEqual({ to: 'HR' });
+    expect(mayDecide(admin('admin-1'), routeLeaveApproval(REPORT, REPORT, false), REPORT)).toBe(
+      true,
+    );
+    expect(mayDecide(hr('hr-1'), routeLeaveApproval(REPORT, REPORT, false), REPORT)).toBe(true);
+
+    // An HR user named as their own manager goes to an administrator, like any HR request.
+    expect(routeLeaveApproval('hr-1', 'hr-1', true)).toEqual({ to: 'ADMIN' });
+    expect(decidesOwn(routeLeaveApproval('hr-1', 'hr-1', true), 'hr-1')).toBe(false);
+  });
+
+  it('routes an administrator set as their own manager to themselves', () => {
     /*
      * How the organisation records the person nobody sits above, and the one case the
      * administrator rule cannot answer: that person is usually the only administrator, so
      * "another administrator" would be nobody at all. An administrator has to name them,
      * which makes it an appointment rather than a gap.
      */
-    expect(routeLeaveApproval(FOUNDER, FOUNDER, true)).toEqual({ to: 'SELF', userId: FOUNDER });
+    expect(routeLeaveApproval(FOUNDER, FOUNDER, true, true)).toEqual({
+      to: 'SELF',
+      userId: FOUNDER,
+    });
   });
 });
 
@@ -84,13 +104,13 @@ describe('who may decide', () => {
   it('refuses everybody their own request unless they were appointed to it', () => {
     expect(mayDecide(hr('hr-1'), routeLeaveApproval('hr-1', MANAGER, true), 'hr-1')).toBe(false);
     expect(mayDecide(employee(REPORT), ordinary, REPORT)).toBe(false);
-    expect(mayDecide(admin(FOUNDER), routeLeaveApproval(FOUNDER, FOUNDER, true), FOUNDER)).toBe(
-      true,
-    );
+    expect(
+      mayDecide(admin(FOUNDER), routeLeaveApproval(FOUNDER, FOUNDER, true, true), FOUNDER),
+    ).toBe(true);
   });
 
   it('does not let anybody else reach a self-managed person’s request', () => {
-    const route = routeLeaveApproval(FOUNDER, FOUNDER, true);
+    const route = routeLeaveApproval(FOUNDER, FOUNDER, true, true);
 
     expect(mayDecide(hr('hr-1'), route, FOUNDER)).toBe(false);
     expect(mayDecide(admin('admin-1'), route, FOUNDER)).toBe(false);
@@ -99,7 +119,7 @@ describe('who may decide', () => {
 
 describe('deciding your own request', () => {
   it('is allowed only for somebody named as their own manager', () => {
-    expect(decidesOwn(routeLeaveApproval(FOUNDER, FOUNDER, true), FOUNDER)).toBe(true);
+    expect(decidesOwn(routeLeaveApproval(FOUNDER, FOUNDER, true, true), FOUNDER)).toBe(true);
   });
 
   it('is refused for everybody else, HR and administrators included', () => {
@@ -112,7 +132,7 @@ describe('deciding your own request', () => {
     expect(decidesOwn(routeLeaveApproval('hr-1', null, true), 'hr-1')).toBe(false);
     expect(decidesOwn(ordinary, REPORT)).toBe(false);
     // And nobody reaches it by claiming somebody else's self-route.
-    expect(decidesOwn(routeLeaveApproval(FOUNDER, FOUNDER, true), MANAGER)).toBe(false);
+    expect(decidesOwn(routeLeaveApproval(FOUNDER, FOUNDER, true, true), MANAGER)).toBe(false);
   });
 });
 

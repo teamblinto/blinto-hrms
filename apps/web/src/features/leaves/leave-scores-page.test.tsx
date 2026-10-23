@@ -14,7 +14,7 @@ function renderScores(role: Role): void {
     routes: {
       '/leave/score': buildLeaveScore(),
       '/leave/scores': [
-        buildLeaveScore({ score: 60, missingHandoverCount: 2, unapprovedLeaveCount: 1 }),
+        buildLeaveScore({ score: 70, unapprovedLeaveCount: 1 }),
         buildLeaveScore({
           employee: {
             id: '22222222-2222-4222-8222-222222222222',
@@ -58,7 +58,7 @@ describe('everybody’s leave scores', () => {
     renderScores('HR');
 
     expect(await screen.findByText('Imran Hossain')).toBeInTheDocument();
-    expect(screen.getByText('60')).toBeInTheDocument();
+    expect(screen.getByText('70')).toBeInTheDocument();
     expect(screen.getByText('Nusrat Jahan')).toBeInTheDocument();
     expect(screen.getByText('100')).toBeInTheDocument();
   });

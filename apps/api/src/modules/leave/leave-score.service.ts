@@ -6,7 +6,7 @@ import { Between, In, Repository } from 'typeorm';
 
 import { businessDate } from '../../common/time/business-date';
 import { LeaveRequestEntity } from '../../database/entities';
-import { LeavePolicyVerdict, LeaveRequestStatus } from '../../database/enums';
+import { LeaveRequestStatus } from '../../database/enums';
 import { monthOf, monthRange } from '../attendance/attendance-score';
 import { AttendanceService } from '../attendance/attendance.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
@@ -24,9 +24,9 @@ import {
   leaveCriteria,
   MINIMUM_SCORE,
   type ScorableLeave,
+  scorableLeave,
   STARTING_SCORE,
 } from './leave-score';
-import { hasDistinctManager } from './handover-state';
 
 /**
  * The leave score: how a month's leave was asked for and handed over, out of 100.
@@ -102,18 +102,9 @@ export class LeaveScoreService {
   ): Promise<LeaveScore> {
     const taken = await this.takenWithoutApproval(employee.id, leaves);
 
-    const scorable: ScorableLeave[] = leaves.map((leave) => ({
-      outOfPolicy: leave.policyVerdict === LeavePolicyVerdict.OUT_OF_POLICY,
-      // The same rule the request itself publishes: no question, and so no deduction, for
-      // a type that needs no handover, leave never approved, or somebody with no manager.
-      handoverDone:
-        leave.status === LeaveRequestStatus.APPROVED &&
-        leave.leaveType.requiresHandover &&
-        hasDistinctManager(leave)
-          ? leave.handoverDone
-          : null,
-      takenWithoutApproval: taken.has(leave.id),
-    }));
+    const scorable: ScorableLeave[] = leaves.map((leave) =>
+      scorableLeave(leave, taken.has(leave.id)),
+    );
 
     const counts = countLeaveMonth(scorable);
     // `score` after any administrator override; `calculatedScore` the calculation alone.

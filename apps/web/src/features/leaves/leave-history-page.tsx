@@ -21,6 +21,7 @@ import {
   useLeaveSummary,
   useLeaveTypes,
   usePendingLeaveRequests,
+  useTeamConflicts,
 } from '@/data/queries';
 import type { LeaveRequest } from '@/data/types';
 import { can } from '@/features/auth/permissions';
@@ -32,8 +33,10 @@ import { groupByFilingDay } from './leave-day-sections';
 import { LeaveExportButton } from './leave-export-button';
 import { LeaveOutcomeCards } from './leave-outcome-cards';
 import { LeaveRequestDialog } from './leave-request-dialog';
+import { describeDuration } from './leave-duration';
 import { PendingLeaveCard } from './pending-leave-card';
 import { LeaveStatusBadge } from './leave-status-badge';
+import { TeamConflictsCard } from './team-conflicts-card';
 
 const PAGE_SIZE = 20;
 
@@ -113,8 +116,14 @@ export function LeaveHistoryPage(): React.JSX.Element {
    * read it, and this is "what is waiting on you", scoped to who may decide it. A line
    * manager reads the table and has no queue at all -- the decision is HR's.
    */
-  const queue = usePendingLeaveRequests(can(user, 'leave:approve'));
+  const decidesLeave = can(user, 'leave:approve');
+  const queue = usePendingLeaveRequests(decidesLeave);
   const waiting = (queue.data ?? []).map(toTeamLeaveRequest);
+  /** Requests in a team conflict, so the queue can flag them before anybody clicks Approve. */
+  const conflicts = useTeamConflicts(decidesLeave);
+  const inConflict = new Set(
+    (conflicts.data ?? []).flatMap((group) => group.requests.map((entry) => entry.requestId)),
+  );
   const employees = useEmployees({ pageSize: 100 }, canPickEmployee);
   const leaveTypes = useLeaveTypes();
 
@@ -201,8 +210,28 @@ export function LeaveHistoryPage(): React.JSX.Element {
         Absent entirely when there is nothing waiting: a panel announcing that it has nothing
         to announce is a screenful between the reader and the filters below it.
       */}
+      {/*
+        Clashes first: a group of requests from one team on one date is a decision about the
+        group, and taking the queue below one row at a time is how two people end up approved.
+      */}
+      {decidesLeave ? (
+        <TeamConflictsCard
+          onOpenRequest={(id) => {
+            setOpenRequest(null);
+            setParams((next) => {
+              next.set('request', id);
+              return next;
+            });
+          }}
+        />
+      ) : null}
+
       {waiting.length > 0 ? (
-        <PendingLeaveCard requests={waiting} totalPending={waiting.length} />
+        <PendingLeaveCard
+          requests={waiting}
+          totalPending={waiting.length}
+          conflictIds={inConflict}
+        />
       ) : null}
 
       <Card className="flex flex-col gap-5 p-5 sm:p-6">
@@ -448,7 +477,9 @@ export function LeaveHistoryPage(): React.JSX.Element {
                     : `${formatLongDate(request.startDate)} – ${formatLongDate(request.endDate)}`}
                 </Td>
                 <Td label="Days" className="font-semibold text-ink-900 tabular-nums">
-                  {request.durationDays}
+                  {request.durationType === 'HALF_DAY'
+                    ? describeDuration(request)
+                    : request.durationDays}
                 </Td>
                 <Td label="Applied" className="text-ink-400">
                   {formatLongDate(request.appliedOn)}

@@ -148,6 +148,14 @@ export const Permission = {
   CONFIG_ATTENDANCE_POLICY: 'config:attendance-policy',
   /** Add, edit, or retire departments and designations. */
   CONFIG_ORGANIZATION: 'config:organization',
+  /**
+   * Create, rename and retire teams, and move employees between them.
+   *
+   * Separate from {@link Permission.CONFIG_ORGANIZATION}, which HR does not hold: teams are
+   * what leave conflicts are judged within, so keeping them current is day-to-day HR work
+   * rather than a decision about the organisation's structure.
+   */
+  TEAM_MANAGE: 'team:manage',
   /** Change the organisation's own details: its name, timezone, and the like. */
   CONFIG_SETTINGS: 'config:settings',
   /**
@@ -306,6 +314,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.CONFIG_LEAVE_TYPES,
     Permission.CONFIG_HOLIDAYS,
     Permission.CONFIG_ATTENDANCE_POLICY,
+    Permission.TEAM_MANAGE,
     Permission.ANNOUNCEMENT_MANAGE,
     Permission.POLL_MANAGE,
     Permission.EVENT_MANAGE,
@@ -552,6 +561,13 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
         label: 'Edit departments and designations',
         description: 'Add, rename, and retire the departments and job titles.',
         permissions: [Permission.CONFIG_ORGANIZATION],
+      },
+      {
+        id: 'organisation-teams',
+        label: 'Manage teams',
+        description:
+          'Create and retire teams and move employees between them. Leave conflicts are judged within a team.',
+        permissions: [Permission.TEAM_MANAGE],
       },
       {
         id: 'organisation-details',

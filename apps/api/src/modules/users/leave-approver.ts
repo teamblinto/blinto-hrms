@@ -45,16 +45,17 @@ export function routeLeaveApproval(
   requesterId: string,
   managerUserId: string | null,
   requesterDecidesLeave: boolean,
-): LeaveRoute {
-  /*
-   * Named as their own manager: theirs to decide.
+  /**
+   * Whether the requester is an administrator.
    *
-   * First, and above the administrator rule, because this is the case that rule cannot
-   * answer. The person nobody sits above is usually the only administrator, and routing
-   * their request to "another administrator" would leave it waiting on somebody who does
-   * not exist. Every other self-decision is still refused.
+   * Only an administrator named as their own manager decides their own leave: that is how the
+   * organisation records the person nobody sits above, who is usually the only administrator
+   * and would otherwise have nobody to ask. Anybody else named as their own manager is routed
+   * like everybody else -- every request goes to HR, and an employee never approves their own.
    */
-  if (managerUserId === requesterId) {
+  requesterIsAdministrator = false,
+): LeaveRoute {
+  if (managerUserId === requesterId && requesterIsAdministrator) {
     return { to: 'SELF', userId: requesterId };
   }
 

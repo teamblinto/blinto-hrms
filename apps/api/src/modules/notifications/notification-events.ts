@@ -17,7 +17,7 @@ export const NotificationEvent = {
   LEAVE_CANCELLED: 'notify.leave.cancelled',
   LEAVE_CANCELLATION_REQUESTED: 'notify.leave.cancellation.requested',
   LEAVE_CANCELLATION_DECIDED: 'notify.leave.cancellation.decided',
-  LEAVE_AUTO_APPROVED: 'notify.leave.auto-approved',
+  LEAVE_SUBMITTED: 'notify.leave.submitted',
   LEAVE_CHANGE_PROPOSED: 'notify.leave.change.proposed',
   LEAVE_CHANGE_ANSWERED: 'notify.leave.change.answered',
   ANNOUNCEMENT_PUBLISHED: 'notify.announcement.published',
@@ -30,6 +30,15 @@ export const NotificationEvent = {
   SIGNUP_REQUESTED: 'notify.signup.requested',
 } as const;
 
+/** Other members of the employee's team away on the same dates, as counts. */
+export interface LeaveTeamConflictSummary {
+  teamName: string;
+  approvedCount: number;
+  pendingCount: number;
+  /** The coordination warning, when somebody is already approved. */
+  message: string | null;
+}
+
 export interface LeaveRequestedEvent {
   requestId: string;
   userId: string;
@@ -38,23 +47,26 @@ export interface LeaveRequestedEvent {
   startDate: string;
   endDate: string;
   requestedDays: number;
+  /** Absent on older emitters; null when nobody else in the team is away. */
+  teamConflict?: LeaveTeamConflictSummary | null;
 }
 
 /**
- * The notice policy approved a request on the spot.
+ * The employee's own receipt for a request they just filed.
  *
- * News rather than a task: nobody has to do anything, which is exactly why the people who
- * would otherwise have decided it are told. Leave that needed nobody's agreement would be
- * invisible until somebody failed to turn up.
+ * Every request now waits for HR, and saying so in the bell -- with the balance it is
+ * expected to come out of, and any team conflict -- is what stops "submitted" being read as
+ * "approved".
  */
-export interface LeaveAutoApprovedEvent {
+export interface LeaveSubmittedEvent {
   requestId: string;
   userId: string;
-  employeeName: string;
   leaveTypeName: string;
   startDate: string;
   endDate: string;
   requestedDays: number;
+  chargedLeaveTypeName: string;
+  teamConflict: LeaveTeamConflictSummary | null;
 }
 
 /** A manager suggested different dates, and the employee has to answer. */
@@ -94,6 +106,8 @@ export interface LeaveDecidedEvent {
   reviewerId: string;
   reviewerName: string;
   comment?: string | null;
+  /** Set when a half day was paid from a different balance than the employee was shown. */
+  deductionNote?: string | null;
 }
 
 export interface LeaveCancelledEvent {

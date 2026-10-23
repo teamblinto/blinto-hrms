@@ -53,17 +53,10 @@ export function LeaveScoreCard({
     },
     {
       count: score.outOfPolicyRequestCount,
-      detail: 'filed with less notice than the policy asks',
+      detail: 'filed with less notice than the policy asks; cancelling one takes it back',
       key: 'late',
       label: score.outOfPolicyRequestCount === 1 ? 'Late request' : 'Late requests',
       penalty: score.outOfPolicyRequestCount * 10,
-    },
-    {
-      count: score.missingHandoverCount,
-      detail: 'not confirmed by your manager',
-      key: 'handover',
-      label: score.missingHandoverCount === 1 ? 'Missing handover' : 'Missing handovers',
-      penalty: score.missingHandoverCount * 10,
     },
     {
       count: score.unapprovedLeaveCount,

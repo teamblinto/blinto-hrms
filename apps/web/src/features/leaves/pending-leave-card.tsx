@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/card';
 import { useToast } from '@/components/ui/toast-context';
 import { useReviewLeaveRequest } from '@/data/queries';
 import type { TeamLeaveRequest } from '@/data/types';
+import { describeDuration } from './leave-duration';
 import { RejectLeaveDialog } from './reject-leave-dialog';
 import { ApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
@@ -28,6 +29,8 @@ export interface PendingLeaveCardProps {
   limit?: number;
   seeAllHref?: string;
   className?: string;
+  /** Requests in a team conflict group, flagged so HR looks before approving. */
+  conflictIds?: ReadonlySet<string>;
 }
 
 /**
@@ -49,6 +52,7 @@ export interface PendingLeaveCardProps {
  */
 export function PendingLeaveCard({
   className,
+  conflictIds,
   limit,
   requests,
   seeAllHref,
@@ -75,7 +79,11 @@ export function PendingLeaveCard({
         onError: (error) => {
           toast.error('That decision was not recorded', {
             description:
-              error instanceof ApiError ? error.message : 'Could not record that decision.',
+              error instanceof ApiError
+                ? error.code === 'TEAM_CAPACITY_REACHED'
+                  ? `${error.message} Open the request from Team Conflicts to authorise an exception.`
+                  : error.message
+                : 'Could not record that decision.',
           });
         },
         onSettled: () => {
@@ -96,7 +104,7 @@ export function PendingLeaveCard({
                   ? `${name} has been notified and the days are back on their balance.`
                   : `${name} has been notified that the leave still stands.`
                 : decision === 'approve'
-                  ? `${name} has been notified and the days are deducted from their balance.`
+                  ? `${name} has been notified and the days are deducted once from ${row?.chargedLeaveTypeName ?? 'their balance'}.`
                   : `${name} has been notified, with the reason you gave.`,
             },
           );
@@ -157,6 +165,12 @@ export function PendingLeaveCard({
                   <Badge tone={request.isCancellation ? 'warning' : 'brand'}>
                     {request.isCancellation ? 'Wants to cancel' : request.label}
                   </Badge>
+                  {conflictIds?.has(request.id) ? (
+                    <Badge tone="danger">{`Team conflict${request.teamName ? ` · ${request.teamName}` : ''}`}</Badge>
+                  ) : null}
+                  {request.policyVerdict === 'OUT_OF_POLICY' && !request.isCancellation ? (
+                    <Badge tone="warning">Late request · −10</Badge>
+                  ) : null}
                 </div>
 
                 <p className="mt-0.5 text-xs text-ink-400">
@@ -164,12 +178,13 @@ export function PendingLeaveCard({
                 </p>
 
                 <p className="mt-1.5 text-sm text-ink-700">
-                  <span className="font-semibold">
-                    {`${String(request.durationDays)} ${request.durationDays === 1 ? 'day' : 'days'}`}
-                  </span>
+                  <span className="font-semibold">{describeDuration(request)}</span>
                   <span className="text-ink-400">
                     {` · ${formatShortDate(request.startDate)} – ${formatShortDate(request.endDate)}`}
                   </span>
+                  {request.isCancellation ? null : (
+                    <span className="text-ink-400">{` · from ${request.chargedLeaveTypeName}`}</span>
+                  )}
                 </p>
 
                 {/*

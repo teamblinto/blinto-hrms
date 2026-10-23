@@ -11,9 +11,9 @@ import {
   useCancelLeaveRequest,
   useLeaveTypes,
   useProposeLeaveChange,
+  useRequestConflicts,
   useRespondToLeaveProposal,
   useReviewLeaveRequest,
-  useSetLeaveHandover,
   useUpdateLeaveRequest,
 } from '@/data/queries';
 import type { LeaveRequest } from '@/data/types';
@@ -22,6 +22,7 @@ import { useCurrentUser } from '@/features/auth/session-context';
 import { ApiError } from '@/lib/api-client';
 import { formatLongDate } from '@/lib/format';
 
+import { describeDuration, halfDayLabel } from './leave-duration';
 import { LeaveStatusBadge } from './leave-status-badge';
 
 export interface LeaveRequestDialogProps {
@@ -50,11 +51,13 @@ function describeDates(startDate: string, endDate: string): string {
  *
  * - **The employee** may edit or withdraw it while it waits, cancel it outright once it is
  *   approved -- needing nobody's agreement -- and answer whatever their manager or HR asked.
- * - **HR and the administrators** decide it: approve, which carries no note because there is
- *   nothing to say beyond yes; decline, which requires one; and, on leave already granted,
- *   ask the employee to cancel, which they may refuse.
- * - **The line manager** answers the handover and may suggest different dates. They decide
- *   nothing -- that moved to HR -- and they read everything their reports file.
+ *   All of that only until the leave starts: from then on it is history and read-only.
+ * - **HR and the administrators** decide it: approve -- seeing first any team-mate already
+ *   away on those dates, and authorising an explicit exception if they still want to --
+ *   decline, which requires a reason; and, on leave already granted, ask the employee to
+ *   cancel, which they may refuse.
+ * - **The line manager** may suggest different dates. They decide nothing -- that is HR's --
+ *   and they read everything their reports file.
  *
  * "Their manager" is decided from the request itself, which names who oversees it. The server
  * enforces every one of these; this only stops the interface offering a refused button.
@@ -67,7 +70,6 @@ export function LeaveRequestDialog({
   const leaveTypes = useLeaveTypes();
   const updateRequest = useUpdateLeaveRequest();
   const cancelRequest = useCancelLeaveRequest();
-  const setHandover = useSetLeaveHandover();
   const propose = useProposeLeaveChange();
   const respond = useRespondToLeaveProposal();
   const proposeCancel = useProposeLeaveCancellation();
@@ -84,25 +86,31 @@ export function LeaveRequestDialog({
   /** Whoever decides leave: HR and the administrators. No longer the line manager. */
   const isApprover = can(user, 'leave:approve');
   const approved = request.status === 'approved';
+  /*
+   * Nothing about leave that has started can change: its first days already happened. The
+   * server refuses all of it anyway; this only stops the dialog offering a refused button.
+   */
+  const open = request.lockState === 'OPEN';
+  const historical = request.lockState === 'HISTORICAL';
 
-  const editable = request.status === 'pending' && isOwner;
-  const canCancelOwn = isOwner && (request.status === 'pending' || approved);
+  const editable = request.status === 'pending' && isOwner && open;
+  const canCancelOwn = isOwner && open && (request.status === 'pending' || approved);
   /*
    * The manager's two controls, and only the manager's.
    *
    * Not on their own leave: somebody who is their own manager hands nothing over, and the
    * server refuses a suggestion made to oneself.
    */
-  const manages = isManager && !isOwner && approved;
+  const manages = isManager && !isOwner && approved && open;
   /** HR asking the employee to give granted days back. A question, not a cancellation. */
-  const mayAskCancel = isApprover && !isOwner && approved;
+  const mayAskCancel = isApprover && !isOwner && approved && open;
   /*
    * A request waiting on this reader's decision.
    *
    * The line manager sees it as news, with no buttons: they are told every request their
    * reports file, and the decision is HR's. The server would refuse them in any case.
    */
-  const decides = isApprover && !isOwner && request.status === 'pending';
+  const decides = isApprover && !isOwner && request.status === 'pending' && !historical;
   const proposalPending = request.proposal?.outcome === 'PENDING';
   const cancelAsked = request.proposal?.kind === 'CANCEL';
 
@@ -111,7 +119,30 @@ export function LeaveRequestDialog({
   const [endDate, setEndDate] = useState(request.endDate);
   const [reason, setReason] = useState(request.reason);
   const [urgency, setUrgency] = useState(request.urgency);
+  const [durationType, setDurationType] = useState(request.durationType);
+  const [halfDayPeriod, setHalfDayPeriod] = useState(request.halfDayPeriod ?? 'FIRST_HALF');
   const [error, setError] = useState<string | null>(null);
+  /** Whether HR has chosen to approve past the team capacity rule, and why. */
+  const [overriding, setOverriding] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
+
+  /*
+   * The team conflicts this request is part of, for whoever decides it: who else in the team
+   * is approved or waiting on the same dates. Asked only when there is a decision to make.
+   */
+  const conflicts = useRequestConflicts(request.id, decides);
+  const clashes = (conflicts.data ?? []).flatMap((group) =>
+    group.requests
+      .filter(
+        (entry) =>
+          entry.requestId !== request.id &&
+          (entry.status === 'APPROVED' || entry.status === 'PENDING'),
+      )
+      .map((entry) => ({ ...entry, teamName: group.teamName, dates: group.dates })),
+  );
+  const approvedClash = clashes.some((entry) => entry.status === 'APPROVED');
+  const selectedType = (leaveTypes.data ?? []).find((type) => type.id === leaveTypeId);
+  const halfDayAllowed = selectedType?.halfDayFundingOrder != null;
 
   const [proposedStart, setProposedStart] = useState(request.startDate);
   const [proposedEnd, setProposedEnd] = useState(request.endDate);
@@ -121,35 +152,13 @@ export function LeaveRequestDialog({
   const [showManagerCancel, setShowManagerCancel] = useState(false);
   const [declineReason, setDeclineReason] = useState('');
   const [showDecline, setShowDecline] = useState(false);
-  /*
-   * The handover answer as the manager has just given it, before the server has confirmed.
-   *
-   * The radio is otherwise bound to `request`, which is a snapshot the page captured when
-   * the dialog was opened and never replaces -- so the dot did not move until the dialog was
-   * closed and opened again, and clicking "Yes" looked like nothing had happened at all. This
-   * holds the answer locally in the meantime, and is dropped again if the save fails so that
-   * the control goes back to telling the truth rather than to a lie the reader chose.
-   */
-  const [handoverChoice, setHandoverChoice] = useState<boolean | null>(null);
-
   const busy =
     updateRequest.isPending ||
     cancelRequest.isPending ||
-    setHandover.isPending ||
     propose.isPending ||
     respond.isPending ||
     proposeCancel.isPending ||
     review.isPending;
-
-  /** What the radios show: the answer just given, or the one the request arrived with. */
-  const handoverDone = handoverChoice ?? request.handover?.done ?? false;
-  /*
-   * Everything else locks the handover, but saving the handover itself does not.
-   *
-   * The answer is already on screen by then, and greying the control out at that exact
-   * moment is what makes a click read as having missed.
-   */
-  const handoverBusy = busy && !setHandover.isPending;
 
   function fail(fallback: string, title: string, cause: unknown): void {
     const message = cause instanceof ApiError ? cause.message : fallback;
@@ -167,14 +176,16 @@ export function LeaveRequestDialog({
         body: {
           leaveTypeId,
           startDate,
-          endDate,
+          endDate: durationType === 'HALF_DAY' && halfDayAllowed ? startDate : endDate,
           reason,
           urgency: urgency === 'emergency' ? 'EMERGENCY' : 'REGULAR',
+          durationType: halfDayAllowed ? durationType : 'FULL_DAY',
+          halfDayPeriod: durationType === 'HALF_DAY' && halfDayAllowed ? halfDayPeriod : null,
         },
       });
       onClose();
       toast.success('Leave request updated', {
-        description: 'The dates and reason your manager will see are the ones you just saved.',
+        description: 'It is still waiting for HR, with the dates and reason you just saved.',
       });
     } catch (cause) {
       fail('Could not save the request.', 'Changes not saved', cause);
@@ -189,29 +200,11 @@ export function LeaveRequestDialog({
       onClose();
       toast.success(approved ? 'Leave cancelled' : 'Leave request withdrawn', {
         description: approved
-          ? 'The days are back on your balance and your manager has been told.'
+          ? 'The days are back on your balance, and your manager and HR have been told.'
           : 'The days are back on your balance and it is out of the queue.',
       });
     } catch (cause) {
       fail('Could not cancel this leave.', 'Not cancelled', cause);
-    }
-  }
-
-  async function handleHandover(done: boolean): Promise<void> {
-    setError(null);
-    // On screen before the request leaves: see `handoverChoice`.
-    setHandoverChoice(done);
-
-    try {
-      await setHandover.mutateAsync({ id: request.id, done });
-      toast.success(done ? 'Handover confirmed' : 'Handover marked as missing', {
-        description: done
-          ? 'The ten points come back on their leave score.'
-          : 'It costs ten points on their leave score until it is confirmed.',
-      });
-    } catch (cause) {
-      setHandoverChoice(null);
-      fail('Could not record the handover.', 'Not recorded', cause);
     }
   }
 
@@ -284,35 +277,50 @@ export function LeaveRequestDialog({
       await review.mutateAsync({
         id: request.id,
         decision,
-        // Approving carries nothing: the decision is the whole of it.
         ...(decision === 'reject' ? { comment: declineReason.trim() } : {}),
+        // An exception is only ever sent when HR ticked it and gave a reason.
+        ...(decision === 'approve' && overriding
+          ? { overrideTeamCapacity: true, overrideReason: overrideReason.trim() }
+          : {}),
       });
       onClose();
       toast.success(decision === 'approve' ? 'Leave approved' : 'Leave declined', {
-        description: `${request.employeeName} has been told.`,
+        description:
+          decision === 'approve'
+            ? `${request.employeeName} has been told, and the days are deducted from ${request.chargedLeaveTypeName} once.`
+            : `${request.employeeName} has been told, with your reason.`,
       });
     } catch (cause) {
+      // A team-mate approved on these dates: offer the explicit exception rather than a dead end.
+      if (cause instanceof ApiError && cause.code === 'TEAM_CAPACITY_REACHED') {
+        setOverriding(true);
+      }
+
       fail('Could not record the decision.', 'Not decided', cause);
     }
   }
 
-  const description = editable
-    ? 'Still awaiting a decision, so it can be corrected or withdrawn.'
-    : isOwner && approved && proposalPending
-      ? cancelAsked
-        ? 'Approved — and your manager has asked you to cancel it.'
-        : 'Approved — and your manager has suggested different dates.'
-      : isOwner && approved
-        ? 'Approved. You can cancel it at any time; the days come straight back.'
-        : manages
-          ? 'Approved. As their manager you can confirm the handover and suggest other dates.'
-          : isOwner
-            ? 'Already decided, so it is shown as it stands.'
-            : decides
-              ? 'Waiting on your decision.'
-              : request.status === 'pending'
-                ? 'Waiting on HR to decide. Shown here so you know it was asked for.'
-                : 'Read-only, and already decided.';
+  const description = historical
+    ? 'This leave is in the past, so it is read-only. It stays in the history as it is.'
+    : request.lockState === 'IN_PROGRESS' && (isOwner || isManager)
+      ? 'This leave has already started, so it can no longer be changed or cancelled.'
+      : editable
+        ? 'Still awaiting HR’s decision, so it can be corrected or withdrawn.'
+        : isOwner && approved && proposalPending
+          ? cancelAsked
+            ? 'Approved — and your manager has asked you to cancel it.'
+            : 'Approved — and your manager has suggested different dates.'
+          : isOwner && approved
+            ? 'Approved. You can cancel it until it starts; the days come straight back.'
+            : manages
+              ? 'Approved. As their manager you can suggest other dates.'
+              : isOwner
+                ? 'Already decided, so it is shown as it stands.'
+                : decides
+                  ? 'Waiting on your decision.'
+                  : request.status === 'pending'
+                    ? 'Waiting on HR to decide. Shown here so you know it was asked for.'
+                    : 'Read-only, and already decided.';
 
   return (
     <Modal
@@ -349,8 +357,13 @@ export function LeaveRequestDialog({
             >
               Decline
             </Button>
-            <Button disabled={busy} onClick={() => void handleDecide('approve')}>
-              {review.isPending ? 'Saving…' : 'Approve'}
+            <Button
+              disabled={
+                busy || (overriding && !overrideReason.trim()) || (approvedClash && !overriding)
+              }
+              onClick={() => void handleDecide('approve')}
+            >
+              {review.isPending ? 'Saving…' : overriding ? 'Approve with exception' : 'Approve'}
             </Button>
           </>
         ) : (
@@ -457,6 +470,77 @@ export function LeaveRequestDialog({
         </p>
       ) : null}
 
+      {/*
+        Who else in the team is away on these dates, before HR decides.
+
+        HR never has to know who sits in which team: the server groups the clash, and this lists
+        it. With somebody already approved, approval needs an explicit exception and a reason --
+        the button stays disabled until both are given.
+      */}
+      {decides && clashes.length > 0 ? (
+        <div
+          className="mb-5 rounded-xl border border-warning-100 bg-warning-50 px-4 py-3.5"
+          data-testid="team-conflict-panel"
+        >
+          <p className="text-sm font-semibold text-warning-900">
+            {`Team conflict in ${clashes[0]?.teamName ?? 'the team'}`}
+          </p>
+          <ul className="mt-2 flex flex-col gap-1 text-sm text-warning-900">
+            {clashes.map((entry) => (
+              <li key={entry.requestId} className="flex flex-wrap items-center gap-2">
+                <strong>{entry.employee.fullName}</strong>
+                <Badge tone={entry.status === 'APPROVED' ? 'success' : 'warning'}>
+                  {entry.status === 'APPROVED' ? 'Approved' : 'Pending'}
+                </Badge>
+                <span>
+                  {`${entry.leaveTypeName} · ${
+                    entry.durationType === 'HALF_DAY'
+                      ? halfDayLabel(entry.halfDayPeriod)
+                      : `${String(entry.requestedDays)} ${entry.requestedDays === 1 ? 'day' : 'days'}`
+                  } · ${describeDates(entry.startDate, entry.endDate)}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {approvedClash ? (
+            <div className="mt-3 flex flex-col gap-2 border-t border-warning-100 pt-3">
+              <p className="text-xs text-warning-900/80">
+                Only one member of a team may be on approved leave at a time. Approving this one too
+                needs an exception you authorise, which is recorded with your name and reason.
+              </p>
+              <label className="flex items-center gap-2 text-sm font-medium text-warning-900">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-brand-500"
+                  checked={overriding}
+                  onChange={(event) => setOverriding(event.target.checked)}
+                />
+                Authorise a team capacity exception
+              </label>
+              {overriding ? (
+                <Field label="Reason for the exception" required>
+                  {(props) => (
+                    <Textarea
+                      {...props}
+                      required
+                      rows={2}
+                      maxLength={200}
+                      placeholder="e.g. Cover arranged with the platform team."
+                      value={overrideReason}
+                      onChange={(event) => setOverrideReason(event.target.value)}
+                    />
+                  )}
+                </Field>
+              ) : null}
+            </div>
+          ) : (
+            <p className="mt-2 text-xs text-warning-900/80">
+              Nobody else is approved yet. Approving this one fills the team’s place on these dates.
+            </p>
+          )}
+        </div>
+      ) : null}
+
       {/* A refusal needs a reason -- the server requires one -- so the field opens first. */}
       {decides && showDecline ? (
         <div className="mb-5 flex flex-col gap-3 rounded-xl bg-danger-50 p-4">
@@ -508,8 +592,45 @@ export function LeaveRequestDialog({
             )}
           </Field>
 
+          {halfDayAllowed ? (
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label="Duration">
+                {(props) => (
+                  <Select
+                    {...props}
+                    options={[
+                      { label: 'Full day', value: 'FULL_DAY' },
+                      { label: 'Half day', value: 'HALF_DAY' },
+                    ]}
+                    value={durationType}
+                    onChange={(event) =>
+                      setDurationType(event.target.value as LeaveRequest['durationType'])
+                    }
+                  />
+                )}
+              </Field>
+              {durationType === 'HALF_DAY' ? (
+                <Field label="Which half">
+                  {(props) => (
+                    <Select
+                      {...props}
+                      options={[
+                        { label: 'First half', value: 'FIRST_HALF' },
+                        { label: 'Second half', value: 'SECOND_HALF' },
+                      ]}
+                      value={halfDayPeriod}
+                      onChange={(event) =>
+                        setHalfDayPeriod(event.target.value as 'FIRST_HALF' | 'SECOND_HALF')
+                      }
+                    />
+                  )}
+                </Field>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="grid gap-5 sm:grid-cols-2">
-            <Field label="Start Date">
+            <Field label={durationType === 'HALF_DAY' && halfDayAllowed ? 'Date' : 'Start Date'}>
               {(props) => (
                 <Input
                   {...props}
@@ -521,18 +642,20 @@ export function LeaveRequestDialog({
                 />
               )}
             </Field>
-            <Field label="End Date">
-              {(props) => (
-                <Input
-                  {...props}
-                  type="date"
-                  required
-                  min={startDate || today()}
-                  value={endDate}
-                  onChange={(event) => setEndDate(event.target.value)}
-                />
-              )}
-            </Field>
+            {durationType === 'HALF_DAY' && halfDayAllowed ? null : (
+              <Field label="End Date">
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="date"
+                    required
+                    min={startDate || today()}
+                    value={endDate}
+                    onChange={(event) => setEndDate(event.target.value)}
+                  />
+                )}
+              </Field>
+            )}
           </div>
 
           <Field label="Urgency">
@@ -563,13 +686,13 @@ export function LeaveRequestDialog({
 
           {request.outOfPolicyReason ? (
             <p className="rounded-lg bg-warning-50 px-3 py-2 text-sm text-warning-900">
-              {`Filed outside the notice policy: ${request.outOfPolicyReason} It goes to your manager to decide.`}
+              {`Filed outside the notice policy: ${request.outOfPolicyReason} It counts as a late request on your leave score.`}
             </p>
           ) : null}
 
           <p className="text-sm text-ink-400">
             The days held against your balance are recalculated when you save; weekends and holidays
-            inside the range are not charged.
+            inside the range are not charged. It still needs HR’s approval.
           </p>
         </form>
       ) : (
@@ -583,9 +706,35 @@ export function LeaveRequestDialog({
           </Row>
           <Row term="Leave type">{request.label}</Row>
           <Row term="Dates">{describeDates(request.startDate, request.endDate)}</Row>
-          <Row term="Days charged">
-            {`${String(request.durationDays)} ${request.durationDays === 1 ? 'day' : 'days'}`}
+          <Row term="Duration">{describeDuration(request)}</Row>
+          <Row term="Deducted from">
+            <span className="flex flex-col gap-0.5">
+              <span>
+                {request.status === 'pending'
+                  ? `${request.chargedLeaveTypeName} (expected — confirmed when HR approves)`
+                  : request.chargedLeaveTypeName}
+              </span>
+              {request.status === 'approved' &&
+              request.projectedChargedLeaveTypeName &&
+              request.projectedChargedLeaveTypeName !== request.chargedLeaveTypeName ? (
+                <span className="text-sm text-ink-400">
+                  {`Expected from ${request.projectedChargedLeaveTypeName} when you applied; ${request.chargedLeaveTypeName} paid at approval.`}
+                </span>
+              ) : null}
+            </span>
           </Row>
+          {request.teamName ? <Row term="Team">{request.teamName}</Row> : null}
+          {request.capacityOverride ? (
+            <Row term="Team exception">
+              <span className="block rounded-lg bg-warning-50 px-3 py-2 text-warning-900">
+                {`Approved past the team capacity rule${
+                  request.capacityOverride.authorizedBy
+                    ? ` by ${request.capacityOverride.authorizedBy}`
+                    : ''
+                }: ${request.capacityOverride.reason}`}
+              </span>
+            </Row>
+          ) : null}
           <Row term="Applied on">{formatLongDate(request.appliedOn)}</Row>
           <Row term="Reason">{request.reason}</Row>
 
@@ -601,7 +750,7 @@ export function LeaveRequestDialog({
             <Row term="Notice policy">
               <span className="block rounded-lg bg-warning-50 px-3 py-2 text-warning-900">
                 {request.outOfPolicyReason ?? 'Filed with less notice than the policy asks.'}
-                {' Counts as a late request on the leave score.'}
+                {' Counts as a late request on the leave score (−10), whatever HR decides.'}
               </span>
             </Row>
           ) : null}
@@ -633,59 +782,6 @@ export function LeaveRequestDialog({
               {[request.reviewedBy, request.reviewedAt ? formatLongDate(request.reviewedAt) : null]
                 .filter(Boolean)
                 .join(' · ')}
-            </Row>
-          ) : null}
-
-          {/*
-            The handover, as a fact for the employee and a question for the manager.
-
-            Read-only for the employee: it is the manager's to answer, and the card that
-            deducts for it says whose answer it is. For the manager it is two radio buttons
-            rather than a checkbox, because "No" is an answer and an unticked box is not.
-          */}
-          {request.handover ? (
-            <Row term="Work handed over">
-              {manages ? (
-                <fieldset className="flex flex-wrap gap-4" disabled={handoverBusy}>
-                  <legend className="sr-only">Was the work handed over?</legend>
-                  <label className="flex items-center gap-2 text-base text-ink-800">
-                    <input
-                      type="radio"
-                      name="handover"
-                      className="size-4 accent-brand-500"
-                      checked={handoverDone}
-                      onChange={() => void handleHandover(true)}
-                    />
-                    Yes
-                  </label>
-                  <label className="flex items-center gap-2 text-base text-ink-800">
-                    <input
-                      type="radio"
-                      name="handover"
-                      className="size-4 accent-brand-500"
-                      checked={!handoverDone}
-                      onChange={() => void handleHandover(false)}
-                    />
-                    No
-                  </label>
-                  <span className="basis-full text-xs text-ink-400">
-                    “No” costs them ten points on their leave score until you confirm it.
-                  </span>
-                </fieldset>
-              ) : (
-                <span className="flex flex-wrap items-center gap-2">
-                  <Badge tone={request.handover.done ? 'success' : 'warning'}>
-                    {request.handover.done ? 'Confirmed' : 'Not confirmed'}
-                  </Badge>
-                  <span className="text-sm text-ink-400">
-                    {request.handover.done && request.handover.markedBy
-                      ? `by ${request.handover.markedBy}`
-                      : request.handover.done
-                        ? null
-                        : `${request.manager?.name ?? 'Your manager'} marks this`}
-                  </span>
-                </span>
-              )}
             </Row>
           ) : null}
         </dl>

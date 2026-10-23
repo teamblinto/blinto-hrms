@@ -122,6 +122,8 @@ export const LEAVE_TYPES: LeaveType[] = [
     autoApproval: 'BY_NOTICE',
     policyTiers: [{ upToDays: 5, noticeDays: 21 }],
     requiresHandover: true,
+    monthlyLimitDays: null,
+    halfDayFundingOrder: 2,
   },
 ];
 
@@ -138,6 +140,17 @@ export const LEAVE_REQUEST_POLICY_DEFAULTS = {
   handover: null,
   proposal: null,
   manager: null,
+  durationType: 'FULL_DAY',
+  halfDayPeriod: null,
+  chargedLeaveType: {
+    id: '44444444-4444-4444-8444-444444444444',
+    name: 'Annual Leave',
+    code: 'ANNUAL',
+  },
+  projectedChargedLeaveType: null,
+  lockState: 'OPEN',
+  team: null,
+  capacityOverride: null,
 } as const satisfies Partial<LeaveRequest>;
 
 /** An approved request with something on every policy line, for the leave-page tests. */
@@ -375,7 +388,8 @@ export function criterionLine<C extends ScoreCriterion>(
 
 /**
  * A leave score worked from the policy's own example: three approved days, one late request,
- * one missing handover, nothing taken without approval -- 100 - 10 - 10 = 80.
+ * nothing taken without approval -- 100 - 10 = 90. There is no handover deduction any more,
+ * so that criterion is always zero, as the server now sends it.
  */
 export function buildLeaveScore(overrides: Partial<LeaveScore> = {}): LeaveScore {
   return {
@@ -391,16 +405,16 @@ export function buildLeaveScore(overrides: Partial<LeaveScore> = {}): LeaveScore
       avatarUrl: null,
     },
     month: '2026-08',
-    score: 80,
-    calculatedScore: 80,
+    score: 90,
+    calculatedScore: 90,
     adjusted: false,
     criteria: [
       criterionLine('OUT_OF_POLICY_REQUEST', 1, 10),
-      criterionLine('MISSING_HANDOVER', 1, 10),
+      criterionLine('MISSING_HANDOVER', 0, 10),
       criterionLine('UNAPPROVED_LEAVE', 0, 20),
     ],
     outOfPolicyRequestCount: 1,
-    missingHandoverCount: 1,
+    missingHandoverCount: 0,
     unapprovedLeaveCount: 0,
     approvedDays: 3,
     ...overrides,
@@ -519,7 +533,7 @@ function asFailure(value: unknown): MockFailure | null {
 export interface MockOptions {
   /** Null makes `/auth/me` answer 401, which is what a signed-out visitor sees. */
   user?: SessionUser | null;
-  /** Extra routes, keyed by the path after `/api/v1`. */
+  /** Extra routes, keyed by the path after `/api/v1`, or by `METHOD /path` for one method. */
   routes?: Record<string, unknown>;
 }
 
@@ -559,6 +573,18 @@ export function mockApi(options: MockOptions = {}): void {
       },
     },
     '/configuration/leave-types': LEAVE_TYPES,
+    // Nothing taken and no clashes, in the shapes the usage card and the conflict view read.
+    '/leave/usage/me': {
+      leaveYear: 2026,
+      fullDayCount: 0,
+      halfDayCount: 0,
+      consumedDays: 0,
+      pendingDays: 0,
+      byType: [],
+      records: [],
+    },
+    '/leave/team-conflicts': [],
+    '/teams': [],
     '/configuration/employee-types': EMPLOYEE_TYPES,
     // Reminders on, with a bot configured: the interesting screens are the ones that say
     // what will be sent, and the off and unconfigured states are overridden per test.
@@ -607,8 +633,15 @@ export function mockApi(options: MockOptions = {}): void {
 
   vi.stubGlobal(
     'fetch',
-    vi.fn((input: string | URL) => {
+    vi.fn((input: string | URL, init?: RequestInit) => {
       const path = new URL(String(input), 'http://localhost').pathname.replace('/api/v1', '');
+      // A route keyed `POST /path` answers only that method, for a path that is a list on GET
+      // and a create on POST. Plain path keys answer every method, as they always have.
+      const keyed = `${(init?.method ?? 'GET').toUpperCase()} ${path}`;
+
+      if (keyed in routes) {
+        return jsonResponse(200, routes[keyed]);
+      }
 
       if (path === '/auth/login') {
         return jsonResponse(200, { user: user ?? buildUser('EMPLOYEE'), expiresIn: 900 });

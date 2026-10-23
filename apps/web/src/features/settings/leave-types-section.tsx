@@ -28,8 +28,14 @@ import { SaveError, SettingsPanel } from './settings-shared';
  */
 /** The notice policy in a phrase, for the list row. */
 function describePolicy(type: LeaveType): string {
+  const extras = [
+    type.monthlyLimitDays !== null ? `max ${String(type.monthlyLimitDays)}d/month` : null,
+    type.halfDayFundingOrder !== null ? 'half days' : null,
+  ].filter(Boolean);
+  const suffix = extras.length > 0 ? ` · ${extras.join(' · ')}` : '';
+
   if (type.autoApproval === 'ALWAYS') {
-    return 'approves itself';
+    return `HR approves · any notice${suffix}`;
   }
 
   if (type.autoApproval === 'BY_NOTICE') {
@@ -38,10 +44,10 @@ function describePolicy(type: LeaveType): string {
       .map((tier) => `${String(tier.upToDays)}d at ${String(tier.noticeDays)}d notice`)
       .join(', ');
 
-    return bands ? `self-approves: ${bands}` : 'self-approves: no bands set';
+    return `HR approves · ${bands || 'no bands set'}${suffix}`;
   }
 
-  return 'manager decides';
+  return `HR approves · no notice rule${suffix}`;
 }
 
 function codeFrom(name: string): string {
@@ -307,6 +313,12 @@ function LeaveTypeDialog({
     existing?.policyTiers.length ? existing.policyTiers : [{ upToDays: 1, noticeDays: 3 }],
   );
   const [requiresHandover, setRequiresHandover] = useState(existing?.requiresHandover ?? true);
+  const [monthlyLimit, setMonthlyLimit] = useState(
+    existing?.monthlyLimitDays == null ? '' : String(existing.monthlyLimitDays),
+  );
+  const [halfDayOrder, setHalfDayOrder] = useState(
+    existing?.halfDayFundingOrder == null ? '' : String(existing.halfDayFundingOrder),
+  );
   const [error, setError] = useState<string | null>(null);
 
   const saving = create.isPending || update.isPending;
@@ -334,6 +346,9 @@ function LeaveTypeDialog({
     // Bands only mean anything under BY_NOTICE; an empty list is what the other two store.
     policyTiers: autoApproval === 'BY_NOTICE' ? tiers : [],
     requiresHandover,
+    // Blank is "no cap" and "no half days", which the server stores as null.
+    monthlyLimitDays: monthlyLimit.trim() === '' ? null : Number(monthlyLimit),
+    halfDayFundingOrder: halfDayOrder.trim() === '' ? null : Number(halfDayOrder),
   };
 
   function submit(event: React.FormEvent): void {
@@ -569,20 +584,17 @@ function LeaveTypeDialog({
         </div>
 
         {/*
-          The notice policy, which decides whether a request of this type needs anybody.
-
-          Three answers rather than a switch, because "approves itself" and "goes to a
-          manager" are not the only two: the common case is a rule -- so much notice for so
-          many days -- and that rule is the bands below, which only appear once it is chosen.
+          The notice policy. Every request of every type is approved or rejected by HR; what this
+          decides is whether a request counts as late on the leave score.
         */}
         <Field
-          label="How a request is decided"
+          label="Notice policy"
           hint={
             autoApproval === 'ALWAYS'
-              ? 'Approved the moment it is filed, however late. For leave nobody can plan, such as sick leave.'
+              ? 'In policy however late it is filed, so it never costs points. For leave nobody can plan, such as sick leave. HR still approves every request.'
               : autoApproval === 'BY_NOTICE'
-                ? 'Approved on the spot when filed with enough notice for its length; otherwise the manager decides and it counts as a late request.'
-                : 'Every request goes to the employee’s manager to decide, and none counts as late.'
+                ? 'Filed with less notice than its band asks, it counts as a late request and costs 10 points on the leave score. HR still approves every request.'
+                : 'No notice rule: never counts as late. HR still approves every request.'
           }
         >
           {(props) => (
@@ -590,14 +602,49 @@ function LeaveTypeDialog({
               {...props}
               value={autoApproval}
               options={[
-                { label: 'Manager decides every request', value: 'NEVER' },
-                { label: 'Approves itself with enough notice', value: 'BY_NOTICE' },
-                { label: 'Always approves itself', value: 'ALWAYS' },
+                { label: 'No notice rule', value: 'NEVER' },
+                { label: 'Needs notice, by length', value: 'BY_NOTICE' },
+                { label: 'Any notice is fine', value: 'ALWAYS' },
               ]}
               onChange={(event) => setAutoApproval(event.target.value as LeaveAutoApproval)}
             />
           )}
         </Field>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="Monthly limit (days)"
+            hint="The most days one employee may request per calendar month, pending included. Blank for no limit. Casual Leave is 2."
+          >
+            {(props) => (
+              <Input
+                {...props}
+                type="number"
+                min={0.5}
+                max={31}
+                step={0.5}
+                value={monthlyLimit}
+                onChange={(event) => setMonthlyLimit(event.target.value)}
+              />
+            )}
+          </Field>
+          <Field
+            label="Half-day order"
+            hint="Allows half days and sets which balance pays first (1 = first). Blank for no half days. Casual 1, Annual 2."
+          >
+            {(props) => (
+              <Input
+                {...props}
+                type="number"
+                min={1}
+                max={100}
+                step={1}
+                value={halfDayOrder}
+                onChange={(event) => setHalfDayOrder(event.target.value)}
+              />
+            )}
+          </Field>
+        </div>
 
         {autoApproval === 'BY_NOTICE' ? (
           <div className="flex flex-col gap-3 rounded-xl border border-line-300 px-4 py-3">
@@ -689,8 +736,8 @@ function LeaveTypeDialog({
           <span className="min-w-0">
             <span className="block text-sm font-semibold text-ink-700">Needs a handover</span>
             <span className="block text-xs text-ink-400">
-              The manager records whether the work was handed over. Off for leave nobody can prepare
-              for, such as sick leave.
+              Not used at the moment: handover tracking is disabled, so no handover is asked for and
+              no points are deducted, whatever this says.
             </span>
           </span>
           <Toggle

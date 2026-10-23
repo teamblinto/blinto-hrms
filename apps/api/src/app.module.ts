@@ -24,6 +24,7 @@ import { ConfigurationModule } from './modules/configuration/configuration.modul
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { RemindersModule } from './modules/reminders/reminders.module';
 import { ScoreAdjustmentsModule } from './modules/score-adjustments/score-adjustments.module';
+import { TeamsModule } from './modules/teams/teams.module';
 import { TelegramModule } from './modules/telegram/telegram.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { OnboardingModule } from './modules/onboarding/onboarding.module';
@@ -97,6 +98,7 @@ import { UsersModule } from './modules/users/users.module';
     ConfigurationModule,
     AttendanceModule,
     LeaveModule,
+    TeamsModule,
     NotificationsModule,
     AnnouncementsModule,
     PollsModule,

@@ -123,6 +123,31 @@ export type LeavePolicyVerdict = (typeof LeavePolicyVerdict)[keyof typeof LeaveP
 
 export const LEAVE_POLICY_VERDICT_VALUES = Object.values(LeavePolicyVerdict);
 
+/**
+ * A whole working day, or half of one.
+ *
+ * Stored as checked text rather than a PostgreSQL enum, like the team invite status, so a
+ * later value is a constraint change rather than an `ALTER TYPE`.
+ */
+export const LeaveDurationType = {
+  FULL_DAY: 'FULL_DAY',
+  HALF_DAY: 'HALF_DAY',
+} as const;
+
+export type LeaveDurationType = (typeof LeaveDurationType)[keyof typeof LeaveDurationType];
+
+export const LEAVE_DURATION_TYPE_VALUES = Object.values(LeaveDurationType);
+
+/** Which half of the working day a half-day leave covers. */
+export const HalfDayPeriod = {
+  FIRST_HALF: 'FIRST_HALF',
+  SECOND_HALF: 'SECOND_HALF',
+} as const;
+
+export type HalfDayPeriod = (typeof HalfDayPeriod)[keyof typeof HalfDayPeriod];
+
+export const HALF_DAY_PERIOD_VALUES = Object.values(HalfDayPeriod);
+
 /** What a manager asked for on approved leave: other dates, or none at all. */
 export const LeaveProposalKind = {
   CHANGE: 'CHANGE',

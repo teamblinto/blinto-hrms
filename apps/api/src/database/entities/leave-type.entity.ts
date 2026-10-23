@@ -1,5 +1,6 @@
 import type { LeavePolicyTier } from '@repo/types';
 import {
+  Check,
   Column,
   CreateDateColumn,
   Entity,
@@ -16,6 +17,11 @@ import { LEAVE_AUTO_APPROVAL_VALUES, LeaveAutoApproval } from '../enums';
  * balances keep rendering the category they were filed under.
  */
 @Entity({ name: 'leave_types' })
+@Check('chk_leave_type_monthly_limit', '"monthly_limit_days" IS NULL OR "monthly_limit_days" > 0')
+@Check(
+  'chk_leave_type_half_day_order',
+  '"half_day_funding_order" IS NULL OR "half_day_funding_order" > 0',
+)
 export class LeaveTypeEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -88,12 +94,12 @@ export class LeaveTypeEntity {
   accrualWorkingDays!: number | null;
 
   /**
-   * How a request of this type reaches a decision.
+   * How a request of this type is measured against the notice policy.
    *
-   * `NEVER` is the default because it is what every type did before the notice policy
-   * existed: the request goes to a manager. A type opts into approving itself by being given
-   * `ALWAYS` -- sick leave, which cannot be planned around -- or `BY_NOTICE`, which measures
-   * each request against {@link policyTiers}.
+   * The column's name predates mandatory HR approval: nothing approves itself any more, and
+   * every request waits for HR whatever this says. What it still decides is the verdict --
+   * `ALWAYS` is in policy however short the notice (sick leave), `BY_NOTICE` measures each
+   * request against {@link policyTiers}, and `NEVER` is not assessed.
    *
    * A column rather than a check on `code`, for the reason at the top of this file: "sick
    * leave needs no notice" is a row an administrator can edit, not a branch in the service.
@@ -111,19 +117,42 @@ export class LeaveTypeEntity {
    *
    * JSON rather than a child table because a band has no identity of its own: nothing links
    * to one, nothing is audited against one, and the whole policy is read and written as a
-   * unit every time. Casual leave is `[{"upToDays":1,"noticeDays":3},{"upToDays":3,
-   * "noticeDays":10}]`, which also says that four days at a time is past every band and so
+   * unit every time. Casual leave is `[{"upToDays":1,"noticeDays":3},{"upToDays":2,
+   * "noticeDays":10}]`, which also says that three days at a time is past every band and so
    * always needs a decision.
    */
   @Column({ type: 'jsonb', default: () => `'[]'::jsonb` })
   policyTiers!: LeavePolicyTier[];
 
   /**
+   * The most full-day-equivalent days of this type one employee may request per calendar
+   * month, or null for no monthly cap.
+   *
+   * Casual leave carries 2. Counted from the leave dates themselves, month by month in the
+   * organisation's calendar, so it resets by itself on the first of the month with no job to
+   * run. Pending requests count against it as well as approved ones, which is what stops a
+   * queue of requests that would each fit on its own from exceeding it together.
+   */
+  @Column({ type: 'numeric', precision: 4, scale: 2, nullable: true })
+  monthlyLimitDays!: string | null;
+
+  /**
+   * Where this type sits in the order a half day is paid from, or null when it neither allows
+   * half-day requests nor pays for them.
+   *
+   * Casual leave is 1 and Annual Leave 2, which is the whole of the half-day rule: a half day
+   * of either comes out of casual leave while there is half a day of it to spend, and out of
+   * annual leave otherwise -- never split between them. A column rather than a check on
+   * `code`, for the reason at the top of this file.
+   */
+  @Column({ type: 'int', nullable: true })
+  halfDayFundingOrder!: number | null;
+
+  /**
    * Whether leave of this type needs the employee's work handing over.
    *
-   * False for sick leave, which nobody can prepare for. True everywhere else, which is what
-   * puts the manager's handover question on the approved leave and what makes an unanswered
-   * one cost ten points on the leave score.
+   * Kept for configuration, but nothing reads it while handover tracking is disabled: no
+   * question is asked and no points are deducted for a missing handover.
    */
   @Column({ type: 'boolean', default: true })
   requiresHandover!: boolean;

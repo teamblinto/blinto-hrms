@@ -56,7 +56,13 @@ export function ScoreAdjustmentDialog({
   const byCriterion = new Map(
     (adjustments.data ?? []).map((adjustment) => [adjustment.criterion, adjustment]),
   );
-  const lines = score.criteria as ScoreCriterionLine[];
+  /*
+   * The missing-handover deduction is disabled and always counts nothing; it is listed only
+   * when an administrator's adjustment from before is still on it, so that can be removed.
+   */
+  const lines = (score.criteria as ScoreCriterionLine[]).filter(
+    (line) => line.criterion !== 'MISSING_HANDOVER' || line.adjusted,
+  );
 
   return (
     <Modal

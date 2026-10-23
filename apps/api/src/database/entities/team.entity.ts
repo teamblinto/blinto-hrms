@@ -14,20 +14,26 @@ import {
 import { UserEntity } from './user.entity';
 
 /**
- * A team, and the one thing in the system that routes a leave request to somebody.
+ * A team: the group within which leave conflicts are judged.
  *
- * Deliberately not a department. A department is a label on a person and says nothing about
- * who decides their leave; a team names a lead, and that lead gets an approval queue the
- * moment they are appointed. Two people in the same department can sit in different teams,
- * and a team can draw from several departments.
+ * Teams once routed leave to a lead; managers replaced that, and teams now answer one
+ * question -- who else would be away at the same time. By default only one member of a team
+ * may hold approved leave on any date, HR sees overlapping requests from one team grouped
+ * together, and an employee filing leave is warned when a team-mate is already away.
  *
- * Membership is exclusive -- {@link UserEntity.teamId} is a single column -- so "who approves
- * this request" always has exactly one answer and there is no rule to invent for picking
- * between two leads.
+ * Deliberately not a department. A department is a label on a person; a team is who covers
+ * for whom. Two people in the same department can sit in different teams, and a team can
+ * draw from several departments.
  *
- * Deactivated rather than deleted, like every other structural row here: leave decided by a
- * team's lead keeps referring to people the team once held, and its members simply fall back
- * to HR while it is switched off.
+ * Membership is exclusive -- {@link UserEntity.teamId} is a single column -- so an employee
+ * belongs to at most one team and there is no rule to invent for which team's capacity a
+ * request counts against.
+ *
+ * Deactivated rather than deleted, like every other structural row here. An inactive team
+ * imposes no capacity rule and accepts no new members; its existing members keep the link so
+ * reactivating it restores the team as it was.
+ *
+ * `leadUserId` is a remnant of the routing era. Nothing reads it.
  */
 @Entity({ name: 'teams' })
 // One person leads at most one team. Without this an administrator could quietly hand

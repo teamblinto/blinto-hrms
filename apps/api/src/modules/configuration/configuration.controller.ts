@@ -168,6 +168,15 @@ export class ConfigurationController {
               probationDefaultDays:
                 dto.probationDefaultDays === null ? null : dto.probationDefaultDays.toFixed(2),
             }),
+        ...(dto.monthlyLimitDays === undefined
+          ? {}
+          : {
+              monthlyLimitDays:
+                dto.monthlyLimitDays === null ? null : dto.monthlyLimitDays.toFixed(2),
+            }),
+        ...(dto.halfDayFundingOrder === undefined
+          ? {}
+          : { halfDayFundingOrder: dto.halfDayFundingOrder }),
       },
       actorUserId,
     );
@@ -181,7 +190,7 @@ export class ConfigurationController {
     @Body() dto: UpdateLeaveTypeDto,
     @CurrentUser('id') actorUserId: string,
   ): Promise<LeaveType> {
-    const { defaultDays, probationDefaultDays, ...rest } = dto;
+    const { defaultDays, probationDefaultDays, monthlyLimitDays, ...rest } = dto;
 
     return this.configuration.updateLeaveType(
       id,
@@ -195,6 +204,9 @@ export class ConfigurationController {
               probationDefaultDays:
                 probationDefaultDays === null ? null : probationDefaultDays.toFixed(2),
             }),
+        ...(monthlyLimitDays === undefined
+          ? {}
+          : { monthlyLimitDays: monthlyLimitDays === null ? null : monthlyLimitDays.toFixed(2) }),
       },
       actorUserId,
     );

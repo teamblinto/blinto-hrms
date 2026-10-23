@@ -1,14 +1,18 @@
 import type { LeaveAutoApproval, LeavePolicyTier, LeavePolicyVerdict } from '@repo/types';
 
 /**
- * Whether a leave request obeys the notice policy, and therefore approves itself.
+ * Whether a leave request obeys the notice policy.
+ *
+ * A verdict and nothing more. Every request waits for HR whatever it says -- being inside the
+ * policy is not an approval -- and the verdict is what HR is shown and what the leave score
+ * reads: a request filed outside it costs ten points.
  *
  * The whole module is pure arithmetic over two numbers -- how long the leave is, and how much
  * warning was given -- so the rule can be stated once and read by the service, the tests and
  * the request form without any of them reaching for a database.
  *
  * Nothing here tests a leave type's `code`. Which rule applies is a property of the type,
- * configured in Settings: sick leave approves itself because its row says `ALWAYS`, not
+ * configured in Settings: sick leave is in policy however late because its row says `ALWAYS`, not
  * because anything here knows what sickness is.
  */
 
@@ -18,8 +22,8 @@ export interface LeaveTypePolicy {
   /**
    * Length bands, shortest first. Only read for `BY_NOTICE`.
    *
-   * Casual leave is `[{ upToDays: 1, noticeDays: 3 }, { upToDays: 3, noticeDays: 10 }]`: one
-   * day needs three days' warning, two or three days need ten, and four is past every band,
+   * Casual leave is `[{ upToDays: 1, noticeDays: 3 }, { upToDays: 2, noticeDays: 10 }]`: one
+   * day needs three days' warning, two days need ten, and three is past every band,
    * which is how "no more than three casual days at a time" is expressed without a separate
    * maximum. Annual leave is a single band of five days at twenty-one days' notice.
    */
@@ -97,18 +101,12 @@ export function policyVerdict(
   return notice >= tier.noticeDays ? 'IN_POLICY' : 'OUT_OF_POLICY';
 }
 
-/** Whether the verdict means the request needs nobody's decision. */
-export function approvesItself(verdict: LeavePolicyVerdict): boolean {
-  return verdict === 'IN_POLICY';
-}
-
 /**
  * Why a request fell outside the policy, in the words the employee is shown.
  *
- * Written as a fact rather than a refusal, because it is not one: the request still goes
- * through, it just goes to their manager instead of approving itself. Telling them which of
- * the two rules they missed is what lets them re-file it a day later and get the other
- * answer.
+ * Written as a fact rather than a refusal, because it is not one: the request still goes to
+ * HR like every other. Telling them which of the two rules they missed is what lets them file
+ * the next one in time.
  */
 export function outOfPolicyReason(
   policy: LeaveTypePolicy,

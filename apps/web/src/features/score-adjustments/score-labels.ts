@@ -5,7 +5,7 @@ export const CRITERION_LABELS: Record<ScoreCriterion, string> = {
   EXCESS_LATE: 'Late arrivals past the allowance',
   UNAUTHORIZED_ABSENCE: 'Unauthorised absences',
   OUT_OF_POLICY_REQUEST: 'Requests filed outside the notice policy',
-  MISSING_HANDOVER: 'Leave with no handover',
+  MISSING_HANDOVER: 'Leave with no handover (disabled)',
   UNAPPROVED_LEAVE: 'Refused leave taken anyway',
 };
 

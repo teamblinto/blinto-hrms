@@ -31,8 +31,10 @@ import { useClearLeaveNotifications } from '@/features/notifications/use-clear-s
 import { LeaveBalancesCard } from '@/features/dashboard/leave-balances-card';
 import { formatDayInMonth, formatLongDate } from '@/lib/format';
 
+import { describeDeduction, describeDays, halfDayLabel } from './leave-duration';
 import { LeaveRequestDialog } from './leave-request-dialog';
 import { LeaveStatusBadge } from './leave-status-badge';
+import { LeaveUsageCard } from './leave-usage-card';
 import { type LeaveDraft, RequestLeaveForm } from './request-leave-form';
 
 const KIND_ICON: Record<LeaveKind, string> = {
@@ -69,7 +71,11 @@ function describeDuration(request: LeaveRequest): string {
       ? formatDayInMonth(request.startDate)
       : `${formatDayInMonth(request.startDate)} - ${formatDayInMonth(request.endDate)}`;
 
-  return `${request.durationDays} ${request.durationDays === 1 ? 'Day' : 'Days'} (${range})`;
+  if (request.durationType === 'HALF_DAY') {
+    return `Half day · ${halfDayLabel(request.halfDayPeriod)} (${range})`;
+  }
+
+  return `${describeDays(request.durationDays)} (${range})`;
 }
 
 export function LeavesPage(): React.JSX.Element {
@@ -125,6 +131,8 @@ export function LeavesPage(): React.JSX.Element {
         endDate: draft.endDate,
         reason: draft.reason,
         urgency: draft.urgency === 'emergency' ? 'EMERGENCY' : 'REGULAR',
+        durationType: draft.durationType,
+        halfDayPeriod: draft.durationType === 'HALF_DAY' ? draft.halfDayPeriod : null,
       });
       setPage(1);
       /*
@@ -132,25 +140,18 @@ export function LeavesPage(): React.JSX.Element {
        * is entirely out of view. Without this the form simply emptied itself, which reads as
        * having lost the entry rather than filed it.
        *
-       * Three outcomes and each is a different sentence. Approved by the policy: it is done,
-       * and the only thing left is the handover. Outside the policy: it is going to their
-       * manager, and *why* -- the rule they missed is what lets them file the next one
-       * differently, and the ten points it costs is the same arithmetic the score card shows.
+       * Every request now waits for HR, so the toast never says approved. A late request says
+       * what it costs on the score; anything else says where the days are expected to come
+       * from. A team conflict was already shown on the form, and is repeated in the bell.
        */
-      if (filed.autoApproved) {
-        toast.success('Leave approved', {
-          description:
-            'Within the notice policy, so it needed nobody’s decision. Your manager and HR have been told.',
-        });
-      } else if (filed.policyVerdict === 'OUT_OF_POLICY') {
-        toast.info('Sent to your manager to decide', {
+      if (filed.policyVerdict === 'OUT_OF_POLICY') {
+        toast.info('Submitted — waiting for HR approval', {
           durationMs: 8000,
           description: `${filed.outOfPolicyReason ?? 'Filed with less notice than the policy asks.'} It counts as a late request on your leave score.`,
         });
       } else {
-        toast.success('Leave request submitted', {
-          description:
-            'Your manager has been notified. You will see the decision here and in your bell.',
+        toast.success('Submitted — waiting for HR approval', {
+          description: `Nothing is deducted until HR approves it. It is expected to come out of ${filed.chargedLeaveType.name}.`,
         });
       }
     } catch (error) {
@@ -201,6 +202,8 @@ export function LeavesPage(): React.JSX.Element {
         />
       </div>
 
+      <LeaveUsageCard />
+
       <section className="flex flex-col gap-6">
         <SectionHeading
           title="Request History"
@@ -228,11 +231,12 @@ export function LeavesPage(): React.JSX.Element {
 
         <DataTable
           label="Leave request history"
-          minWidth={860}
+          minWidth={980}
           head={
             <TableHeadRow>
               <Th variant="caps">Leave Type</Th>
               <Th variant="caps">Duration</Th>
+              <Th variant="caps">Deducted From</Th>
               <Th variant="caps">Applied On</Th>
               <Th variant="caps">Status</Th>
               <Th variant="caps">Action</Th>
@@ -250,6 +254,11 @@ export function LeavesPage(): React.JSX.Element {
                 </span>
               </Td>
               <Td label="Duration">{describeDuration(request)}</Td>
+              <Td label="Deducted from" className="text-ink-500">
+                {request.status === 'approved' || request.status === 'pending'
+                  ? describeDeduction(request)
+                  : '—'}
+              </Td>
               <Td label="Applied on" className="text-ink-400">
                 {formatLongDate(request.appliedOn)}
               </Td>
