@@ -67,7 +67,12 @@ import {
   LeaveRequestDayEntity,
   UserEntity,
 } from '../../database/entities';
-import { AttendanceSource, AttendanceStatus, LeaveRequestStatus } from '../../database/enums';
+import {
+  AttendanceSource,
+  AttendanceStatus,
+  HalfDayPeriod,
+  LeaveRequestStatus,
+} from '../../database/enums';
 import { mayManage } from '../users/leave-approver';
 import { toPersonSummary } from '../users/user.mapper';
 import { UsersService } from '../users/users.service';
@@ -212,6 +217,7 @@ export class AttendanceService {
           .getRepository(UserEntity)
           .findOneOrFail({ where: { id: userId } });
         const policyVersion = await this.users.resolvePolicyVersion(user, today, manager);
+        const morningOff = await this.hasApprovedFirstHalfLeave(manager, userId, today);
 
         await manager.getRepository(AttendanceRecordEntity).update(
           { id: record.id },
@@ -219,10 +225,13 @@ export class AttendanceService {
             firstClockInAt: now,
             policyVersionId: policyVersion?.id ?? null,
             attendanceStatus: policyVersion
-              ? classifyArrival(
-                  businessTime(timezone, now),
-                  policyVersion.onTimeUntil,
-                  policyVersion.bufferUntil,
+              ? excuseFirstHalfLeave(
+                  classifyArrival(
+                    businessTime(timezone, now),
+                    policyVersion.onTimeUntil,
+                    policyVersion.bufferUntil,
+                  ),
+                  morningOff,
                 )
               : null,
           },
@@ -1415,7 +1424,10 @@ export class AttendanceService {
 
       const policyVersion = await this.users.resolvePolicyVersion(user, date, manager);
       const attendanceStatus = policyVersion
-        ? classifyArrival(`${time}:00`, policyVersion.onTimeUntil, policyVersion.bufferUntil)
+        ? excuseFirstHalfLeave(
+            classifyArrival(`${time}:00`, policyVersion.onTimeUntil, policyVersion.bufferUntil),
+            await this.hasApprovedFirstHalfLeave(manager, user.id, date),
+          )
         : null;
 
       await manager.getRepository(AttendanceRecordEntity).update(
@@ -1553,6 +1565,29 @@ export class AttendanceService {
     );
   }
 
+  /**
+   * Whether the employee has approved leave for the first half of this date.
+   *
+   * Read through the caller's transaction. Only approved leave counts: a pending or refused
+   * half day does not excuse a late arrival.
+   */
+  private async hasApprovedFirstHalfLeave(
+    manager: EntityManager,
+    userId: string,
+    date: string,
+  ): Promise<boolean> {
+    return manager.getRepository(LeaveRequestDayEntity).exists({
+      where: {
+        leaveDate: date,
+        leaveRequest: {
+          userId,
+          status: LeaveRequestStatus.APPROVED,
+          halfDayPeriod: HalfDayPeriod.FIRST_HALF,
+        },
+      },
+    });
+  }
+
   /** Leave type name for one user on one date, when they have approved leave that day. */
   private async leaveTypeNameOn(userId: string, date: string): Promise<string | null> {
     return (await this.leaveTypeNamesOn(date, userId)).get(userId) ?? null;
@@ -1606,6 +1641,27 @@ export function classifyArrival(
   return compareClockMinute(clockInTime, bufferUntil) <= 0
     ? AttendanceStatus.BUFFER
     : AttendanceStatus.LATE;
+}
+
+/**
+ * An arrival on a day the employee has approved leave for the first half.
+ *
+ * They were not expected in the morning, so arriving after the morning thresholds is not
+ * lateness: the day is recorded as on time rather than BUFFER or LATE, and so costs nothing
+ * on the attendance score. Any other day is classified exactly as before.
+ */
+export function excuseFirstHalfLeave(
+  status: AttendanceStatus,
+  approvedFirstHalfLeave: boolean,
+): AttendanceStatus {
+  if (
+    approvedFirstHalfLeave &&
+    (status === AttendanceStatus.BUFFER || status === AttendanceStatus.LATE)
+  ) {
+    return AttendanceStatus.ON_TIME;
+  }
+
+  return status;
 }
 
 /**

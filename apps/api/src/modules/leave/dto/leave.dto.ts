@@ -3,6 +3,9 @@ import { Transform, Type } from 'class-transformer';
 import type { LeaveOutcome } from '@repo/types';
 import { LEAVE_OUTCOME_VALUES } from '@repo/types';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsEnum,
@@ -20,7 +23,14 @@ import {
   ValidateIf,
 } from 'class-validator';
 
-import { LeaveRequestStatus, LeaveUrgency } from '../../../database/enums';
+import {
+  HALF_DAY_PERIOD_VALUES,
+  HalfDayPeriod,
+  LEAVE_DURATION_TYPE_VALUES,
+  LeaveDurationType,
+  LeaveRequestStatus,
+  LeaveUrgency,
+} from '../../../database/enums';
 
 export class CreateLeaveRequestDto {
   @ApiProperty({ format: 'uuid' })
@@ -53,6 +63,24 @@ export class CreateLeaveRequestDto {
   @IsOptional()
   @IsBoolean()
   submit?: boolean;
+  @ApiPropertyOptional({
+    enum: LEAVE_DURATION_TYPE_VALUES,
+    default: LeaveDurationType.FULL_DAY,
+    description:
+      'HALF_DAY is one date at 0.5 of a day, for a type that allows half days (Casual and Annual Leave). It needs halfDayPeriod, and endDate must equal startDate.',
+  })
+  @IsOptional()
+  @IsIn(LEAVE_DURATION_TYPE_VALUES)
+  durationType?: LeaveDurationType;
+
+  @ApiPropertyOptional({ enum: HALF_DAY_PERIOD_VALUES, nullable: true })
+  @ValidateIf(
+    (dto: { durationType?: LeaveDurationType; halfDayPeriod?: HalfDayPeriod | null }) =>
+      dto.durationType === LeaveDurationType.HALF_DAY ||
+      (dto.halfDayPeriod !== undefined && dto.halfDayPeriod !== null),
+  )
+  @IsIn(HALF_DAY_PERIOD_VALUES, { message: 'Choose the first half or the second half of the day.' })
+  halfDayPeriod?: HalfDayPeriod | null;
 }
 
 /**
@@ -88,6 +116,25 @@ export class UpdateLeaveRequestDto {
   @IsOptional()
   @IsEnum(LeaveUrgency)
   urgency?: LeaveUrgency;
+
+  @ApiPropertyOptional({
+    enum: LEAVE_DURATION_TYPE_VALUES,
+    default: LeaveDurationType.FULL_DAY,
+    description:
+      'HALF_DAY is one date at 0.5 of a day, for a type that allows half days (Casual and Annual Leave). It needs halfDayPeriod, and endDate must equal startDate.',
+  })
+  @IsOptional()
+  @IsIn(LEAVE_DURATION_TYPE_VALUES)
+  durationType?: LeaveDurationType;
+
+  @ApiPropertyOptional({ enum: HALF_DAY_PERIOD_VALUES, nullable: true })
+  @ValidateIf(
+    (dto: { durationType?: LeaveDurationType; halfDayPeriod?: HalfDayPeriod | null }) =>
+      dto.durationType === LeaveDurationType.HALF_DAY ||
+      (dto.halfDayPeriod !== undefined && dto.halfDayPeriod !== null),
+  )
+  @IsIn(HALF_DAY_PERIOD_VALUES, { message: 'Choose the first half or the second half of the day.' })
+  halfDayPeriod?: HalfDayPeriod | null;
 }
 
 export class ReviewLeaveRequestDto {
@@ -369,4 +416,88 @@ export class LeaveScoreQueryDto {
   @IsOptional()
   @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month must look like 2026-09.' })
   month?: string;
+}
+
+/** Approving, optionally past the one-approved-per-team rule. */
+export class ApproveLeaveRequestDto {
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Explicitly authorise approval although another member of the team already holds approved leave on these dates.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  overrideTeamCapacity?: boolean;
+
+  @ApiPropertyOptional({ maxLength: 200, description: 'Required with overrideTeamCapacity.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  overrideReason?: string;
+}
+
+/** A request evaluated before it is filed. */
+export class LeavePreviewDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  leaveTypeId!: string;
+
+  @ApiProperty({ format: 'date', example: '2026-10-25' })
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  startDate!: string;
+
+  @ApiProperty({ format: 'date', example: '2026-10-25' })
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  endDate!: string;
+
+  @ApiPropertyOptional({ enum: LEAVE_DURATION_TYPE_VALUES, default: LeaveDurationType.FULL_DAY })
+  @IsOptional()
+  @IsIn(LEAVE_DURATION_TYPE_VALUES)
+  durationType: LeaveDurationType = LeaveDurationType.FULL_DAY;
+
+  @ApiPropertyOptional({ enum: HALF_DAY_PERIOD_VALUES })
+  @IsOptional()
+  @IsIn(HALF_DAY_PERIOD_VALUES)
+  halfDayPeriod?: HalfDayPeriod;
+}
+
+/** The window the team conflict view covers. */
+export class TeamConflictsQueryDto {
+  @ApiPropertyOptional({ format: 'date', description: 'Defaults to today.' })
+  @IsOptional()
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  from?: string;
+
+  @ApiPropertyOptional({ format: 'date', description: 'Defaults to ninety days after `from`.' })
+  @IsOptional()
+  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
+  to?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  teamId?: string;
+}
+
+/** Keep one approved request and reject the team's other overlapping pending ones. */
+export class ResolveTeamConflictDto {
+  @ApiProperty({ format: 'uuid', description: 'The approved request to keep.' })
+  @IsUUID()
+  retainedRequestId!: string;
+
+  @ApiProperty({
+    type: [String],
+    description: 'Exactly the pending requests the confirmation dialog listed.',
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @IsUUID('all', { each: true })
+  rejectRequestIds!: string[];
+
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  reason?: string;
 }

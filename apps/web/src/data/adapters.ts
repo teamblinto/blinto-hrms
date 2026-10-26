@@ -244,7 +244,7 @@ export function toWorkingDay(day: AttendanceDay): WorkingDay {
   };
 }
 
-const STATUS_BY_API: Record<string, RequestStatus> = {
+export const STATUS_BY_API: Record<string, RequestStatus> = {
   APPROVED: 'approved',
   PENDING: 'pending',
   DRAFT: 'pending',
@@ -265,6 +265,18 @@ export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {
     kind: request.leaveTypeName.toLowerCase().replace(/\s+leave$/, '') as LeaveRequest['kind'],
     label: request.leaveTypeName,
     durationDays: request.requestedDays,
+    durationType: request.durationType,
+    halfDayPeriod: request.halfDayPeriod,
+    chargedLeaveTypeName: request.chargedLeaveType.name,
+    projectedChargedLeaveTypeName: request.projectedChargedLeaveType?.name ?? null,
+    lockState: request.lockState,
+    teamName: request.team?.name ?? null,
+    capacityOverride: request.capacityOverride
+      ? {
+          authorizedBy: request.capacityOverride.authorizedBy?.fullName ?? null,
+          reason: request.capacityOverride.reason,
+        }
+      : null,
     startDate: request.startDate,
     endDate: request.endDate,
     appliedOn: request.appliedAt ?? request.startDate,
@@ -287,9 +299,6 @@ export function toLeaveRequest(request: ApiLeaveRequest): LeaveRequest {
     policyVerdict: request.policyVerdict,
     outOfPolicyReason: request.outOfPolicyReason,
     autoApproved: request.autoApproved,
-    handover: request.handover
-      ? { done: request.handover.done, markedBy: request.handover.markedBy?.fullName ?? null }
-      : null,
     proposal: request.proposal
       ? {
           kind: request.proposal.kind,
@@ -312,6 +321,11 @@ export function toTeamLeaveRequest(request: ApiLeaveRequest): TeamLeaveRequest {
     label: request.leaveTypeName,
     reason: request.reason,
     durationDays: request.requestedDays,
+    durationType: request.durationType,
+    halfDayPeriod: request.halfDayPeriod,
+    chargedLeaveTypeName: request.chargedLeaveType.name,
+    policyVerdict: request.policyVerdict,
+    teamName: request.team?.name ?? null,
     startDate: request.startDate,
     endDate: request.endDate,
     isCancellation: request.status === 'CANCELLATION_REQUESTED',

@@ -23,11 +23,15 @@ import {
 } from '@nestjs/swagger';
 import type {
   LeaveBalance,
+  LeaveConflictGroup,
+  LeavePreview,
   LeaveRequest,
   LeaveRequestSummary,
   LeaveScore,
   LeaveType,
+  LeaveUsageSummary,
   PaginatedResponse,
+  ResolveTeamConflictResult,
 } from '@repo/types';
 import type { Response } from 'express';
 
@@ -38,7 +42,11 @@ import type { RequestUser } from '../../common/types/request-user';
 import { hasPermission, Permission } from '../rbac/permission';
 import {
   AdjustLeaveBalanceDto,
+  ApproveLeaveRequestDto,
   CreateLeaveRequestDto,
+  LeavePreviewDto,
+  ResolveTeamConflictDto,
+  TeamConflictsQueryDto,
   UpdateLeaveRequestDto,
   LeaveScoreQueryDto,
   LeaveYearDto,
@@ -209,6 +217,8 @@ export class LeaveController {
         'Start Date',
         'End Date',
         'Days',
+        'Duration',
+        'Deducted From',
         'Urgency',
         'Status',
         'Reason',
@@ -224,6 +234,10 @@ export class LeaveController {
         request.startDate,
         request.endDate,
         request.requestedDays,
+        request.durationType === 'HALF_DAY'
+          ? `Half day (${request.halfDayPeriod === 'FIRST_HALF' ? 'first half' : 'second half'})`
+          : 'Full day',
+        request.chargedLeaveType.name,
         request.urgency,
         request.status,
         request.reason,
@@ -293,6 +307,82 @@ export class LeaveController {
     return this.leave.overseen(actor);
   }
 
+  @Get('requests/preview')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiOperation({
+    summary: 'Evaluate a request before filing it',
+    description:
+      'What the server would do with these dates, without filing anything: the working days, which balance would pay (for a half day, Casual Leave while it can and Annual Leave otherwise), what the monthly allowance leaves, the notice verdict and its score impact, any team-mates already away, and every reason it would be refused. Submission applies exactly these rules.',
+  })
+  preview(
+    @Query() query: LeavePreviewDto,
+    @CurrentUser('id') userId: string,
+  ): Promise<LeavePreview> {
+    return this.leave.preview(userId, query);
+  }
+
+  @Get('usage/me')
+  @Permissions(Permission.LEAVE_SELF)
+  @ApiOperation({
+    summary: 'Your leave year, added up',
+    description:
+      'Full days and half days taken, days consumed from each balance, pending days kept separate, and one row per leave date. Rejected and cancelled requests are listed but never counted.',
+  })
+  myUsage(
+    @CurrentUser('id') userId: string,
+    @Query() query: LeaveYearDto,
+  ): Promise<LeaveUsageSummary> {
+    return this.leave.usage(userId, query.leaveYear);
+  }
+
+  @Get('usage/:userId')
+  @ApiOperation({ summary: "Another employee's leave year, added up; anyone may read their own" })
+  usageFor(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Query() query: LeaveYearDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<LeaveUsageSummary> {
+    this.assertMayRead(actor, userId);
+
+    return this.leave.usage(userId, query.leaveYear);
+  }
+
+  @Get('team-conflicts')
+  @Permissions(Permission.LEAVE_APPROVE)
+  @ApiOperation({
+    summary: 'Overlapping requests from the same team, grouped (HR and Admin)',
+    description:
+      'Two or more pending or approved requests from one team overlapping on a date, with consecutive dates holding the same requests merged into one range. Today and the next ninety days unless a window is given.',
+  })
+  teamConflicts(@Query() query: TeamConflictsQueryDto): Promise<LeaveConflictGroup[]> {
+    return this.leave.teamConflicts({ from: query.from, to: query.to, teamId: query.teamId });
+  }
+
+  @Post('team-conflicts/resolve')
+  @Permissions(Permission.LEAVE_APPROVE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'One member already on leave: reject the other conflicting requests (HR and Admin)',
+    description:
+      'Keeps the named approved request and rejects exactly the listed pending requests, atomically. Every one must be pending, from the same team, overlapping the kept leave and not wholly in the past; otherwise nothing is rejected. Approved requests are never rejected by this.',
+  })
+  @ApiConflictResponse({
+    description: 'A listed request cannot be rejected as part of this conflict.',
+  })
+  resolveTeamConflict(
+    @Body() dto: ResolveTeamConflictDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<ResolveTeamConflictResult> {
+    return this.leave.resolveTeamConflict(actor, dto);
+  }
+
+  @Get('requests/:id/conflicts')
+  @Permissions(Permission.LEAVE_APPROVE)
+  @ApiOperation({ summary: 'The team conflict groups one request belongs to (HR and Admin)' })
+  requestConflicts(@Param('id', ParseUUIDPipe) id: string): Promise<LeaveConflictGroup[]> {
+    return this.leave.teamConflicts({ requestId: id, from: '2000-01-01', to: '2100-12-31' });
+  }
+
   @Get('requests/:id')
   @ApiOperation({ summary: 'One request' })
   async findOne(
@@ -316,8 +406,12 @@ export class LeaveController {
 
   @Post('requests')
   @Permissions(Permission.LEAVE_SELF)
-  @ApiOperation({ summary: 'Create a leave request, as a draft or submitted' })
-  @ApiConflictResponse({ description: 'The dates overlap an existing request.' })
+  @ApiOperation({
+    summary: 'Create a leave request, as a draft or submitted',
+    description:
+      'A submitted request always waits for HR -- nothing is approved automatically. It is refused if it overlaps your own leave, exceeds a monthly allowance (Casual Leave: 2 days a month, pending included), or exceeds the balance that would pay. A team-mate already away is a warning, not a refusal.',
+  })
+  @ApiConflictResponse({ description: 'Overlap, monthly allowance, or balance.' })
   create(
     @Body() dto: CreateLeaveRequestDto,
     @CurrentUser('id') userId: string,
@@ -329,6 +423,8 @@ export class LeaveController {
       endDate: dto.endDate,
       reason: dto.reason,
       urgency: dto.urgency,
+      durationType: dto.durationType,
+      halfDayPeriod: dto.halfDayPeriod ?? null,
       submit: dto.submit ?? true,
     });
   }
@@ -372,16 +468,20 @@ export class LeaveController {
   @Permissions(Permission.LEAVE_APPROVE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Approve a pending request (HR and administrators). Takes no note.',
+    summary: 'Approve a pending request (HR and administrators)',
     description:
-      'Approving says yes and nothing else, so it carries no comment: there is nothing for the employee to read beyond the decision itself. Rejecting does, because being told no without a reason is not an answer.',
+      'Deducts the days exactly once, from the balance that pays -- for a half day, chosen again now against current balances. Refused while another team member holds approved leave on overlapping dates, unless overrideTeamCapacity is set with a reason.',
   })
-  @ApiConflictResponse({ description: 'The request was already processed.' })
+  @ApiConflictResponse({
+    description:
+      'Already processed, wholly in the past, balance exhausted, or a team-mate already approved on these dates (TEAM_CAPACITY_REACHED) -- the last can be authorised with overrideTeamCapacity and a reason.',
+  })
   approve(
     @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ApproveLeaveRequestDto,
     @CurrentUser() actor: RequestUser,
   ): Promise<LeaveRequest> {
-    return this.leave.approve(id, actor);
+    return this.leave.approve(id, actor, dto);
   }
 
   @Post('requests/:id/reject')
@@ -410,9 +510,9 @@ export class LeaveController {
   @Permissions(Permission.LEAVE_SELF)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Cancel your own request or leave, at any stage',
+    summary: 'Cancel your own request or leave before it starts',
     description:
-      'A draft, a pending request or approved leave: all three cancel immediately and whatever they held comes back. Nobody has to agree to somebody giving days back. The manager is told.',
+      'A draft, a pending request or approved leave cancels immediately and whatever it held comes back, exactly once. Nobody has to agree to somebody giving days back. Refused once the leave has started or finished: those days are history.',
   })
   cancel(
     @Param('id', ParseUUIDPipe) id: string,
@@ -433,16 +533,15 @@ export class LeaveController {
   @Put('requests/:id/handover')
   @Permissions(Permission.LEAVE_APPROVE_REPORTS)
   @ApiOperation({
-    summary: 'Record whether the work was handed over (the employee’s manager)',
+    summary: 'Disabled: handover tracking is switched off',
     description:
-      'Approved leave only, and only for a type that needs a handover. Starts as "no" and costs the employee ten points on their leave score until it is "yes"; changeable at any time, including after the leave.',
+      'Always refused with LEAVE_HANDOVER_DISABLED. No handover is recorded and no points are deducted for a missing one.',
   })
   setHandover(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: SetHandoverDto,
-    @CurrentUser() actor: RequestUser,
+    @Param('id', ParseUUIDPipe) _id: string,
+    @Body() _dto: SetHandoverDto,
   ): Promise<LeaveRequest> {
-    return this.leave.setHandover(id, actor, dto.done);
+    return this.leave.setHandover();
   }
 
   @Post('requests/:id/propose-change')

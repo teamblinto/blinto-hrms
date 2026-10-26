@@ -12,9 +12,11 @@ import {
 } from 'typeorm';
 
 import {
+  type HalfDayPeriod,
   LEAVE_POLICY_VERDICT_VALUES,
   LEAVE_REQUEST_STATUS_VALUES,
   LEAVE_URGENCY_VALUES,
+  LeaveDurationType,
   LeavePolicyVerdict,
   LeaveProposalKind,
   LeaveRequestStatus,
@@ -22,6 +24,7 @@ import {
 } from '../enums';
 import { LeaveRequestDayEntity } from './leave-request-day.entity';
 import { LeaveTypeEntity } from './leave-type.entity';
+import { TeamEntity } from './team.entity';
 import { UserEntity } from './user.entity';
 
 /**
@@ -45,6 +48,17 @@ import { UserEntity } from './user.entity';
 // The cancellation queue reads "asked for, not yet decided", so that pair is the index.
 @Index('idx_leave_request_cancellation', ['cancellationRequestedAt', 'cancellationReviewedAt'])
 @Index(['startDate', 'endDate'])
+// Team conflict and monthly allowance reads ask "active requests touching these dates".
+@Index('idx_leave_request_status_dates', ['status', 'startDate', 'endDate'])
+@Index('idx_leave_request_charged_type', ['userId', 'chargedLeaveTypeId', 'leaveYear'])
+@Check(
+  'chk_leave_request_half_day',
+  `("duration_type" = 'FULL_DAY' AND "half_day_period" IS NULL) OR ("duration_type" = 'HALF_DAY' AND "half_day_period" IN ('FIRST_HALF', 'SECOND_HALF') AND "start_date" = "end_date")`,
+)
+@Check(
+  'chk_leave_request_capacity_override',
+  `("capacity_override_at" IS NULL AND "capacity_override_reason" IS NULL) OR ("capacity_override_at" IS NOT NULL AND "capacity_override_reason" IS NOT NULL)`,
+)
 export class LeaveRequestEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -75,6 +89,59 @@ export class LeaveRequestEntity {
   /** Sum of the day fractions actually charged against the balance. */
   @Column({ type: 'numeric', precision: 5, scale: 2 })
   requestedDays!: string;
+
+  /**
+   * A whole day per working date, or half of one date.
+   *
+   * A half day is always a single date, which the table's constraint enforces: "half a day
+   * across a week" is ambiguous between one half day and five, and the form never offers it.
+   */
+  @Column({ type: 'varchar', length: 10, default: LeaveDurationType.FULL_DAY })
+  durationType!: LeaveDurationType;
+
+  /** Morning or afternoon, for a half day; null for a full day. */
+  @Column({ type: 'varchar', length: 12, nullable: true })
+  halfDayPeriod!: HalfDayPeriod | null;
+
+  /**
+   * The balance the days come out of.
+   *
+   * The requested type for a full day. For a half day, the first type in the half-day order
+   * that can pay for it -- casual leave, then annual leave. While pending it holds the
+   * expected source and the reservation is written against it; at approval it is chosen
+   * again against the balances of that moment and frozen. Every balance and ledger figure is
+   * read by this column, never by `leaveTypeId`, so a half day of casual leave paid from
+   * annual leave reduces annual leave.
+   */
+  @Column({ type: 'uuid' })
+  chargedLeaveTypeId!: string;
+
+  /** The source the employee was shown when they filed it, kept to tell them if it changed. */
+  @Column({ type: 'uuid', nullable: true })
+  projectedChargedLeaveTypeId!: string | null;
+
+  /**
+   * The team the employee belonged to when the request was last filed or decided.
+   *
+   * A snapshot for the audit trail only. Conflicts are judged by the employee's *current*
+   * team, so moving somebody between teams changes the conflicts at once; this keeps the
+   * context a past decision was taken in.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  teamId!: string | null;
+
+  /*
+   * An HR-authorised exception to the one-approved-per-team rule. All three set together, or
+   * none: the constraint on the table refuses anything in between.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  capacityOverrideById!: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  capacityOverrideAt!: Date | null;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  capacityOverrideReason!: string | null;
 
   /**
    * Both values follow the same approval path; urgency only decides how prominently the
@@ -254,6 +321,22 @@ export class LeaveRequestEntity {
   @ManyToOne(() => LeaveTypeEntity, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'leave_type_id' })
   leaveType!: LeaveTypeEntity;
+
+  @ManyToOne(() => LeaveTypeEntity, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'charged_leave_type_id' })
+  chargedLeaveType!: LeaveTypeEntity;
+
+  @ManyToOne(() => LeaveTypeEntity, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'projected_charged_leave_type_id' })
+  projectedChargedLeaveType!: LeaveTypeEntity | null;
+
+  @ManyToOne(() => TeamEntity, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'team_id' })
+  team!: TeamEntity | null;
+
+  @ManyToOne(() => UserEntity, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'capacity_override_by_id' })
+  capacityOverrideBy!: UserEntity | null;
 
   @ManyToOne(() => UserEntity, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'reviewed_by_id' })

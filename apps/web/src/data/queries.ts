@@ -27,8 +27,14 @@ import type {
   PermissionChange,
   AttendanceScore,
   LeaveRequest,
+  LeaveConflictGroup,
+  LeavePreview,
+  LeavePreviewQuery,
   LeaveScore,
+  LeaveUsageSummary,
   PersonSummary,
+  ResolveTeamConflictBody,
+  Team,
   Role,
   SaveOnboardingInput,
   TeamDashboard,
@@ -58,6 +64,7 @@ import {
   pollsApi,
   scoreAdjustmentsApi,
   scoresApi,
+  teamsApi,
   todayApi,
   type CreateScoreAdjustmentBody,
   type ScoreAdjustmentQuery,
@@ -96,6 +103,7 @@ export const queryKeys = {
   scoreAdjustments: ['score-adjustments'] as const,
   onboarding: ['onboarding'] as const,
   teamGroup: ['team-group'] as const,
+  teams: ['teams'] as const,
 };
 
 export function useEmployeeDashboard(): UseQueryResult<EmployeeDashboard> {
@@ -507,6 +515,9 @@ export interface ReviewLeaveInput {
   comment?: string;
   /** True when the thing being decided is a cancellation rather than the leave itself. */
   cancellation?: boolean;
+  /** Approve past the one-approved-per-team rule. Needs `overrideReason`. */
+  overrideTeamCapacity?: boolean;
+  overrideReason?: string;
 }
 
 /**
@@ -520,14 +531,26 @@ export function useReviewLeaveRequest() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ cancellation, comment, decision, id }: ReviewLeaveInput) => {
+    mutationFn: ({
+      cancellation,
+      comment,
+      decision,
+      id,
+      overrideReason,
+      overrideTeamCapacity,
+    }: ReviewLeaveInput) => {
       if (cancellation) {
         return decision === 'approve'
           ? leaveApi.approveCancellation(id, comment)
           : leaveApi.rejectCancellation(id, comment ?? '');
       }
 
-      return decision === 'approve' ? leaveApi.approve(id) : leaveApi.reject(id, comment ?? '');
+      return decision === 'approve'
+        ? leaveApi.approve(
+            id,
+            overrideTeamCapacity ? { overrideTeamCapacity: true, overrideReason } : {},
+          )
+        : leaveApi.reject(id, comment ?? '');
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
@@ -557,21 +580,125 @@ export function useRequestLeaveCancellation() {
 }
 
 /**
- * The manager's controls over approved leave, and the employee's answer to one of them.
+ * The server's evaluation of a request the employee is still filling in.
  *
- * All four invalidate leave and both dashboards: the handover and the score cards read the
- * same rows, and a handover ticked on the Leaves page that left the dashboard card at
- * minus ten would be the two disagreeing about one fact.
+ * Only asked once the form names a type and dates, and kept while the next answer loads so
+ * the panel does not blink empty on every keystroke.
  */
-export function useSetLeaveHandover() {
+export function useLeavePreview(query: LeavePreviewQuery | null): UseQueryResult<LeavePreview> {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'preview', query],
+    queryFn: () => (query ? leaveApi.preview(query) : Promise.reject(new Error('No request yet.'))),
+    enabled: query !== null,
+    placeholderData: (previous) => previous,
+    staleTime: 0,
+  });
+}
+
+/** The signed-in employee's leave year, added up by the server. */
+export function useMyLeaveUsage(leaveYear?: number): UseQueryResult<LeaveUsageSummary> {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'usage', 'me', leaveYear ?? 'current'],
+    queryFn: () => leaveApi.myUsage(leaveYear),
+  });
+}
+
+/** Overlapping requests from the same team, grouped. Under `leave` so every decision refreshes it. */
+export function useTeamConflicts(enabled = true): UseQueryResult<LeaveConflictGroup[]> {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'team-conflicts'],
+    queryFn: () => leaveApi.teamConflicts(),
+    enabled,
+  });
+}
+
+/** The conflict groups one request belongs to, for the decision dialog. */
+export function useRequestConflicts(
+  id: string,
+  enabled = true,
+): UseQueryResult<LeaveConflictGroup[]> {
+  return useQuery({
+    queryKey: [...queryKeys.leave, 'team-conflicts', 'request', id],
+    queryFn: () => leaveApi.requestConflicts(id),
+    enabled,
+  });
+}
+
+/** Keep one approved request, reject the listed conflicting ones. */
+export function useResolveTeamConflict() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ done, id }: { id: string; done: boolean }) => leaveApi.setHandover(id, done),
+    mutationFn: (body: ResolveTeamConflictBody) => leaveApi.resolveTeamConflict(body),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.leave });
       await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
     },
+  });
+}
+
+export function useTeams(enabled = true): UseQueryResult<Team[]> {
+  return useQuery({ queryKey: queryKeys.teams, queryFn: () => teamsApi.list(), enabled });
+}
+
+/**
+ * Every team change also invalidates leave: membership decides which requests conflict, so
+ * the conflict view must not keep showing the old teams.
+ */
+function useTeamInvalidation(): () => Promise<void> {
+  const queryClient = useQueryClient();
+
+  return async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.teams }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave }),
+    ]);
+  };
+}
+
+export function useCreateTeam() {
+  const invalidate = useTeamInvalidation();
+
+  return useMutation({
+    mutationFn: (body: { name: string; description?: string | null }) => teamsApi.create(body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateTeam() {
+  const invalidate = useTeamInvalidation();
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: {
+      id: string;
+      name?: string;
+      description?: string | null;
+      isActive?: boolean;
+    }) => teamsApi.update(id, body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useAssignTeamMember() {
+  const invalidate = useTeamInvalidation();
+
+  return useMutation({
+    mutationFn: ({ teamId, userId }: { teamId: string; userId: string }) =>
+      teamsApi.assign(teamId, userId),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRemoveTeamMember() {
+  const invalidate = useTeamInvalidation();
+
+  return useMutation({
+    mutationFn: ({ teamId, userId }: { teamId: string; userId: string }) =>
+      teamsApi.remove(teamId, userId),
+    onSuccess: invalidate,
   });
 }
 

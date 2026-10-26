@@ -1,6 +1,6 @@
 import { compareClockMinute } from '../../common/time/business-date';
 import { AttendanceStatus } from '../../database/enums';
-import { classifyArrival } from './attendance.service';
+import { classifyArrival, excuseFirstHalfLeave } from './attendance.service';
 
 /**
  * A policy with a real grace period, which is where the bug lived.
@@ -128,5 +128,21 @@ describe('how late somebody was', () => {
     expect(classifyArrival('09:00:00', LAST_ARRIVAL, LAST_ARRIVAL)).toBe(AttendanceStatus.LATE);
     // And the last-arrival minute itself is still on time, grace or no grace.
     expect(classifyArrival('08:45:30', LAST_ARRIVAL, LAST_ARRIVAL)).toBe(AttendanceStatus.ON_TIME);
+  });
+});
+
+describe('an approved morning half day', () => {
+  it('turns a late or buffer arrival into on time, since the morning was leave', () => {
+    const late = classifyArrival('13:05:00', LAST_ARRIVAL, LATE_AFTER);
+
+    expect(late).toBe(AttendanceStatus.LATE);
+    expect(excuseFirstHalfLeave(late, true)).toBe(AttendanceStatus.ON_TIME);
+    expect(excuseFirstHalfLeave(AttendanceStatus.BUFFER, true)).toBe(AttendanceStatus.ON_TIME);
+  });
+
+  it('changes nothing on any other day', () => {
+    expect(excuseFirstHalfLeave(AttendanceStatus.LATE, false)).toBe(AttendanceStatus.LATE);
+    expect(excuseFirstHalfLeave(AttendanceStatus.BUFFER, false)).toBe(AttendanceStatus.BUFFER);
+    expect(excuseFirstHalfLeave(AttendanceStatus.ON_TIME, true)).toBe(AttendanceStatus.ON_TIME);
   });
 });

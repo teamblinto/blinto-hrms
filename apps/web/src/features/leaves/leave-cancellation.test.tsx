@@ -135,11 +135,10 @@ describe('cancelling your own approved leave', () => {
     ).toBe(false);
   });
 
-  it('says who oversees the leave, and whether the handover is confirmed', async () => {
+  it('says who oversees the leave, and never asks about a handover', async () => {
     /*
-     * The handover is the manager's to answer and the score deducts for it, so the employee
-     * has to be able to see where it stands and who to ask -- a deduction with no visible
-     * cause is a dispute waiting to happen.
+     * Handover tracking is disabled: nothing is asked and nothing is deducted, so the dialog
+     * names the manager and says nothing about a handover.
      */
     renderMyLeaves(
       buildApproved({
@@ -154,16 +153,13 @@ describe('cancelling your own approved leave', () => {
           department: null,
           avatarUrl: null,
         },
-        handover: { done: false, markedBy: null, markedAt: null },
       }),
     );
 
     const dialog = await openRequest();
 
     expect(within(dialog).getByText('Farhana Karim')).toBeInTheDocument();
-    expect(within(dialog).getByText('Not confirmed')).toBeInTheDocument();
-    expect(within(dialog).getByText('Farhana Karim marks this')).toBeInTheDocument();
-    // The employee reads it; they do not get to answer it.
+    expect(within(dialog).queryByText(/handed over|handover/i)).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
   });
 

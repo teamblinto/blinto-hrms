@@ -19,8 +19,18 @@ import type {
   GoogleSignInResponse,
   Holiday,
   LateReport,
+  ApproveLeaveRequestBody,
+  HalfDayPeriod,
   LeaveBalance as ApiLeaveBalance,
   LeaveAutoApproval,
+  LeaveConflictGroup,
+  LeaveDurationType,
+  LeavePreview,
+  LeavePreviewQuery,
+  LeaveUsageSummary,
+  ResolveTeamConflictBody,
+  ResolveTeamConflictResult,
+  Team,
   LeaveOutcome,
   LeavePolicyTier,
   LeaveRequest as ApiLeaveRequest,
@@ -145,6 +155,8 @@ export interface CreateLeaveRequestBody {
   endDate: string;
   reason: string;
   urgency?: 'REGULAR' | 'EMERGENCY';
+  durationType?: LeaveDurationType;
+  halfDayPeriod?: HalfDayPeriod | null;
   submit?: boolean;
 }
 
@@ -154,6 +166,8 @@ export interface UpdateLeaveRequestBody {
   endDate?: string;
   reason?: string;
   urgency?: 'REGULAR' | 'EMERGENCY';
+  durationType?: LeaveDurationType;
+  halfDayPeriod?: HalfDayPeriod | null;
 }
 
 /**
@@ -283,8 +297,44 @@ export const leaveApi = {
     apiRequest(`/leave/requests/${id}`, { method: 'PATCH', body }),
 
   /** Approving says yes and nothing else, so it sends nothing. Rejecting carries the reason. */
-  approve: (id: string): Promise<ApiLeaveRequest> =>
-    apiRequest(`/leave/requests/${id}/approve`, { method: 'POST' }),
+  /**
+   * Approves a pending request. With `overrideTeamCapacity` and a reason it goes ahead even
+   * though a team-mate already holds approved leave on those dates -- an explicit exception.
+   */
+  approve: (id: string, body: ApproveLeaveRequestBody = {}): Promise<ApiLeaveRequest> =>
+    apiRequest(`/leave/requests/${id}/approve`, { method: 'POST', body }),
+
+  /**
+   * What the server would do with a request that has not been filed: days, which balance
+   * pays, the monthly allowance, the notice verdict, team-mates away, and any refusal.
+   */
+  preview: (query: LeavePreviewQuery): Promise<LeavePreview> =>
+    apiRequest('/leave/requests/preview', {
+      query: {
+        leaveTypeId: query.leaveTypeId,
+        startDate: query.startDate,
+        endDate: query.endDate,
+        durationType: query.durationType,
+        halfDayPeriod: query.halfDayPeriod,
+      },
+    }),
+
+  /** The signed-in employee's leave year, added up by the server. */
+  myUsage: (leaveYear?: number): Promise<LeaveUsageSummary> =>
+    apiRequest('/leave/usage/me', { query: leaveYear ? { leaveYear } : {} }),
+
+  /** Overlapping requests from one team, grouped. HR and administrators. */
+  teamConflicts: (
+    query: { from?: string; to?: string; teamId?: string } = {},
+  ): Promise<LeaveConflictGroup[]> => apiRequest('/leave/team-conflicts', { query }),
+
+  /** The conflict groups one request belongs to. HR and administrators. */
+  requestConflicts: (id: string): Promise<LeaveConflictGroup[]> =>
+    apiRequest(`/leave/requests/${id}/conflicts`),
+
+  /** Keep one approved request and reject exactly the listed conflicting pending ones. */
+  resolveTeamConflict: (body: ResolveTeamConflictBody): Promise<ResolveTeamConflictResult> =>
+    apiRequest('/leave/team-conflicts/resolve', { method: 'POST', body }),
 
   reject: (id: string, comment: string): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}/reject`, { method: 'POST', body: { comment } }),
@@ -360,10 +410,10 @@ export const leaveApi = {
     }),
 
   /**
-   * Cancels your own request or leave, at any stage, and immediately.
+   * Cancels your own request or leave, immediately, as long as it has not started.
    *
-   * Approved leave included: giving days back needs nobody's agreement, so this no longer
-   * asks. The manager is told.
+   * Approved leave included: giving days back needs nobody's agreement. Leave that has
+   * started or finished is history, and the server refuses it.
    */
   cancel: (id: string): Promise<ApiLeaveRequest> =>
     apiRequest(`/leave/requests/${id}/cancel`, { method: 'POST' }),
@@ -372,10 +422,6 @@ export const leaveApi = {
    * The manager's controls over approved leave. All three are refused for anybody but the
    * employee's own manager -- HR is told about the leave, not put in charge of it.
    */
-
-  /** Records whether the work was handed over. Starts as no; changeable at any time. */
-  setHandover: (id: string, done: boolean): Promise<ApiLeaveRequest> =>
-    apiRequest(`/leave/requests/${id}/handover`, { method: 'PUT', body: { done } }),
 
   /** Suggests different dates. Nothing moves until the employee accepts. */
   proposeChange: (
@@ -397,7 +443,30 @@ export const leaveApi = {
 };
 
 /**
- * Leave scores: how a month's leave was asked for and handed over, out of 100.
+ * Teams: who covers for whom, and therefore whose leave can clash. Reading needs the
+ * capability to read everybody's leave; changing needs `team:manage`.
+ */
+export const teamsApi = {
+  list: (): Promise<Team[]> => apiRequest('/teams'),
+
+  create: (body: { name: string; description?: string | null }): Promise<Team> =>
+    apiRequest('/teams', { method: 'POST', body }),
+
+  update: (
+    id: string,
+    body: { name?: string; description?: string | null; isActive?: boolean },
+  ): Promise<Team> => apiRequest(`/teams/${id}`, { method: 'PATCH', body }),
+
+  /** Puts an employee in this team, moving them out of any other. */
+  assign: (id: string, userId: string): Promise<Team> =>
+    apiRequest(`/teams/${id}/members/${userId}`, { method: 'PUT' }),
+
+  remove: (id: string, userId: string): Promise<Team> =>
+    apiRequest(`/teams/${id}/members/${userId}`, { method: 'DELETE' }),
+};
+
+/**
+ * Leave scores: how a month's leave was asked for, out of 100.
  *
  * The same two calls as the attendance scores, for the same reason: your own is yours to
  * read, and everybody's belongs to whoever may read everybody's leave.
@@ -734,6 +803,10 @@ export interface LeaveTypeBody {
   autoApproval?: LeaveAutoApproval;
   policyTiers?: LeavePolicyTier[];
   requiresHandover?: boolean;
+  /** Days per calendar month one employee may request, or null for no cap. */
+  monthlyLimitDays?: number | null;
+  /** Position in the half-day payment order, or null when the type allows no half days. */
+  halfDayFundingOrder?: number | null;
   /**
    * The flat allocation, for a granted type.
    *

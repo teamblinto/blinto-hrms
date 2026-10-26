@@ -637,6 +637,8 @@ export function toLeaveType(row: LeaveTypeEntity): LeaveType {
     autoApproval: row.autoApproval,
     policyTiers: row.policyTiers ?? [],
     requiresHandover: row.requiresHandover,
+    monthlyLimitDays: row.monthlyLimitDays === null ? null : Number(row.monthlyLimitDays),
+    halfDayFundingOrder: row.halfDayFundingOrder,
   };
 }
 

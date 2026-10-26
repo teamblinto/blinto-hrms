@@ -72,16 +72,27 @@ export interface LeaveType extends NamedOption {
    */
   accrualWorkingDays: number | null;
   /**
-   * How a request of this type reaches a decision.
+   * How a request of this type is measured against the notice policy.
    *
-   * `ALWAYS` approves every request the moment it is filed, however late -- sick leave, which
-   * is an emergency and cannot be planned around. `NEVER` sends every request to a manager,
-   * which is how leave behaved before any of this existed and remains right for the types
-   * nobody wrote a notice rule for. `BY_NOTICE` measures the request against
-   * {@link policyTiers}: inside them it approves itself, outside them it goes to the manager
-   * and costs the employee ten points on their leave score.
+   * The name is historical: nothing approves itself any more, and every request of every type
+   * waits for HR. What the value still decides is the verdict HR is shown and the score reads.
+   * `ALWAYS` is in policy however short the notice -- sick leave. `NEVER` is not assessed at
+   * all. `BY_NOTICE` measures the request against {@link policyTiers}: outside them it is a
+   * late request and costs the employee ten points on their leave score.
    */
   autoApproval: LeaveAutoApproval;
+  /**
+   * The most full-day-equivalent days of this type one employee may request in a calendar
+   * month, or null for no monthly cap. Casual leave is 2. Pending requests count against it,
+   * and a request that would exceed it is refused rather than sent to HR.
+   */
+  monthlyLimitDays: number | null;
+  /**
+   * Where this type sits in the order half days are paid from, or null when it neither
+   * allows half-day requests nor pays for them. Casual leave is 1 and Annual Leave 2: a half
+   * day comes out of casual leave while it can, and out of annual leave otherwise.
+   */
+  halfDayFundingOrder: number | null;
   /**
    * The length bands and the notice each one needs. Only read when `BY_NOTICE`.
    *
@@ -100,8 +111,31 @@ export interface LeaveType extends NamedOption {
   requiresHandover: boolean;
 }
 
-/** How a leave type reaches a decision. */
+/** How a leave type is measured against the notice policy. See `LeaveType.autoApproval`. */
 export type LeaveAutoApproval = 'ALWAYS' | 'BY_NOTICE' | 'NEVER';
+
+/** A whole working day, or half of one. */
+export type LeaveDurationType = 'FULL_DAY' | 'HALF_DAY';
+
+/** Which half of the working day a half-day leave covers. */
+export type HalfDayPeriod = 'FIRST_HALF' | 'SECOND_HALF';
+
+/**
+ * How much of a request can still be changed, judged in the organisation's timezone.
+ *
+ * - `OPEN`: the first day has not passed. Everything is still possible.
+ * - `IN_PROGRESS`: it started before today and ends today or later. Part of it is history,
+ *   so it can no longer be edited or cancelled; a pending one can still be decided.
+ * - `HISTORICAL`: the last day has passed. Read-only through every ordinary workflow.
+ */
+export type LeaveLockState = 'OPEN' | 'IN_PROGRESS' | 'HISTORICAL';
+
+/** A leave type named in a response, without the whole configuration row. */
+export interface LeaveTypeRef {
+  id: string;
+  name: string;
+  code: string;
+}
 
 /** One length band of a notice policy: leave this long needs this much warning. */
 export interface LeavePolicyTier {
@@ -649,6 +683,26 @@ export interface LeaveRequest {
   endDate: string;
   /** Working days charged, which is less than the span when it covers a weekend. */
   requestedDays: number;
+  /** A half day is always one date and 0.5 of a day. */
+  durationType: LeaveDurationType;
+  /** Which half, for a half day. Null for a full day. */
+  halfDayPeriod: HalfDayPeriod | null;
+  /**
+   * The balance the days come out of.
+   *
+   * The requested type for a full day. For a half day it is casual leave while that can pay
+   * for it and annual leave otherwise: while pending this is the expected source, and from
+   * approval on it is the final one, chosen again against the balances at that moment.
+   */
+  chargedLeaveType: LeaveTypeRef;
+  /** The source the employee was shown when they applied. Null on requests filed before. */
+  projectedChargedLeaveType: LeaveTypeRef | null;
+  /** How much of it can still be changed. See {@link LeaveLockState}. */
+  lockState: LeaveLockState;
+  /** The employee's current team, which is what team conflicts are judged by. */
+  team: { id: string; name: string } | null;
+  /** An HR-authorised exception to the one-approved-per-team rule, when one was given. */
+  capacityOverride: { authorizedBy: PersonSummary | null; at: string; reason: string } | null;
   urgency: LeaveUrgency;
   reason: string;
   status: LeaveRequestStatus;
@@ -691,9 +745,8 @@ export interface LeaveRequest {
 /**
  * Whether the work was handed over, as the manager recorded it.
  *
- * `done` starts false and is the manager's to set, so it reads as "not yet confirmed" until
- * somebody confirms it -- and it costs ten points on the leave score for as long as it does.
- * Changeable at any time, which is what makes that recoverable.
+ * Disabled: handover tracking costs nothing and is no longer asked, so every request
+ * publishes `handover: null`. The shape stays so older clients keep parsing responses.
  */
 export interface LeaveHandover {
   done: boolean;
@@ -830,14 +883,191 @@ export interface LeaveScore {
   adjusted: boolean;
   /** Each deduction, calculated and effective. */
   criteria: ScoreCriterionLine<LeaveScoreCriterion>[];
-  /** Requests filed outside the notice policy. Ten points each. */
+  /** Requests filed outside the notice policy and not since cancelled. Ten points each. */
   outOfPolicyRequestCount: number;
-  /** Approved leave the manager recorded as having no handover. Ten points each. */
+  /**
+   * Always 0. The missing-handover deduction is disabled; the field stays so the score's
+   * shape, and administrators' existing adjustments, keep working.
+   */
   missingHandoverCount: number;
   /** Refused leave that was taken regardless. Twenty points each. */
   unapprovedLeaveCount: number;
   /** Days of approved leave in the month. Costs nothing -- shown so the card can say so. */
   approvedDays: number;
+}
+
+/* ------------------------------------------------------------------ *
+ * Leave preview, usage, and team conflicts
+ * ------------------------------------------------------------------ */
+
+/** What the request form sends to have a request evaluated before it is filed. */
+export interface LeavePreviewQuery {
+  leaveTypeId: string;
+  startDate: string;
+  endDate: string;
+  durationType: LeaveDurationType;
+  halfDayPeriod?: HalfDayPeriod | undefined;
+}
+
+/** One calendar month of a monthly allowance, as a request would leave it. */
+export interface LeaveMonthlyAllowance {
+  /** `YYYY-MM`. */
+  month: string;
+  limitDays: number;
+  /** Pending and approved days already counted against the month. */
+  usedDays: number;
+  /** What this request would add. */
+  requestedDays: number;
+  /** What would be left once it is counted. Negative means it is over. */
+  remainingDays: number;
+  exceeded: boolean;
+}
+
+/** Other members of your team away on the dates you picked. Names and dates only. */
+export interface LeaveTeamConflictNotice {
+  teamName: string;
+  approved: { employeeName: string; dates: string[] }[];
+  pending: { employeeName: string; dates: string[] }[];
+  /** The coordination warning, present when somebody is already approved on those dates. */
+  message: string | null;
+}
+
+/**
+ * The server's evaluation of a request that has not been filed yet.
+ *
+ * The form shows this rather than working anything out itself, so the deduction source, the
+ * allowance and the warnings it displays are the same rules the server will apply.
+ */
+export interface LeavePreview {
+  requestedDays: number;
+  durationType: LeaveDurationType;
+  halfDayPeriod: HalfDayPeriod | null;
+  /** Where the days would come from, or null when no balance can cover them. */
+  chargedLeaveType: LeaveTypeRef | null;
+  /** The sentence that explains it, e.g. "…will be deducted from Casual Leave…". */
+  deductionMessage: string;
+  /** The balance that would pay, before and after this request's reservation. */
+  balance: { leaveTypeName: string; availableDays: number; afterDays: number } | null;
+  /** The months this request touches, for a type with a monthly cap. Null otherwise. */
+  monthlyAllowance: { leaveTypeName: string; months: LeaveMonthlyAllowance[] } | null;
+  policy: {
+    verdict: LeavePolicyVerdict;
+    reason: string | null;
+    /** Points the request would cost on the leave score, whatever HR decides. */
+    scoreImpact: number;
+  };
+  teamConflict: LeaveTeamConflictNotice | null;
+  /** Why the server would refuse it. Empty when it can be submitted. */
+  blockers: { code: string; message: string }[];
+}
+
+/** One chargeable day of one request, for the usage table. */
+export interface LeaveUsageRecord {
+  requestId: string;
+  date: string;
+  leaveTypeName: string;
+  durationType: LeaveDurationType;
+  halfDayPeriod: HalfDayPeriod | null;
+  /** The balance it came out of -- or, while pending, is expected to. */
+  chargedLeaveTypeName: string;
+  amount: number;
+  status: LeaveRequestStatus;
+}
+
+/**
+ * An employee's leave year, already added up.
+ *
+ * Totals count approved, uncancelled leave only. Pending days are reported separately as
+ * what would be consumed if HR approves, and rejected or cancelled requests are listed in
+ * `records` but never counted.
+ */
+export interface LeaveUsageSummary {
+  leaveYear: number;
+  fullDayCount: number;
+  halfDayCount: number;
+  consumedDays: number;
+  pendingDays: number;
+  byType: {
+    leaveTypeId: string;
+    leaveTypeName: string;
+    leaveTypeCode: string;
+    color: string;
+    consumedDays: number;
+    pendingDays: number;
+  }[];
+  records: LeaveUsageRecord[];
+}
+
+/** One request inside a team conflict group. */
+export interface LeaveConflictEntry {
+  requestId: string;
+  employee: PersonSummary;
+  leaveTypeName: string;
+  durationType: LeaveDurationType;
+  halfDayPeriod: HalfDayPeriod | null;
+  status: LeaveRequestStatus;
+  startDate: string;
+  endDate: string;
+  requestedDays: number;
+  lockState: LeaveLockState;
+  /** This request was approved under an HR-authorised capacity exception. */
+  capacityOverride: boolean;
+}
+
+/**
+ * Requests from one team that overlap on the same date or run of dates.
+ *
+ * Consecutive dates holding exactly the same active requests are merged into one range, so a
+ * week-long clash is one group rather than five.
+ */
+export interface LeaveConflictGroup {
+  /** Stable for the life of the group's membership: team, range, and request ids. */
+  key: string;
+  teamId: string;
+  teamName: string;
+  startDate: string;
+  endDate: string;
+  dates: string[];
+  pendingCount: number;
+  approvedCount: number;
+  /** Rejected or cancelled requests that once overlapped, for context. Never counted. */
+  closedCount: number;
+  /** More than one approved request overlaps, which only an HR exception allows. */
+  capacityExceeded: boolean;
+  hasOverride: boolean;
+  requests: LeaveConflictEntry[];
+}
+
+/** HR keeping one approved request and rejecting the conflicting pending ones. */
+export interface ResolveTeamConflictBody {
+  retainedRequestId: string;
+  /** Exactly the requests the confirmation dialog listed. */
+  rejectRequestIds: string[];
+  reason?: string;
+}
+
+export interface ResolveTeamConflictResult {
+  retained: LeaveRequest;
+  rejected: LeaveRequest[];
+}
+
+/** Approving a request, optionally past the team capacity rule. */
+export interface ApproveLeaveRequestBody {
+  /** Explicitly authorise approval although a team-mate is already approved. */
+  overrideTeamCapacity?: boolean;
+  /** Required with `overrideTeamCapacity`. */
+  overrideReason?: string;
+}
+
+/** A team: the group leave conflicts are judged within. Membership is one team at a time. */
+export interface Team {
+  id: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  memberCount: number;
+  members: PersonSummary[];
+  createdAt: string;
 }
 
 /** Where a request to cancel approved leave stands. */

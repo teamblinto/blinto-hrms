@@ -33,8 +33,8 @@ function tone(score: number): 'success' | 'warning' | 'danger' {
  *
  * The same shape as the attendance scores page, on purpose: somebody who has learnt to read
  * one has learnt to read the other. Each row shows the counts rather than only the total,
- * because "80" invites a dispute about the number while "one late request, one handover not
- * confirmed" is a statement about leave that can be checked against the record.
+ * because "80" invites a dispute about the number while "two late requests" is a statement
+ * about leave that can be checked against the record.
  */
 export function LeaveScoresPage(): React.JSX.Element {
   const [month, setMonth] = useState(currentMonth());
@@ -50,7 +50,7 @@ export function LeaveScoresPage(): React.JSX.Element {
     <>
       <PageHeader
         title="Leave Scores"
-        description="Everybody starts each month at 100. A request filed with less notice than the policy asks costs 10, a handover the manager has not confirmed 10, and refused leave taken anyway 20. Approved leave costs nothing."
+        description="Everybody starts each month at 100. A request filed with less notice than the policy asks costs 10 (unless it is later cancelled), and refused leave taken anyway 20. Approved leave costs nothing, and there is no handover deduction."
       />
 
       <Field label="Month" className="w-full sm:w-52">
@@ -70,14 +70,13 @@ export function LeaveScoresPage(): React.JSX.Element {
       <Card className="overflow-hidden">
         <DataTable
           label={`Leave scores for ${formatMonth(month)}`}
-          minWidth={760}
+          minWidth={680}
           head={
             <TableHeadRow>
               <Th className="pl-6">Employee</Th>
               <Th className="text-right">Score</Th>
               <Th className="text-right">Approved days</Th>
               <Th className="text-right">Late requests</Th>
-              <Th className="text-right">Missing handovers</Th>
               <Th className={cn('text-right', !canAdjust && 'pr-6')}>Unapproved</Th>
               {canAdjust ? <Th className="pr-6 text-right">Action</Th> : null}
             </TableHeadRow>
@@ -125,16 +124,6 @@ export function LeaveScoresPage(): React.JSX.Element {
                   )}
                 >
                   {row.outOfPolicyRequestCount}
-                </span>
-              </Td>
-
-              <Td label="Missing handovers" className="text-right tabular-nums">
-                <span
-                  className={cn(
-                    row.missingHandoverCount > 0 ? 'font-semibold text-danger-500' : 'text-ink-500',
-                  )}
-                >
-                  {row.missingHandoverCount}
                 </span>
               </Td>
 

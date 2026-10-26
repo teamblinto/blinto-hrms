@@ -11,7 +11,7 @@ import {
   type EmployeeJoinedEvent,
   type SignupRequestedEvent,
   type HolidayDeclaredEvent,
-  type LeaveAutoApprovedEvent,
+  type LeaveSubmittedEvent,
   type LeaveCancellationDecidedEvent,
   type LeaveChangeAnsweredEvent,
   type LeaveChangeProposedEvent,
@@ -64,16 +64,19 @@ export class NotificationDispatcher {
 
   @OnEvent(NotificationEvent.LEAVE_REQUESTED)
   async onLeaveRequested(event: LeaveRequestedEvent): Promise<void> {
-    // Whoever decides it -- their manager, or HR for somebody with none -- and HR and the
-    // administrators besides, who are told rather than asked: the decision is the manager's,
-    // but a request outside the policy is something the organisation should know exists. A
-    // colleague's leave request is not other employees' business, and the requester does not
-    // need telling what they just filed.
+    // Whoever decides it -- HR and the administrators -- and the employee's manager, who is
+    // told rather than asked. A colleague's leave request is not other employees' business,
+    // and the requester gets their own receipt below. A team conflict is in the body so HR
+    // sees the clash before opening the request.
+    const conflict = event.teamConflict;
+
     await this.notifications.publish({
       category: NotificationCategory.LEAVE,
       type: NotificationType.LEAVE_REQUESTED,
       title: `${event.employeeName} requested ${days(event.requestedDays)} of ${event.leaveTypeName}`,
-      body: dateRange(event.startDate, event.endDate),
+      body: conflict
+        ? `${dateRange(event.startDate, event.endDate)} · Team conflict in ${conflict.teamName}: ${String(conflict.approvedCount)} approved, ${String(conflict.pendingCount)} pending on the same dates`
+        : dateRange(event.startDate, event.endDate),
       entityType: 'leave_request',
       entityId: event.requestId,
       actorUserId: event.userId,
@@ -82,23 +85,32 @@ export class NotificationDispatcher {
   }
 
   /**
-   * Leave the policy granted on the spot.
-   *
-   * Told to everybody who would otherwise have decided it, because nobody had to: the
-   * manager, so they can plan around it and answer the handover question; HR and the
-   * administrators, so a week nobody agreed to is not a week nobody knew about.
+   * The employee's receipt: filed, waiting for HR, and where the days are expected to come
+   * from. Never worded as an approval, because nothing is approved until HR decides.
    */
-  @OnEvent(NotificationEvent.LEAVE_AUTO_APPROVED)
-  async onLeaveAutoApproved(event: LeaveAutoApprovedEvent): Promise<void> {
+  @OnEvent(NotificationEvent.LEAVE_SUBMITTED)
+  async onLeaveSubmitted(event: LeaveSubmittedEvent): Promise<void> {
+    const parts = [
+      `${dateRange(event.startDate, event.endDate)} · Waiting for HR approval. Expected to come out of ${event.chargedLeaveTypeName}.`,
+    ];
+
+    if (event.teamConflict?.message) {
+      parts.push(event.teamConflict.message);
+    } else if (event.teamConflict && event.teamConflict.pendingCount > 0) {
+      parts.push(
+        `${String(event.teamConflict.pendingCount)} other request(s) from your team for the same dates are also waiting for HR.`,
+      );
+    }
+
     await this.notifications.publish({
       category: NotificationCategory.LEAVE,
-      type: NotificationType.LEAVE_APPROVED,
-      title: `${event.employeeName} is taking ${days(event.requestedDays)} of ${event.leaveTypeName} — approved by policy`,
-      body: dateRange(event.startDate, event.endDate),
+      type: NotificationType.LEAVE_REQUESTED,
+      title: `Your ${event.leaveTypeName} request (${days(event.requestedDays)}) was submitted`,
+      body: parts.join(' ').slice(0, 500),
       entityType: 'leave_request',
       entityId: event.requestId,
-      actorUserId: event.userId,
-      recipientIds: await this.audience.leaveOverseers(event.userId),
+      actorUserId: null,
+      recipientIds: [event.userId],
     });
   }
 
@@ -154,7 +166,10 @@ export class NotificationDispatcher {
       category: NotificationCategory.LEAVE,
       type: event.approved ? NotificationType.LEAVE_APPROVED : NotificationType.LEAVE_REJECTED,
       title: `Your ${event.leaveTypeName} request was ${event.approved ? 'approved' : 'rejected'}`,
-      body: event.comment ?? dateRange(event.startDate, event.endDate),
+      body: [event.comment ?? dateRange(event.startDate, event.endDate), event.deductionNote]
+        .filter(Boolean)
+        .join(' · ')
+        .slice(0, 500),
       entityType: 'leave_request',
       entityId: event.requestId,
       actorUserId: event.reviewerId,

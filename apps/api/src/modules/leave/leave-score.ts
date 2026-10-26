@@ -11,9 +11,15 @@ export const STARTING_SCORE = 100;
 
 /** What each departure from the leave policy costs. */
 export const PENALTY = {
-  /** Per request filed outside the notice policy, whatever was decided about it. */
+  /**
+   * Per request filed outside the notice policy, whatever HR decided about it -- unless the
+   * request was later cancelled, which reverses it.
+   */
   outOfPolicyRequest: 10,
-  /** Per leave the manager recorded as having no work handover. */
+  /**
+   * Disabled. Handover tracking is switched off, so nothing is ever counted against it; the
+   * figure stays only so a stored administrator adjustment keeps its price.
+   */
   missingHandover: 10,
   /** Per leave that was refused and taken anyway. */
   unapprovedLeave: 20,
@@ -100,6 +106,30 @@ export interface ScorableLeave {
   handoverDone: boolean | null;
   /** Refused, and the employee was absent on at least one of its working days anyway. */
   takenWithoutApproval: boolean;
+}
+
+/**
+ * One filed request, reduced to what the score reads.
+ *
+ * The rules, in one place:
+ *
+ * - **A request inside the notice policy costs nothing**, pending, approved or rejected.
+ * - **A request outside it costs the policy's ten points** -- once, when it was filed. HR
+ *   approving it adds nothing and rejecting it takes nothing away: the verdict is about how
+ *   the leave was asked for, not about what was decided.
+ * - **A cancelled request costs nothing.** Cancelling reverses the request's score impact
+ *   along with its balance, whether the employee withdrew it or agreed to HR's request.
+ * - **A missing handover costs nothing.** Handover tracking is disabled.
+ */
+export function scorableLeave(
+  leave: { status: string; policyVerdict: string },
+  takenWithoutApproval: boolean,
+): ScorableLeave {
+  return {
+    outOfPolicy: leave.status !== 'CANCELLED' && leave.policyVerdict === 'OUT_OF_POLICY',
+    handoverDone: null,
+    takenWithoutApproval,
+  };
 }
 
 /**

@@ -20,6 +20,7 @@ import { SettingsPage } from '@/features/settings/settings-page';
 import { EmployeeDetailsPage } from '@/features/workforce/employee-details-page';
 import { ManagersPage } from '@/features/workforce/managers-page';
 import { TeamOperationsPage } from '@/features/team-operations/team-operations-page';
+import { TeamsPage } from '@/features/teams/teams-page';
 import { WorkforcePage } from '@/features/workforce/workforce-page';
 import { NotFoundPage } from '@/pages/not-found-page';
 
@@ -65,6 +66,7 @@ export function App(): React.JSX.Element {
             </Route>
             <Route element={<RequireRole requires={['leave:read:any']} />}>
               <Route path={ROUTES.leaveScores} element={<LeaveScoresPage />} />
+              <Route path={ROUTES.teams} element={<TeamsPage />} />
             </Route>
             <Route element={<RequireRole requires={['user:list']} />}>
               <Route path={ROUTES.workforce} element={<WorkforcePage />} />

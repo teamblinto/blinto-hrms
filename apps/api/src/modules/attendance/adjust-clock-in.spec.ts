@@ -1,7 +1,11 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
 import { PERMISSIONS_KEY } from '../../common/decorators/permissions.decorator';
-import { AttendanceRecordEntity, AttendanceSessionEntity } from '../../database/entities';
+import {
+  AttendanceRecordEntity,
+  AttendanceSessionEntity,
+  LeaveRequestDayEntity,
+} from '../../database/entities';
 import { AttendanceStatus } from '../../database/enums';
 import { AuditAction } from '../audit/audit.service';
 import { Permission } from '../rbac/permission';
@@ -24,6 +28,8 @@ interface Setup {
   sessions?: Row[];
   employeeMissing?: boolean;
   policy?: typeof POLICY | null;
+  /** The employee has approved leave for the first half of the adjusted date. */
+  morningLeave?: boolean;
 }
 
 /** The service over an in-memory day: one record, its sessions, and nothing else. */
@@ -76,9 +82,17 @@ function setup(options: Setup = {}) {
       return Promise.resolve({ affected: 1 });
     }),
   };
+  // No approved morning half day on the adjusted date unless a test says otherwise.
+  const leaveDayRepository = {
+    exists: vi.fn(() => Promise.resolve(options.morningLeave ?? false)),
+  };
   const manager = {
     getRepository: (entity: unknown) =>
-      entity === AttendanceSessionEntity ? sessionRepository : recordRepository,
+      entity === AttendanceSessionEntity
+        ? sessionRepository
+        : entity === LeaveRequestDayEntity
+          ? leaveDayRepository
+          : recordRepository,
   };
   const audit = { record: vi.fn(() => Promise.resolve()) };
   const users = {
@@ -170,6 +184,14 @@ describe('adjusting a clock-in', () => {
     expect((await service.adjustClockIn(EMPLOYEE, '2026-10-13', time, HR)).attendanceStatus).toBe(
       status,
     );
+  });
+
+  it('does not call an arrival late on an approved morning half day', async () => {
+    const { service } = setup({ ...lateDay(), morningLeave: true });
+
+    expect(
+      (await service.adjustClockIn(EMPLOYEE, '2026-10-13', '13:30', HR)).attendanceStatus,
+    ).toBe(AttendanceStatus.ON_TIME);
   });
 
   it('gives an absent day its clock-in', async () => {

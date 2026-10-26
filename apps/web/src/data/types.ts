@@ -214,6 +214,22 @@ export interface LeaveRequest {
   kind: LeaveKind;
   label: string;
   durationDays: number;
+  /** A half day is one date at 0.5 of a day. */
+  durationType: 'FULL_DAY' | 'HALF_DAY';
+  halfDayPeriod: 'FIRST_HALF' | 'SECOND_HALF' | null;
+  /**
+   * The balance the days come out of: the requested type for a full day, Casual or Annual
+   * Leave for a half day. Expected while pending, final once approved.
+   */
+  chargedLeaveTypeName: string;
+  /** What the employee was shown when they applied, when it was recorded. */
+  projectedChargedLeaveTypeName: string | null;
+  /** `OPEN` until the first day passes; `HISTORICAL` once the last has. */
+  lockState: 'OPEN' | 'IN_PROGRESS' | 'HISTORICAL';
+  /** The employee's current team, which team conflicts are judged by. */
+  teamName: string | null;
+  /** An HR-authorised exception to the one-approved-per-team rule. */
+  capacityOverride: { authorizedBy: string | null; reason: string } | null;
   startDate: string;
   endDate: string;
   appliedOn: string;
@@ -253,8 +269,6 @@ export interface LeaveRequest {
   policyVerdict: 'IN_POLICY' | 'OUT_OF_POLICY' | 'NOT_ASSESSED';
   outOfPolicyReason: string | null;
   autoApproved: boolean;
-  /** The manager's handover answer. Null when the type needs none or the leave is not approved. */
-  handover: { done: boolean; markedBy: string | null } | null;
   /** What the manager asked for -- other dates, or cancelling -- once they have asked. */
   proposal: {
     kind: 'CHANGE' | 'CANCEL';
@@ -276,6 +290,12 @@ export interface TeamLeaveRequest {
   label: string;
   reason: string;
   durationDays: number;
+  durationType: 'FULL_DAY' | 'HALF_DAY';
+  halfDayPeriod: 'FIRST_HALF' | 'SECOND_HALF' | null;
+  /** Where the days are expected to come from if approved. */
+  chargedLeaveTypeName: string;
+  policyVerdict: 'IN_POLICY' | 'OUT_OF_POLICY' | 'NOT_ASSESSED';
+  teamName: string | null;
   startDate: string;
   endDate: string;
   /**

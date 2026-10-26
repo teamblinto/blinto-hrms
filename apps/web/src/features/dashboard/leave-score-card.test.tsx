@@ -42,13 +42,13 @@ afterEach(() => {
 });
 
 describe('an employee’s own leave score', () => {
-  it('shows the policy’s worked example as 80 out of 100', async () => {
-    // Three approved days, one late request, one missing handover: 100 - 10 - 10 = 80.
+  it('shows the policy’s worked example as 90 out of 100', async () => {
+    // Three approved days and one late request: 100 - 10 = 90.
     renderDashboard(buildUser('EMPLOYEE'));
 
     const panel = await card();
 
-    expect(within(panel).getByText('80')).toBeInTheDocument();
+    expect(within(panel).getByText('90')).toBeInTheDocument();
     expect(within(panel).getByText('/ 100')).toBeInTheDocument();
   });
 
@@ -72,10 +72,10 @@ describe('an employee’s own leave score', () => {
 
     const panel = await card();
 
-    // Both cost ten, so each is asserted on its own row rather than card-wide.
     expect(within(rowFor(panel, '1 Late request')).getByText('−10')).toBeInTheDocument();
-    expect(within(rowFor(panel, '1 Missing handover')).getByText('−10')).toBeInTheDocument();
     expect(within(rowFor(panel, '0 Unapproved leaves')).getByText('—')).toBeInTheDocument();
+    // The handover deduction is disabled, so it is not on the card at all.
+    expect(within(panel).queryByText(/handover/i)).not.toBeInTheDocument();
   });
 
   it('sits beside the attendance score, on one row', async () => {

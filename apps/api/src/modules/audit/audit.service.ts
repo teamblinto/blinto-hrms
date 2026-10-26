@@ -73,6 +73,16 @@ export const AuditAction = {
   LEAVE_CANCELLATION_APPROVED: 'LEAVE_CANCELLATION_APPROVED',
   LEAVE_CANCELLATION_REJECTED: 'LEAVE_CANCELLATION_REJECTED',
   LEAVE_BALANCE_ADJUSTED: 'LEAVE_BALANCE_ADJUSTED',
+  /**
+   * HR approved leave although a team-mate already held approved leave on the same dates.
+   * Records the team, the dates, the conflicting requests and the reason given.
+   */
+  LEAVE_TEAM_CAPACITY_OVERRIDDEN: 'LEAVE_TEAM_CAPACITY_OVERRIDDEN',
+  /**
+   * HR kept one approved request and rejected the team's other overlapping pending ones in a
+   * single action. Each rejection is also recorded on its own request.
+   */
+  LEAVE_TEAM_CONFLICT_RESOLVED: 'LEAVE_TEAM_CONFLICT_RESOLVED',
   /** An administrator overrode, changed, or removed a deduction on somebody's score. */
   SCORE_ADJUSTMENT_CREATED: 'SCORE_ADJUSTMENT_CREATED',
   SCORE_ADJUSTMENT_UPDATED: 'SCORE_ADJUSTMENT_UPDATED',

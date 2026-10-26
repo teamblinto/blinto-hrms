@@ -3,6 +3,7 @@ import {
   leaveScore,
   MINIMUM_SCORE,
   type ScorableLeave,
+  scorableLeave,
   STARTING_SCORE,
 } from './leave-score';
 
@@ -95,5 +96,58 @@ describe('counting a month from its leaves', () => {
     const counts = countLeaveMonth([leave({ outOfPolicy: true, takenWithoutApproval: true })]);
 
     expect(leaveScore(counts)).toBe(70);
+  });
+});
+
+describe('scorableLeave: what one request costs', () => {
+  const statuses = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+
+  it('costs nothing for a request inside the policy, whatever HR decided', () => {
+    for (const status of statuses) {
+      expect(scorableLeave({ status, policyVerdict: 'IN_POLICY' }, false).outOfPolicy).toBe(false);
+      expect(scorableLeave({ status, policyVerdict: 'NOT_ASSESSED' }, false).outOfPolicy).toBe(
+        false,
+      );
+    }
+  });
+
+  it('costs the policy deduction once for a late request, pending, approved or rejected alike', () => {
+    const month = countLeaveMonth(
+      statuses.map((status) => scorableLeave({ status, policyVerdict: 'OUT_OF_POLICY' }, false)),
+    );
+
+    // One per request -- approval adds no second deduction, rejection none of its own.
+    expect(month.outOfPolicyRequestCount).toBe(3);
+    expect(leaveScore(month)).toBe(70);
+  });
+
+  it('reverses the deduction when the request is cancelled', () => {
+    const cancelled = scorableLeave({ status: 'CANCELLED', policyVerdict: 'OUT_OF_POLICY' }, false);
+
+    expect(cancelled.outOfPolicy).toBe(false);
+    expect(leaveScore(countLeaveMonth([cancelled]))).toBe(100);
+  });
+
+  it('never deducts for a missing handover', () => {
+    for (const status of [...statuses, 'CANCELLED'] as const) {
+      expect(scorableLeave({ status, policyVerdict: 'IN_POLICY' }, false).handoverDone).toBeNull();
+    }
+
+    const month = countLeaveMonth([
+      scorableLeave({ status: 'APPROVED', policyVerdict: 'IN_POLICY' }, false),
+      scorableLeave({ status: 'APPROVED', policyVerdict: 'IN_POLICY' }, false),
+    ]);
+
+    expect(month.missingHandoverCount).toBe(0);
+    expect(leaveScore(month)).toBe(100);
+  });
+
+  it('keeps the existing deduction for refused leave taken anyway', () => {
+    const month = countLeaveMonth([
+      scorableLeave({ status: 'REJECTED', policyVerdict: 'IN_POLICY' }, true),
+    ]);
+
+    expect(month.unapprovedLeaveCount).toBe(1);
+    expect(leaveScore(month)).toBe(80);
   });
 });

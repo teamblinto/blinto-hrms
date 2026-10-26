@@ -21,6 +21,36 @@ describe('role permissions registry', () => {
     expect(roleHasEveryPermission(Role.ADMIN, ALL_PERMISSIONS)).toBe(true);
   });
 
+  it('gives an administrator every leave and team capability HR has, and keeps it', () => {
+    // Whatever HR may do with leave and teams, an administrator may do too -- by default
+    // and after any override, since an administrator's permissions cannot be narrowed.
+    const leaveAndTeams = ROLE_PERMISSIONS[Role.HR].filter(
+      (permission) => permission.startsWith('leave:') || permission.startsWith('team:'),
+    );
+
+    expect(leaveAndTeams).toEqual(
+      expect.arrayContaining([
+        Permission.LEAVE_APPROVE,
+        Permission.LEAVE_READ_ANY,
+        Permission.TEAM_MANAGE,
+      ]),
+    );
+
+    for (const permission of ROLE_PERMISSIONS[Role.HR]) {
+      expect(roleHasPermission(Role.ADMIN, permission)).toBe(true);
+    }
+
+    const narrowed = effectivePermissionsFor({
+      role: Role.ADMIN,
+      permissionOverrides: [
+        { permission: Permission.TEAM_MANAGE, granted: false },
+        { permission: Permission.LEAVE_APPROVE, granted: false },
+      ],
+    });
+
+    expect(narrowed).toEqual(expect.arrayContaining(leaveAndTeams));
+  });
+
   it('lets every role read its own profile', () => {
     for (const role of Object.values(Role)) {
       expect(roleHasPermission(role, Permission.USER_READ_SELF)).toBe(true);

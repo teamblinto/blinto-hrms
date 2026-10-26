@@ -6,7 +6,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app/app';
 import { SessionProvider } from '@/features/auth/session-provider';
-import { buildUser, EMPLOYEE_TYPES, LEAVE_TYPES, mockApi, requestedUrl } from '@/test/api-mock';
+import {
+  buildUser,
+  EMPLOYEE_TYPES,
+  LEAVE_REQUEST_POLICY_DEFAULTS,
+  LEAVE_TYPES,
+  mockApi,
+  requestedUrl,
+} from '@/test/api-mock';
 
 const TARGET_ID = '99999999-9999-4999-8999-999999999999';
 
@@ -85,6 +92,7 @@ const LEAVE_HISTORY = {
       reviewedAt: '2026-06-21T00:00:00.000Z',
       reviewedBy: null,
       reviewComment: null,
+      ...LEAVE_REQUEST_POLICY_DEFAULTS,
     },
   ],
   total: 1,

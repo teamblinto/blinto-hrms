@@ -279,15 +279,18 @@ describe('the leave score list', () => {
     );
 
     const dialog = await screen.findByRole('dialog');
-    const handover = within(dialog).getByText('Leave with no handover').closest('li');
-    await user.click(within(handover as HTMLElement).getByRole('button', { name: 'Adjust' }));
-    await user.type(within(dialog).getByLabelText('Reason'), 'The handover was done by email.');
+    // The disabled handover deduction is not offered for adjustment.
+    expect(within(dialog).queryByText(/no handover/)).not.toBeInTheDocument();
+
+    const late = within(dialog).getByText('Requests filed outside the notice policy').closest('li');
+    await user.click(within(late as HTMLElement).getByRole('button', { name: 'Adjust' }));
+    await user.type(within(dialog).getByLabelText('Reason'), 'The notice was given by email.');
     await user.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
 
     const [call] = callsTo('/score-adjustments', 'POST');
     expect(JSON.parse(call?.[1]?.body as string)).toMatchObject({
       scoreType: 'LEAVE',
-      criterion: 'MISSING_HANDOVER',
+      criterion: 'OUT_OF_POLICY_REQUEST',
       adjustedDeduction: 0,
     });
   });
