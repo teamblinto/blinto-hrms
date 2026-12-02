@@ -22,6 +22,7 @@ export interface SessionUser extends PersonRef {
   leadsDepartmentName: string | null;
   hasPassword: boolean;
   mustChangePassword: boolean;
+  isSystemAccount: boolean;
 }
 
 export interface SessionResponse {

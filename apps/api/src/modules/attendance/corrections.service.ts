@@ -16,6 +16,7 @@ import {
   hasCorrections,
   notEligibleMessage,
   validateCorrectionTimes,
+  canRequestCorrections,
 } from '@repo/domain';
 import type {
   ApproveCorrectionRequest,
@@ -65,7 +66,9 @@ export class CorrectionsService {
   async create(actor: Actor, input: CreateCorrectionRequest): Promise<CorrectionSummary> {
     const user = (await this.directory.usersById([actor.id])).get(actor.id);
 
-    if (!user || !hasCorrections(user)) throw new ForbiddenException(FORBIDDEN);
+    if (!user || !hasCorrections(user) || !canRequestCorrections(actor)) {
+      throw new ForbiddenException(FORBIDDEN);
+    }
 
     const { person, today, nowMinutes } = await this.dayRecords.loadOne(
       user,

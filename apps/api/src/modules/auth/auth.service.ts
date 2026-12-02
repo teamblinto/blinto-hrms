@@ -178,6 +178,7 @@ export class AuthService {
       leadsDepartmentName: led?.name ?? null,
       hasPassword: user.passwordHash !== null,
       mustChangePassword: user.mustChangePassword,
+      isSystemAccount: user.isSystemAccount,
     };
 
     return {

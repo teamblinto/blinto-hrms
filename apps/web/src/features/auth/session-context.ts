@@ -52,7 +52,8 @@ export function useActor(): Actor {
       role: user.role,
       departmentId: user.departmentId,
       leadsDepartmentId: user.leadsDepartmentId,
+      isSystemAccount: user.isSystemAccount,
     }),
-    [user.id, user.role, user.departmentId, user.leadsDepartmentId],
+    [user.id, user.role, user.departmentId, user.leadsDepartmentId, user.isSystemAccount],
   );
 }

@@ -28,3 +28,7 @@ pnpm-debug.log*
 .data/
 Thumbs.db
 desktop.ini
+
+# Playwright (e2e/)
+playwright-report/
+test-results/

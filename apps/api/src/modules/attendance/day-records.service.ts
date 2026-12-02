@@ -11,6 +11,7 @@ import {
   dayRecords,
   exceptionNote,
   fixDays,
+  canRequestCorrections,
   hasCorrections,
   isOff,
   officeTimeOn,
@@ -213,7 +214,8 @@ export class DayRecordsService {
           exception,
           correction: c ? toSummary(c) : null,
           corrected: c?.status === 'APPROVED' && c.kind === 'TIME' && !c.approvedAsException,
-          canRequestCorrection: actor?.id === user.id && correctable(r),
+          canRequestCorrection:
+            actor?.id === user.id && canRequestCorrections(actor) && correctable(r),
           canMarkException:
             actor !== null &&
             canMarkAttendanceException(actor, subject, r.excusable, x !== undefined),

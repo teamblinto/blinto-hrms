@@ -86,6 +86,7 @@ export class ProfileService {
       leadsDepartmentName: led?.name ?? null,
       hasPassword: user.passwordHash !== null,
       mustChangePassword: user.mustChangePassword,
+      isSystemAccount: user.isSystemAccount,
     };
   }
 }

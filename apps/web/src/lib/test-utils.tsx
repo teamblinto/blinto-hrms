@@ -31,6 +31,7 @@ export function makeUser(over: Partial<SessionUser> = {}): SessionUser {
     leadsDepartmentName: null,
     hasPassword: true,
     mustChangePassword: false,
+    isSystemAccount: false,
     ...over,
   };
 }

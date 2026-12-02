@@ -5,6 +5,8 @@ export interface Actor {
   role: Role;
   departmentId: string | null;
   leadsDepartmentId: string | null;
+  /** An administration login, not a person: it never applies for leave or corrections. */
+  isSystemAccount?: boolean;
 }
 
 export interface Subject {
@@ -30,7 +32,10 @@ export const isLead = (a: Pick<Actor, 'leadsDepartmentId'>): boolean =>
   a.leadsDepartmentId !== null;
 export const isLeadOf = (a: Actor, s: Subject): boolean =>
   a.leadsDepartmentId !== null && a.id !== s.id && s.departmentId === a.leadsDepartmentId;
-export const canApplyLeave = (a: Pick<Actor, 'role'>): boolean => a.role !== 'OWNER'; // canApply
+export const canApplyLeave = (a: Pick<Actor, 'role' | 'isSystemAccount'>): boolean =>
+  a.role !== 'OWNER' && !a.isSystemAccount; // canApply
+export const canRequestCorrections = (a: Pick<Actor, 'role' | 'isSystemAccount'>): boolean =>
+  a.role !== 'OWNER' && !a.isSystemAccount; // hasFix for oneself
 export const hasCorrections = (p: Pick<Subject, 'role'>): boolean => p.role !== 'OWNER'; // hasFix
 export const hasAward = hasCorrections; // award.js:19
 export const canSeeTeamAttendance = (a: Actor): boolean => canManage(a) || isLead(a);

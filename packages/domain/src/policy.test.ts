@@ -4,6 +4,7 @@ import {
   type Actor,
   canAddMember,
   canApplyLeave,
+  canRequestCorrections,
   canAskReview,
   canAssignLeads,
   canDecideLeave,
@@ -74,6 +75,15 @@ describe('role capabilities (§3.3)', () => {
     expectOnly(canApplyLeave, ['emp', 'lead', 'otherLead', 'hr', 'admin']);
     expectOnly(hasCorrections, ['emp', 'lead', 'otherLead', 'hr', 'admin']);
     expectOnly(hasAward, ['emp', 'lead', 'otherLead', 'hr', 'admin']);
+  });
+
+  it('a system account is a login, not a person: no leave and no corrections of its own', () => {
+    const system: Actor = { ...admin, id: 'system', isSystemAccount: true };
+
+    expect(canApplyLeave(system)).toBe(false);
+    expect(canRequestCorrections(system)).toBe(false);
+    expect(canApplyLeave(admin)).toBe(true);
+    expect(canRequestCorrections(admin)).toBe(true);
   });
 
   it('finalBy follows the level of the requester', () => {

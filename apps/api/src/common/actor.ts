@@ -34,6 +34,7 @@ export function actorOf(principal: Request | RequestUser | undefined): Actor {
     role: user.role,
     departmentId: user.departmentId,
     leadsDepartmentId: user.leadsDepartmentId,
+    isSystemAccount: user.isSystemAccount,
   };
 }
 
