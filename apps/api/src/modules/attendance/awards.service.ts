@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { addDays, awardState, officeTimeOn, onTimeBy, workingDays } from '@repo/domain';
 import type { AwardName, AwardState, IsoDate, MonthKey } from '@repo/types';
-import { Between, type EntityManager, LessThanOrEqual, Not, Repository } from 'typeorm';
+import { Between, type EntityManager, Repository } from 'typeorm';
 
 import {
   AttendanceCorrectionEntity,
@@ -116,15 +116,20 @@ export class AwardsService {
 
     if (!due) return null;
 
-    const people = await this.users.find({
-      where: {
-        status: 'ACTIVE',
-        isSystemAccount: false,
-        joinedOn: LessThanOrEqual(last),
-        role: Not('OWNER'),
-      },
-      relations: { department: true },
-    });
+    // SPEC §5.5 "active staff at any day of M": also members offboarded since M began (L10).
+    const people = await this.users
+      .createQueryBuilder('u')
+      .leftJoinAndSelect('u.department', 'department')
+      .where("u.isSystemAccount = false AND u.role <> 'OWNER' AND u.joinedOn <= :last", { last })
+      .andWhere(
+        `(u.status = 'ACTIVE' OR (u.status = 'SUSPENDED' AND EXISTS (
+           SELECT 1 FROM audit_logs a
+            WHERE a.entity_type = 'user' AND a.entity_id = u.id
+              AND a.action = 'MEMBER_SUSPENDED_BY_SCRIPT'
+              AND a.created_at >= (CAST(:first AS date)::timestamp AT TIME ZONE :tz))))`,
+        { first, tz: await this.settings.timezone() },
+      )
+      .getMany();
     const load = await this.dayRecords.load(people, first, last, null);
     const limit = officeTimeOn(load.versions, last).monthlyLateLimit;
     const closedAt = new Date();

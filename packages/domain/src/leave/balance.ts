@@ -18,6 +18,9 @@ export const isBalanceType = (t: LeaveType): t is BalanceType =>
 
 export const CARRY_CAP = 60;
 
+/** ENGINEERING L6: day counts are sums of floats (opening values, half days); keep 2 decimals. */
+const days2 = (n: number): number => Math.round(n * 100) / 100;
+
 export interface Balance {
   kind: 'YEARLY' | 'TRIAL';
   rows: BalanceRow[];
@@ -54,19 +57,20 @@ export function balance(world: LeaveWorld, userId: string, year: number): Balanc
   const types: readonly BalanceType[] = tr ? ['CASUAL'] : BALANCE_TYPES;
   const rows = types.map((type): BalanceRow => {
     const opening = tr ? undefined : openingOf(world, p.id, year, type);
-    const total = tr ? world.rules.trial[tr] : yearTotal(world, p, year, type);
+    const total = days2(tr ? world.rules.trial[tr] : yearTotal(world, p, year, type));
     const mine = requestsOf(world, p.id).filter(
       (q) =>
         q.type === type && (tr ? q.from >= p.employmentTypeSince : q.from.startsWith(String(year))),
     );
     const sum = (f: (q: (typeof mine)[number]) => boolean): number =>
-      mine.filter(f).reduce((n, q) => n + reqDays(q, world.holidays), 0);
-    const used =
+      days2(mine.filter(f).reduce((n, q) => n + reqDays(q, world.holidays), 0));
+    const used = days2(
       (opening?.openingUsedDays ?? 0) +
-      sum((q) => q.status === 'APPROVED' && q.from <= world.today);
+        sum((q) => q.status === 'APPROVED' && q.from <= world.today),
+    );
     const booked = sum((q) => q.status === 'APPROVED' && q.from > world.today);
     const pending = sum((q) => isPendingStatus(q.status));
-    const left = total - used - booked;
+    const left = days2(total - used - booked);
 
     return {
       type,
@@ -99,5 +103,5 @@ export function carryOf(world: LeaveWorld, userId: string, year: number): number
       )
       .reduce((n, q) => n + reqDays(q, world.holidays), 0);
 
-  return Math.min(CARRY_CAP, Math.max(0, yearTotal(world, p, year, 'ANNUAL') - used));
+  return Math.min(CARRY_CAP, Math.max(0, days2(yearTotal(world, p, year, 'ANNUAL') - used)));
 }

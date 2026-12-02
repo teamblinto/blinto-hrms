@@ -183,6 +183,9 @@ services:
       # a secret: Vite compiles the same string into the bundle every visitor
       # downloads, and this flow has no client secret at all.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # Optional Workspace domain allow-list for Google sign-in; blank = no
+      # restriction. See .env.production.example before setting it.
+      GOOGLE_ALLOWED_DOMAINS: ${GOOGLE_ALLOWED_DOMAINS:-}
     networks:
       - backend_net
       - proxy-network

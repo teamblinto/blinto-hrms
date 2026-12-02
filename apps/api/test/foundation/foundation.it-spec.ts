@@ -3,7 +3,7 @@ import request from 'supertest';
 
 import { ApiKeyEntity, FileEntity, UserEntity } from '../../src/database/entities';
 import { mintApiKey } from '../../src/modules/api-keys/api-key-format';
-import { FilesService } from '../../src/modules/files/files.service';
+import { FilesService, MAX_UNATTACHED_PER_USER } from '../../src/modules/files/files.service';
 import { createTestApp, login, makeDepartment, makeUser, type TestApp } from '../support';
 
 /** WP0 sample integration test: health, auth, API-key scoping and files against real Postgres. */
@@ -73,7 +73,11 @@ describe('foundation (integration)', () => {
         .send({ email: user.email, password: 'Test-password-1' })
         .expect(401);
 
-      expect(locked.body.code).toBe('ACCOUNT_LOCKED');
+      // L3: a lock is indistinguishable from an unknown email, even with the right password.
+      expect([locked.body.code, locked.body.message]).toEqual([
+        unknown.body.code,
+        unknown.body.message,
+      ]);
     });
 
     it('refuses a suspended account on its next request', async () => {
@@ -237,6 +241,55 @@ describe('foundation (integration)', () => {
         id: uploaded.body.id as string,
       });
       expect(row.subjectUserId).toBe(employee.id);
+    });
+
+    it('caps unattached uploads per person (L5)', async () => {
+      const user = await makeUser(t.dataSource);
+      const agent = await login(t.app, user);
+      await t.dataSource.getRepository(FileEntity).insert(
+        Array.from({ length: MAX_UNATTACHED_PER_USER }, (_, i) => ({
+          storageKey: `files/cap-test/${user.id}/${String(i)}`,
+          originalName: 'x.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 1,
+          sha256: '0'.repeat(64),
+          purpose: 'LEAVE_ATTACHMENT' as const,
+          uploadedById: user.id,
+          subjectUserId: user.id,
+          attachedAt: null,
+          deletedAt: null,
+        })),
+      );
+
+      const refused = await agent
+        .post('/api/v1/files')
+        .field('purpose', 'LEAVE_ATTACHMENT')
+        .attach('file', pdf, 'one-more.pdf')
+        .expect(429);
+      expect(refused.body.code).toBe('TOO_MANY_UPLOADS');
+
+      // Another person is not affected.
+      await (
+        await login(t.app, await makeUser(t.dataSource))
+      )
+        .post('/api/v1/files')
+        .field('purpose', 'LEAVE_ATTACHMENT')
+        .attach('file', pdf, 'mine.pdf')
+        .expect(201);
+    });
+
+    it('refuses exception evidence for someone not below the uploader (L5)', async () => {
+      const hr = await makeUser(t.dataSource, { role: 'HR' });
+      const otherHr = await makeUser(t.dataSource, { role: 'HR' });
+
+      await (
+        await login(t.app, hr)
+      )
+        .post('/api/v1/files')
+        .field('purpose', 'ATTENDANCE_EXCEPTION_EVIDENCE')
+        .field('subjectUserId', otherHr.id)
+        .attach('file', pdf, 'note.pdf')
+        .expect(403);
     });
 
     it('sweeps unattached uploads older than 24 hours', async () => {

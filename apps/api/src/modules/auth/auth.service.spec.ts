@@ -78,21 +78,19 @@ const login = { email: 'person@example.test', password: 'Wrong-password-1' };
 const context = {};
 
 describe('AuthService.login', () => {
-  it('reports a lock before verifying the password and without counting the attempt', async () => {
-    const { service, passwords, users } = build({
-      lockedUntil: new Date(Date.now() + 10 * 60_000),
-    });
+  it('answers a locked account like an unknown email, without verifying or counting (L3)', async () => {
+    const locked = build({ lockedUntil: new Date(Date.now() + 10 * 60_000) });
+    locked.passwords.verify.mockResolvedValue(true); // even the right password
+    const unknown = build(null);
 
-    const result = await failure(service.login(login, context));
+    const a = await failure(locked.service.login(login, context));
+    const b = await failure(unknown.service.login(login, context));
 
-    expect(result.status).toBe(401);
-    expect(result.body).toMatchObject({
-      code: 'ACCOUNT_LOCKED',
-      message: 'Too many failed sign-in attempts. Try again in 10 minutes.',
-    });
-    expect(passwords.verify).not.toHaveBeenCalled();
-    expect(passwords.verifyDecoy).not.toHaveBeenCalled();
-    expect(users.query).not.toHaveBeenCalled();
+    expect(a).toEqual(b);
+    expect(a.status).toBe(401);
+    expect(locked.passwords.verify).not.toHaveBeenCalled();
+    expect(locked.passwords.verifyDecoy).toHaveBeenCalledOnce(); // same timing as unknown
+    expect(locked.users.query).not.toHaveBeenCalled();
   });
 
   it('answers an unknown email and a wrong password identically', async () => {

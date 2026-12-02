@@ -331,6 +331,8 @@ describe('attendance: team views, awards, scores (integration)', () => {
   describe('award-close job', () => {
     let fresh: UserEntity;
     let champion: UserEntity;
+    let gone: UserEntity;
+    let longGone: UserEntity;
 
     beforeAll(async () => {
       fresh = await makeUser(t.dataSource, { joinedOn: '2026-12-28', firstName: 'Fay' });
@@ -338,6 +340,19 @@ describe('attendance: team views, awards, scores (integration)', () => {
       for (const date of ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']) {
         await clockDay(t.dataSource, fresh.id, date, 505);
         await clockDay(t.dataSource, champion.id, date, date === '2026-12-29' ? 540 : 505);
+      }
+      // L10: offboarded during December → still closed; offboarded in November → not.
+      gone = await makeUser(t.dataSource, { joinedOn: '2026-12-28', status: 'SUSPENDED' });
+      longGone = await makeUser(t.dataSource, { joinedOn: '2026-01-01', status: 'SUSPENDED' });
+      for (const [user, at] of [
+        [gone, '2026-12-30T12:00:00Z'],
+        [longGone, '2026-11-20T12:00:00Z'],
+      ] as const) {
+        await t.dataSource.query(
+          `INSERT INTO audit_logs (action, entity_type, entity_id, created_at)
+           VALUES ('MEMBER_SUSPENDED_BY_SCRIPT', 'user', $1, $2)`,
+          [user.id, at],
+        );
       }
       await t.dataSource.getRepository(AttendanceCorrectionEntity).save({
         userId: steady.id,
@@ -360,7 +375,7 @@ describe('attendance: team views, awards, scores (integration)', () => {
       expect(await close()).toEqual({ ran: true, result: null });
 
       freezeToday(t.app, '2027-01-11', 600); // the 10th has passed
-      expect(await close()).toEqual({ ran: true, result: { month: '2026-12', inserted: 8 } });
+      expect(await close()).toEqual({ ran: true, result: { month: '2026-12', inserted: 9 } });
       expect(await close()).toEqual({ ran: true, result: { month: '2026-12', inserted: 0 } });
 
       const rows = await t.dataSource
@@ -377,6 +392,8 @@ describe('attendance: team views, awards, scores (integration)', () => {
       });
       expect(by.get(champion.id)).toMatchObject({ award: 'TIME_CHAMPION', lateCount: 1 });
       expect(by.get(late.id)?.award).toBe('NONE');
+      expect(by.get(gone.id)).toMatchObject({ award: 'NONE', workingDays: 4, daysAttended: 0 });
+      expect(by.has(longGone.id)).toBe(false);
       expect(
         await t.dataSource.getRepository(AuditLogEntity).countBy({ action: 'AWARDS_CLOSED' }),
       ).toBe(1);

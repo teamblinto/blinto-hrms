@@ -141,6 +141,36 @@ describe('attendance: clock, day records, corrections, exceptions (integration)'
       });
       await (await login(t.app, half)).post('/api/v1/attendance/clock-in').expect(201);
     });
+
+    it('a full-day approval committing during clock-in wins: 409, no row (ENGINEERING L11)', async () => {
+      const me = await makeUser(t.dataSource);
+      const pending = await makeLeaveRequest(t.dataSource, {
+        userId: me.id,
+        startDate: TODAY,
+        status: 'PENDING_FINAL',
+      });
+      const agent = await login(t.app, me);
+
+      // The approval: holds the person lock and approves before committing.
+      const decision = t.dataSource.createQueryRunner();
+      await decision.connect();
+      await decision.startTransaction();
+      await decision.query('SELECT pg_advisory_xact_lock(7102, hashtext($1))', [me.id]);
+      await decision.query(`UPDATE leave_requests SET status = 'APPROVED' WHERE id = $1`, [
+        pending.id,
+      ]);
+      const clocking = Promise.resolve(agent.post('/api/v1/attendance/clock-in'));
+      await new Promise((r) => setTimeout(r, 400));
+      await decision.commitTransaction();
+      await decision.release();
+
+      expect((await clocking).body.code).toBe('ON_LEAVE_TODAY');
+      expect(
+        await t.dataSource
+          .getRepository(AttendanceRecordEntity)
+          .existsBy({ userId: me.id, attendanceDate: TODAY }),
+      ).toBe(false);
+    });
   });
 
   describe('day records through the month endpoint', () => {

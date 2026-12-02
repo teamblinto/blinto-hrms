@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -38,6 +40,8 @@ export const toFileRef = (file: FileEntity): FileRef => ({
 });
 
 const SWEEP_AFTER_MS = 24 * 60 * 60 * 1000;
+/** ENGINEERING L5: uploads waiting to be attached, per person (100 MB at 5 MB each). */
+export const MAX_UNATTACHED_PER_USER = 20;
 
 /** Upload, authorization-checked reads, linking to records, and the sweep (SPEC §7.16). */
 @Injectable()
@@ -86,6 +90,22 @@ export class FilesService {
       }
     } else if (!contentType) {
       throw new BadRequestException({ code: 'INVALID_FILE', message: 'Attach an image or a PDF.' });
+    }
+
+    // shortcut: concurrent uploads can pass the count together, so the cap can be exceeded by a
+    // few in a burst; the per-IP throttle bounds that. Upgrade to a per-user lock if it matters.
+    const unattached = await this.files.count({
+      where: { uploadedById: input.uploadedById, attachedAt: IsNull(), deletedAt: IsNull() },
+    });
+
+    if (unattached >= MAX_UNATTACHED_PER_USER) {
+      throw new HttpException(
+        {
+          code: 'TOO_MANY_UPLOADS',
+          message: 'Too many of your uploads are not attached yet. Try again later.',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     }
 
     const id = randomUUID();

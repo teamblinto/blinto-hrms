@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Half, IsoDate, LeaveType } from '@repo/types';
-import { LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
+import { type EntityManager, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 
 import { LeaveRequestEntity } from '../../database/entities';
 
@@ -23,8 +23,13 @@ export class ApprovedLeaveReader {
     @InjectRepository(LeaveRequestEntity) private readonly requests: Repository<LeaveRequestEntity>,
   ) {}
 
-  async approvedLeaveBetween(from: IsoDate, to: IsoDate): Promise<ApprovedLeave[]> {
-    const rows = await this.requests.find({
+  async approvedLeaveBetween(
+    from: IsoDate,
+    to: IsoDate,
+    manager?: EntityManager,
+  ): Promise<ApprovedLeave[]> {
+    const repository = manager ? manager.getRepository(LeaveRequestEntity) : this.requests;
+    const rows = await repository.find({
       select: { userId: true, startDate: true, endDate: true, half: true, leaveType: true },
       where: { status: 'APPROVED', startDate: LessThanOrEqual(to), endDate: MoreThanOrEqual(from) },
       order: { startDate: 'ASC' },

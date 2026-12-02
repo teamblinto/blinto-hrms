@@ -12,7 +12,10 @@ import { RolloverService } from './rollover.service';
 
 const BOOTSTRAP_DELAY_MS = 30_000;
 
-/** `leave-rollover` (SPEC §5.5): daily 00:20 Dhaka and once 30 s after boot. */
+/**
+ * `leave-rollover` (SPEC §5.5): hourly at :20 and once 30 s after boot, so Jan 1 in the org
+ * timezone is caught within the hour whatever that timezone is (ENGINEERING L9). Idempotent.
+ */
 @Injectable()
 export class RolloverJob implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(RolloverJob.name);
@@ -32,7 +35,7 @@ export class RolloverJob implements OnApplicationBootstrap, OnModuleDestroy {
     clearTimeout(this.bootTimer);
   }
 
-  @Cron('20 0 * * *', { name: 'leave-rollover', timeZone: 'Asia/Dhaka' })
+  @Cron('20 * * * *', { name: 'leave-rollover' })
   async run(): Promise<void> {
     try {
       const outcome = await runExclusive(this.dataSource, JOB_LOCK.LEAVE_ROLLOVER, (manager) =>

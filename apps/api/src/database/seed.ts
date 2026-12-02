@@ -4,6 +4,7 @@ import { PASSWORD_RULE } from '@repo/types';
 import argon2 from 'argon2';
 import type { EntityManager } from 'typeorm';
 
+import { businessDate } from '../common/time/business-date';
 import { dataSource } from './data-source';
 import { nextEmployeeCode } from './employee-code';
 import { OrganizationSettingsEntity, UserEntity } from './entities';
@@ -49,7 +50,9 @@ export async function seed(
     return 'skipped';
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  // L9: the org timezone's date, not UTC's (before 06:00 Dhaka they differ).
+  const { timezone } = await settings.findOneOrFail({ where: {} });
+  const today = businessDate(timezone);
   const employeeCode = await nextEmployeeCode(manager);
 
   await users.save(

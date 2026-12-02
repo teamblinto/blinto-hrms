@@ -774,6 +774,37 @@ describe('leave (integration)', () => {
     expect(row.carriedDays).toBe(12); // 14 − the 2 days approved in the race
   });
 
+  it('withdraw waits for a decision in flight and then succeeds, not 409 (ENGINEERING L11)', async () => {
+    const member = await makeUser(t.dataSource, { role: 'EMPLOYEE' });
+    const pending = await makeLeaveRequest(t.dataSource, {
+      userId: member.id,
+      startDate: '2027-05-03',
+      endDate: '2027-05-03',
+      requestedDays: 1,
+      status: 'PENDING_MANAGER',
+      appliedOn: '2026-12-01',
+    });
+
+    // A lead's approval: holds the person lock and moves the request on before committing.
+    const decision = t.dataSource.createQueryRunner();
+    await decision.connect();
+    await decision.startTransaction();
+    await decision.query('SELECT pg_advisory_xact_lock(7102, hashtext($1))', [member.id]);
+    await decision.query(`UPDATE leave_requests SET status = 'PENDING_FINAL' WHERE id = $1`, [
+      pending.id,
+    ]);
+    const withdrawing = Promise.resolve(
+      (await login(t.app, member)).post(`/api/v1/leave/requests/${pending.id}/withdraw`),
+    );
+    await new Promise((r) => setTimeout(r, 400));
+    await decision.commitTransaction();
+    await decision.release();
+
+    const res = await withdrawing;
+    expect(res.status).toBe(200);
+    expect((res.body as LeaveRequestItem).status).toBe('WITHDRAWN');
+  });
+
   it('two approvers at once: one wins, the other gets 409', async () => {
     const r = await submit('emp', { from: '2027-04-05', to: '2027-04-05' });
     await as.lead

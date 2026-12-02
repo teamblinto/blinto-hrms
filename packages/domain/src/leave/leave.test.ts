@@ -208,6 +208,15 @@ describe('balances (D4, D5)', () => {
     expect(balance(w, 'p01', 2027).rows[0]).toMatchObject({ total: 20, used: 0, left: 20 });
   });
 
+  it('rounds day sums to 2 decimals (L6)', () => {
+    // 18.1 + 0.1 is 18.200000000000003 in floats.
+    const w = world({
+      openings: [opening({ entitledDays: 18.1, carriedDays: 0.1, openingUsedDays: 3.2 })],
+    });
+    expect(balance(w, 'p01', 2026).rows[0]).toMatchObject({ total: 18.2, used: 8.2, left: 10 });
+    expect(carryOf(w, 'p01', 2026)).toBe(10);
+  });
+
   it('floors left at zero and reports days over', () => {
     const w = world({ openings: [opening({ entitledDays: 4 })] });
     expect(balance(w, 'p01', 2026).rows[0]).toMatchObject({ total: 4, used: 5, left: 0, over: 1 });

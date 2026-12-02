@@ -244,9 +244,11 @@ export class RequestsService {
     act: (manager: EntityManager, e: LeaveRequestEntity) => Promise<void>,
   ): Promise<LeaveRequestItem> {
     await this.dataSource.transaction(async (manager) => {
+      // L11: lock before reading, so a decision committing meanwhile is seen (no spurious 409).
+      // Only own requests pass, so the actor's lock is the requester's.
+      await lockPerson(manager, actor.id);
       const { e } = await viewable(manager, actor, id);
       if (e.userId !== actor.id) throw new ForbiddenException(FORBIDDEN);
-      await lockPerson(manager, e.userId);
       await act(manager, e);
     });
     return this.itemFor(actor, id);

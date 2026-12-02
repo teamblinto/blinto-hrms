@@ -49,26 +49,21 @@ export class AuthService {
   }
 
   /**
-   * Lockout is checked before the password is verified, without counting the attempt. Unknown
-   * email, wrong password, Google-only and non-ACTIVE accounts all get the same 401.
+   * A locked account's password is never verified and the attempt is not counted. Unknown email,
+   * wrong password, locked, Google-only and non-ACTIVE accounts all get the same 401, so the
+   * response never tells whether an account exists (ENGINEERING L3).
    */
   async login(dto: LoginDto, context: SessionContext): Promise<AuthResult> {
     const user = await this.findByEmail(dto.email);
+    const locked = !!user?.lockedUntil && user.lockedUntil.getTime() > Date.now();
 
-    if (user?.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
-      const minutes = Math.max(1, Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60_000));
-      throw new UnauthorizedException({
-        code: AuthErrorCode.ACCOUNT_LOCKED,
-        message: `Too many failed sign-in attempts. Try again in ${String(minutes)} minutes.`,
-      });
-    }
+    const valid =
+      user?.passwordHash && !locked
+        ? await this.passwords.verify(user.passwordHash, dto.password)
+        : await this.passwords.verifyDecoy(dto.password);
 
-    const valid = user?.passwordHash
-      ? await this.passwords.verify(user.passwordHash, dto.password)
-      : await this.passwords.verifyDecoy(dto.password);
-
-    if (!user || !valid || user.status !== 'ACTIVE') {
-      if (user && !valid && user.passwordHash) {
+    if (!user || locked || !valid || user.status !== 'ACTIVE') {
+      if (user && !locked && !valid && user.passwordHash) {
         await this.registerFailedAttempt(user.id);
       }
       await this.audit.record({

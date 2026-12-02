@@ -164,12 +164,14 @@ const ROWS: Row[] = [
     call: () => ({ method: 'post', path: '/api/v1/attendance/clock-in' }),
     allow: 'everyone',
     ok: 201,
+    status: { system: 403 }, // L4: a system account has no attendance
   },
   {
     name: 'POST /attendance/clock-out',
     call: () => ({ method: 'post', path: '/api/v1/attendance/clock-out' }),
     allow: 'everyone',
     ok: 201,
+    status: { system: 409 }, // never clocked in (L4)
   },
   { name: 'GET /attendance/today', call: () => get('/api/v1/attendance/today'), allow: 'everyone' },
   {

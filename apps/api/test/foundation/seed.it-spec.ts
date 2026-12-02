@@ -43,6 +43,24 @@ describe('seed (SPEC §5.3)', () => {
     expect(lines.join('\n')).not.toContain(PASSWORD);
   });
 
+  it('dates the admin in the org timezone, not UTC (L9)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-01T20:00:00Z')); // already Dec 2 in Dhaka
+
+    try {
+      await seed(
+        db.manager,
+        { SEED_ADMIN_EMAIL: 'a@example.test', SEED_ADMIN_PASSWORD: PASSWORD },
+        log,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const admin = await db.getRepository(UserEntity).findOneByOrFail({ email: 'a@example.test' });
+    expect([admin.joinedOn, admin.employmentTypeSince]).toEqual(['2026-12-02', '2026-12-02']);
+  });
+
   it('skips when users exist, never touching them', async () => {
     const existing = await makeUser(db, { role: 'HR', email: 'first.admin@example.test' });
 

@@ -12,7 +12,11 @@ import { AwardsService } from './awards.service';
 
 const BOOTSTRAP_DELAY_MS = 30_000;
 
-/** `award-close` (SPEC §5.5): daily 00:15 Dhaka and once 30 s after boot. */
+/**
+ * `award-close` (SPEC §5.5): hourly at :15 and once 30 s after boot. Hourly because "today" is
+ * the org timezone's date (ENGINEERING L9): the first run after local midnight closes the month
+ * whatever that timezone is. Idempotent and a no-op until due.
+ */
 @Injectable()
 export class AwardCloseJob implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(AwardCloseJob.name);
@@ -32,7 +36,7 @@ export class AwardCloseJob implements OnApplicationBootstrap, OnModuleDestroy {
     clearTimeout(this.bootTimer);
   }
 
-  @Cron('15 0 * * *', { name: 'award-close', timeZone: 'Asia/Dhaka' })
+  @Cron('15 * * * *', { name: 'award-close' })
   async run(): Promise<void> {
     try {
       const outcome = await runExclusive(this.dataSource, JOB_LOCK.AWARD_CLOSE, (manager) =>

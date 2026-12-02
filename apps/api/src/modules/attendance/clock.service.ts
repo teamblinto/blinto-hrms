@@ -1,9 +1,15 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { type Actor, isLate, officeTimeOn } from '@repo/domain';
 import type { TodayStatus } from '@repo/types';
 import { DataSource } from 'typeorm';
 
-import { NOT_FOUND } from '../../common/actor';
+import { FORBIDDEN, NOT_FOUND } from '../../common/actor';
+import { lockPerson } from '../../common/locks';
 import { AttendanceRecordEntity, type UserEntity } from '../../database/entities';
 import { AuditService } from '../audit/audit.service';
 import { ApprovedLeaveReader } from '../core/approved-leave.reader';
@@ -28,39 +34,50 @@ export class ClockService {
   }
 
   async clockIn(actor: Actor): Promise<TodayStatus> {
+    // L4: a system account is a login, not a person; it has no attendance (as canApplyLeave).
+    if (actor.isSystemAccount) throw new ForbiddenException(FORBIDDEN);
     const user = await this.self(actor);
     const today = await this.settings.today();
-    const leave = await this.approvedLeave.approvedLeaveBetween(today, today);
 
-    if (leave.some((l) => l.userId === user.id && l.half === null)) {
-      throw new ConflictException({ code: 'ON_LEAVE_TODAY', message: 'You are on leave today.' });
-    }
+    // L11: the leave check, the insert and the audit row commit together, under the person lock
+    // that leave decisions take, so a full-day approval cannot slip in between.
+    await this.dataSource.transaction(async (manager) => {
+      await lockPerson(manager, user.id);
+      const leave = await this.approvedLeave.approvedLeaveBetween(today, today, manager);
 
-    const now = new Date();
-    // Inserts the day, or fills a row that has no clock-in yet; never overwrites one.
-    const rows = await this.dataSource.query<{ id: string }[]>(
-      `INSERT INTO attendance_records (user_id, attendance_date, first_clock_in_at, clock_in_source)
-       VALUES ($1, $2, $3, 'WEB')
-       ON CONFLICT (user_id, attendance_date) DO UPDATE
-         SET first_clock_in_at = EXCLUDED.first_clock_in_at, clock_in_source = 'WEB', updated_at = now()
-         WHERE attendance_records.first_clock_in_at IS NULL
-       RETURNING id`,
-      [user.id, today, now],
-    );
+      if (leave.some((l) => l.userId === user.id && l.half === null)) {
+        throw new ConflictException({ code: 'ON_LEAVE_TODAY', message: 'You are on leave today.' });
+      }
 
-    if (rows.length === 0) {
-      throw new ConflictException({
-        code: 'ALREADY_CLOCKED_IN',
-        message: 'You have already clocked in today.',
-      });
-    }
+      const now = new Date();
+      // Inserts the day, or fills a row that has no clock-in yet; never overwrites one.
+      const rows = await manager.query<{ id: string }[]>(
+        `INSERT INTO attendance_records (user_id, attendance_date, first_clock_in_at, clock_in_source)
+         VALUES ($1, $2, $3, 'WEB')
+         ON CONFLICT (user_id, attendance_date) DO UPDATE
+           SET first_clock_in_at = EXCLUDED.first_clock_in_at, clock_in_source = 'WEB', updated_at = now()
+           WHERE attendance_records.first_clock_in_at IS NULL
+         RETURNING id`,
+        [user.id, today, now],
+      );
 
-    await this.audit.record({
-      actorUserId: user.id,
-      action: 'CLOCKED_IN',
-      entityType: 'attendance_record',
-      entityId: rows[0]?.id ?? null,
-      newValues: { date: today, clockInAt: now.toISOString() },
+      if (rows.length === 0) {
+        throw new ConflictException({
+          code: 'ALREADY_CLOCKED_IN',
+          message: 'You have already clocked in today.',
+        });
+      }
+
+      await this.audit.record(
+        {
+          actorUserId: user.id,
+          action: 'CLOCKED_IN',
+          entityType: 'attendance_record',
+          entityId: rows[0]?.id ?? null,
+          newValues: { date: today, clockInAt: now.toISOString() },
+        },
+        manager,
+      );
     });
 
     return this.todayOf(user, actor);
@@ -126,7 +143,7 @@ export class ClockService {
       day,
       officeTime: officeTimeOn(versions, today),
       lateCountThisMonth: person.records.filter((r) => r.working && isLate(r.status)).length,
-      canClockIn: !raw?.clockInAt && day.status !== 'leave',
+      canClockIn: !raw?.clockInAt && day.status !== 'leave' && !user.isSystemAccount,
       canClockOut: Boolean(raw?.clockInAt) && !raw?.clockOutAt,
       correctionToday: correction ? toSummary(correction) : null,
     };

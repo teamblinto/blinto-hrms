@@ -14,14 +14,14 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { canManage } from '@repo/domain';
+import { above, canManage } from '@repo/domain';
 import type { FileRef } from '@repo/types';
 import type { Request, Response } from 'express';
 
 import { actorOf, FORBIDDEN, NOT_FOUND } from '../../common/actor';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { UserPrincipal } from '../../common/types/request-user';
-import { DirectoryService } from '../core/directory.service';
+import { DirectoryService, subjectOf } from '../core/directory.service';
 import { UploadFileDto } from './dto/upload-file.dto';
 import { FilesService, toFileRef } from './files.service';
 import { SingleFileInterceptor } from './single-file.interceptor';
@@ -60,8 +60,15 @@ export class FilesController {
         });
       }
 
-      if (!(await this.directory.findActive(dto.subjectUserId))) {
+      const subject = await this.directory.findActive(dto.subjectUserId);
+
+      if (!subject) {
         throw new NotFoundException(NOT_FOUND);
+      }
+
+      // L5: the same rank rule as marking the exception, checked before the bytes are stored.
+      if (!above(actorOf(user), subjectOf(subject))) {
+        throw new ForbiddenException(FORBIDDEN);
       }
 
       subjectUserId = dto.subjectUserId;

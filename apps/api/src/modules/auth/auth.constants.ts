@@ -12,7 +12,6 @@ export const REFRESH_RATE_LIMIT = { limit: 30, ttl: 60_000 } as const;
 /** Machine-readable `code` values in auth error responses. */
 export const AuthErrorCode = {
   INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
-  ACCOUNT_LOCKED: 'ACCOUNT_LOCKED',
   ACCOUNT_SUSPENDED: 'ACCOUNT_SUSPENDED',
   INVALID_REFRESH_TOKEN: 'INVALID_REFRESH_TOKEN',
   REFRESH_TOKEN_REUSED: 'REFRESH_TOKEN_REUSED',
