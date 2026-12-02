@@ -37,6 +37,21 @@ jobs:
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository
 
+    # API integration tests (vitest + supertest) run against a real Postgres 18. Each
+    # test file clones a migrated template database, so one server is enough.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -67,6 +82,11 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      - name: Integration tests (Postgres)
+        run: pnpm test:it
+        env:
+          IT_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 
       - name: Build
         run: pnpm build

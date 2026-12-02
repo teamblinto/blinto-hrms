@@ -21,9 +21,11 @@
     "lint": "turbo run lint",
     "lint:fix": "turbo run lint -- --fix",
     "test": "turbo run test",
+    "test:it": "pnpm --filter @repo/api test:it",
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
+    "@playwright/test": "catalog:",
     "@repo/eslint-config": "workspace:*",
     "@repo/prettier-config": "workspace:*",
     "prettier": "catalog:",

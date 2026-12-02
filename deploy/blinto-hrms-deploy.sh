@@ -32,6 +32,10 @@ readonly STATE_DIR="${STACK_DIR}/state"
 readonly IMAGE_ENV="${STATE_DIR}/images.env"
 readonly PREVIOUS_ENV="${STATE_DIR}/images.env.previous"
 readonly LOG_FILE=/var/log/blinto-hrms-deploy.log
+# Pre-migration database dumps (pg_dump -Fc). Production rollback after a schema
+# change is "restore the dump", not "redeploy the previous image" alone.
+readonly BACKUP_DIR=/var/backups/blinto-hrms
+readonly BACKUPS_KEPT=14
 
 # How long to wait for every service to report healthy before giving up and
 # rolling back. Generous enough for a cold start plus migrations.
@@ -168,6 +172,10 @@ readonly REQUIRED_KEYS=(
   JWT_ACCESS_SECRET
   PUBLIC_HOST
   PUBLIC_ORIGIN
+  R2_ACCOUNT_ID
+  R2_ACCESS_KEY_ID
+  R2_SECRET_ACCESS_KEY
+  R2_BUCKET
 )
 
 require_configuration() {
@@ -190,6 +198,40 @@ require_configuration() {
   log ""
   log "Set them in ${SECRET_ENV} on this host, then deploy again."
   exit 1
+}
+
+# ---------------------------------------------------------------- backup ------
+# Dumps the live database before `up` runs the migrate service, keeps the newest
+# BACKUPS_KEPT dumps, and fails (aborting the deploy) if the dump cannot be made.
+# A host whose database is not running yet has nothing to dump.
+backup_database() {
+  if ! compose ps --status running --services 2>/dev/null | grep -qx db; then
+    log "database is not running; nothing to back up before migrating"
+    return 0
+  fi
+
+  [[ -d "$BACKUP_DIR" && -w "$BACKUP_DIR" ]] || { log "cannot write ${BACKUP_DIR}"; return 1; }
+
+  local target partial
+  target="${BACKUP_DIR}/pre-migrate-$(date -u '+%Y%m%dT%H%M%SZ').dump"
+  partial="${target}.partial"
+
+  log "dumping the database to ${target}"
+  # The credentials stay inside the db container; nothing is passed on argv here.
+  # shellcheck disable=SC2016 # expanded by the container's shell, on purpose
+  if ! compose exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$partial" \
+    || [[ ! -s "$partial" ]]; then
+    rm -f "$partial"
+    log "pg_dump failed"
+    return 1
+  fi
+  mv -f "$partial" "$target"
+  log "database dump written ($(du -h "$target" | cut -f1))"
+
+  # Retention: newest first, delete everything after the first BACKUPS_KEPT.
+  find "$BACKUP_DIR" -maxdepth 1 -name 'pre-migrate-*.dump' -printf '%T@ %p\n' \
+    | sort -rn | tail -n +$(( BACKUPS_KEPT + 1 )) | cut -d' ' -f2- \
+    | while IFS= read -r old; do rm -f -- "$old"; done
 }
 
 # ---------------------------------------------------------------- deploy ------
@@ -254,6 +296,9 @@ EOF
   # deploy while the current revision is still serving traffic.
   log "pulling images"
   compose pull --quiet api web || { restore_previous; die "image pull failed"; }
+
+  # `up` runs the migrate service, so the dump has to exist before it.
+  backup_database || { restore_previous; die "pre-migration backup failed; nothing was changed"; }
 
   log "starting stack"
   # --remove-orphans cleans up a service removed from the compose file.

@@ -1,13 +1,13 @@
 import type { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { UnauthorizedException } from '@nestjs/common';
+import type { Role } from '@repo/types';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { FindOperator, type Repository } from 'typeorm';
 
 import type { Environment } from '../../config/environment';
-import type { SessionEntity } from '../../database/entities';
-import { Role, UserStatus } from '../../database/enums';
+import type { SessionEntity, UserStatus } from '../../database/entities';
 import { TokenService } from './token.service';
 
 interface SessionRow {
@@ -32,8 +32,8 @@ interface UserRow {
 const USER: UserRow = {
   id: '11111111-1111-4111-8111-111111111111',
   email: 'ada@example.com',
-  role: Role.EMPLOYEE,
-  status: UserStatus.ACTIVE,
+  role: 'EMPLOYEE',
+  status: 'ACTIVE',
 };
 
 /** What `TokenService` actually supplies; the rest comes from schema defaults. */

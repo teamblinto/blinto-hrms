@@ -37,7 +37,7 @@ so port 80 has to stay open and unredirected at the edge.
             ▼
       ┌───────────┐        ┌──────────────────────────────┐
       │    db     │◄───────│ migrate (one-shot, runs once  │
-      │ postgres  │        │ per deploy: migrations + seed)│
+      │ postgres  │        │ per deploy: migrations only)  │
       │   :5432   │        └──────────────────────────────┘
       └───────────┘
        no published port
@@ -185,6 +185,42 @@ ssh root@209.126.83.109 'cd /opt/blinto-hrms && \
 
 Re-deploying a known-good revision without an empty commit: run the **CD**
 workflow via `workflow_dispatch`.
+
+### Pre-migration backups and rollback
+
+Every deploy runs `pg_dump -Fc` of the live database into
+`/var/backups/blinto-hrms/pre-migrate-<UTC timestamp>.dump` **before** the
+`migrate` service runs, keeps the newest 14, and aborts the deploy (with
+nothing changed) if the dump fails.
+
+`rollback` only repoints the images. After a release whose migrations changed
+the schema (the V2 cut-over is one), the previous image cannot run against the
+new schema, so a production rollback is:
+
+```bash
+ssh root@209.126.83.109
+cd /opt/blinto-hrms
+C="docker compose --env-file .env --env-file state/images.env -f docker-compose.prod.yml"
+$C stop api web
+ls -t /var/backups/blinto-hrms/pre-migrate-*.dump | head -1      # the dump to restore
+$C exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < /var/backups/blinto-hrms/pre-migrate-<timestamp>.dump
+# then: ssh deploy@209.126.83.109 rollback
+```
+
+### First administrator
+
+The seed never runs during a deploy. On a brand-new database only, create the
+first administrator once (the password must have 12+ characters, 1 uppercase
+letter and 1 number; it is never printed, and must be changed at first sign-in):
+
+```bash
+$C run --rm -e SEED_ADMIN_EMAIL=<email> -e SEED_ADMIN_PASSWORD=<password> \
+  migrate node dist/database/seed.js
+```
+
+It does nothing ("Seed skipped.") when any user already exists. Roles, password
+resets and API keys are managed with the scripts in `apps/api/scripts`.
 
 ### Rotating a secret
 

@@ -27,8 +27,10 @@ services:
   # service itself runs with DB_SYNCHRONIZE unset, which configuration refuses in
   # production anyway.
   #
-  # Migrations run from the compiled data source shipped in the image, then the
-  # idempotent seed fills in the configuration the app cannot start without.
+  # Migrations run from the compiled data source shipped in the image, then the seed
+  # creates the first administrator on an empty database -- only when both
+  # SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD are exported in your shell; otherwise it
+  # prints "Seed skipped.". (Production never runs the seed; see deploy/README.md.)
   migrate:
     build:
       context: .
@@ -49,8 +51,8 @@ services:
       DB_USERNAME: postgres
       DB_PASSWORD: postgres
       DB_DATABASE: blinto_hrms
-      SEED_ADMIN_EMAIL: admin@example.com
-      SEED_ADMIN_PASSWORD: local-dev-password
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
     restart: 'no'
 
   api:
@@ -95,6 +97,13 @@ services:
       # set it to a client id whose authorised JavaScript origins include
       # http://localhost:8080.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # Production mode requires R2 for uploaded files (the API refuses to boot without
+      # these); point them at a dev bucket. Blank keeps `compose up postgres` usable.
+      FILES_DRIVER: r2
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
     expose:
       - '3000'
     healthcheck:

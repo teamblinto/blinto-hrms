@@ -26,5 +26,8 @@ pnpm-debug.log*
 !.vscode/extensions.json
 !.vscode/settings.json
 .DS_Store
+
+# Local file storage (FILES_DRIVER=local)
+.data/
 Thumbs.db
 desktop.ini

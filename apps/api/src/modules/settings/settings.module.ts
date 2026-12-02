@@ -4,10 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { OrganizationSettingsEntity } from '../../database/entities';
 import { OrganizationSettingsService } from './organization-settings.service';
 
-/**
- * Global because the organisation timezone decides what "today" means, and nearly every
- * module needs it.
- */
+/** Global: the org timezone decides what "today" means for every module. */
 @Global()
 @Module({
   imports: [TypeOrmModule.forFeature([OrganizationSettingsEntity])],

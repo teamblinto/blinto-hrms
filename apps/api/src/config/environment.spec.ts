@@ -84,3 +84,33 @@ describe('production guards', () => {
     ).toThrow(/DB_SYNCHRONIZE/);
   });
 });
+
+describe('V2 infrastructure settings', () => {
+  const production = {
+    NODE_ENV: 'production',
+    COOKIE_SECURE: 'true',
+    R2_ACCOUNT_ID: 'account',
+    R2_ACCESS_KEY_ID: 'key',
+    R2_SECRET_ACCESS_KEY: 'secret',
+    R2_BUCKET: 'bucket',
+  };
+
+  it('defaults the files driver per environment', () => {
+    expect(validateEnvironment(base()).FILES_DRIVER).toBe('memory');
+    expect(validateEnvironment(base({ NODE_ENV: 'development' })).FILES_DRIVER).toBe('local');
+    expect(validateEnvironment(base(production)).FILES_DRIVER).toBe('r2');
+  });
+
+  it('requires r2 in production, with its credentials', () => {
+    expect(() => validateEnvironment(base({ ...production, FILES_DRIVER: 'local' }))).toThrow(
+      /must be r2 in production/,
+    );
+    expect(() => validateEnvironment(base({ ...production, R2_BUCKET: '' }))).toThrow(/R2_BUCKET/);
+  });
+
+  it('trusts one proxy hop in production and none elsewhere by default', () => {
+    expect(validateEnvironment(base()).TRUST_PROXY_HOPS).toBe(0);
+    expect(validateEnvironment(base(production)).TRUST_PROXY_HOPS).toBe(1);
+    expect(validateEnvironment(base({ TRUST_PROXY_HOPS: '2' })).TRUST_PROXY_HOPS).toBe(2);
+  });
+});

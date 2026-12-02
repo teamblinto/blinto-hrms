@@ -1,20 +1,17 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { type ChangePasswordRequest, PASSWORD_RULE, PASSWORD_RULE_MESSAGE } from '@repo/types';
+import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
-/**
- * Changing your own password. The current one is required even for an account still
- * carrying an administrator-issued temporary password, so that an unattended session
- * cannot be used to lock the real owner out.
- */
-export class ChangePasswordDto {
-  @ApiProperty({ example: 'the-password-you-signed-in-with' })
+export class ChangePasswordDto implements ChangePasswordRequest {
+  @ApiProperty()
   @IsString()
-  @MinLength(1)
+  @MinLength(1, { message: 'This field is required.' })
+  @MaxLength(128)
   currentPassword!: string;
 
-  @ApiProperty({ example: 'Corr3ct-Horse-Battery', minLength: 12, maxLength: 128 })
+  @ApiProperty({ minLength: 12, maxLength: 128 })
   @IsString()
-  @MinLength(12, { message: 'must be at least 12 characters' })
   @MaxLength(128)
+  @Matches(PASSWORD_RULE, { message: PASSWORD_RULE_MESSAGE })
   newPassword!: string;
 }

@@ -21,24 +21,24 @@ Privacy rule for this repo: no real names, emails or employee codes appear in co
 
 ### 0.2 Decisions that override the prototype (summary; details in §7)
 
-| # | Prototype | V2 behaviour |
-|---|---|---|
-| D1 | HR = "People & Culture" department; only the `manager` persona acts as line manager | HR authority = `role` column. **Any department lead** acts as line manager for members of the department they lead. |
-| D2 | Correction window = latest **3** working days (`attendance.js:14-15`) | Latest **2** working days, today included. All copy saying "3" says "2". |
-| D3 | Award: Time Champion = no late; Perfect Attendant = late ≤ limit | **Perfect Attendant = no late arrivals. Time Champion = 1..limit allowed late arrivals.** Other disqualifiers unchanged (§7.6). |
-| D4 | No carry-forward | Unused **Annual** carries forward to next year, carried days capped at **60**; automatic at each rollover. |
-| D5 | Balances: full yearly entitlement | **2026** uses V1's figures (opening balance from V1). V2 entitlements from **2027-01-01**. |
-| D6 | Password rule 8+ chars (`app.js:200`) | **12+ characters, 1 uppercase, 1 number.** Help text: "At least 12 characters, 1 uppercase letter and 1 number." Error: "Use at least 12 characters, 1 uppercase letter and 1 number." Current password **is** verified. |
-| D7 | WFH whereabouts | Removed. Whereabouts: On leave / Not in yet / Left for the day / In office. |
-| D8 | Profile saves name only; email editable | Name, phone and photo are saved. **Email is read-only** for everyone on Profile. |
-| D9 | Events save only title/date/text | Store type, start and end date; time/place/audience take defaults (`All day`, `To be confirmed`, `All departments`). Multi-day events show on every day. No delete UI. |
-| D10 | Employee ID `BL-000N` from array index | `users.employee_code` (`BLT-####`), auto-generated for new members. |
-| D11 | Notifications: prototype items | Prototype items + "X clocked in" / "X clocked out" for everyone (no time shown). Read state persisted per user. |
-| D12 | "After 9:30, HR review" hard-coded (`attendance.js:68`) | `After {latest arrival}, HR review` using the office time of that day. |
-| D13 | Owner has no leave, corrections or award | Same (kept). |
-| D14 | Leave type label `${type} leave` | Same, except Leave without pay displays as "Leave without pay" (no trailing "leave"). |
-| D15 | "Forgot password?" toast says not in prototype | Link kept; toast text: "Ask HR or Admin to reset your password." Reset is script-only (§5.6). |
-| D16 | Google sign-in for any account | Existing ACTIVE members only. Unknown email → error "This Google account is not a Blinto team member." No signup queue. |
+| #   | Prototype                                                                           | V2 behaviour                                                                                                                                                                                                             |
+| --- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D1  | HR = "People & Culture" department; only the `manager` persona acts as line manager | HR authority = `role` column. **Any department lead** acts as line manager for members of the department they lead.                                                                                                      |
+| D2  | Correction window = latest **3** working days (`attendance.js:14-15`)               | Latest **2** working days, today included. All copy saying "3" says "2".                                                                                                                                                 |
+| D3  | Award: Time Champion = no late; Perfect Attendant = late ≤ limit                    | **Perfect Attendant = no late arrivals. Time Champion = 1..limit allowed late arrivals.** Other disqualifiers unchanged (§7.6).                                                                                          |
+| D4  | No carry-forward                                                                    | Unused **Annual** carries forward to next year, carried days capped at **60**; automatic at each rollover.                                                                                                               |
+| D5  | Balances: full yearly entitlement                                                   | **2026** uses V1's figures (opening balance from V1). V2 entitlements from **2027-01-01**.                                                                                                                               |
+| D6  | Password rule 8+ chars (`app.js:200`)                                               | **12+ characters, 1 uppercase, 1 number.** Help text: "At least 12 characters, 1 uppercase letter and 1 number." Error: "Use at least 12 characters, 1 uppercase letter and 1 number." Current password **is** verified. |
+| D7  | WFH whereabouts                                                                     | Removed. Whereabouts: On leave / Not in yet / Left for the day / In office.                                                                                                                                              |
+| D8  | Profile saves name only; email editable                                             | Name, phone and photo are saved. **Email is read-only** for everyone on Profile.                                                                                                                                         |
+| D9  | Events save only title/date/text                                                    | Store type, start and end date; time/place/audience take defaults (`All day`, `To be confirmed`, `All departments`). Multi-day events show on every day. No delete UI.                                                   |
+| D10 | Employee ID `BL-000N` from array index                                              | `users.employee_code` (`BLT-####`), auto-generated for new members.                                                                                                                                                      |
+| D11 | Notifications: prototype items                                                      | Prototype items + "X clocked in" / "X clocked out" for everyone (no time shown). Read state persisted per user.                                                                                                          |
+| D12 | "After 9:30, HR review" hard-coded (`attendance.js:68`)                             | `After {latest arrival}, HR review` using the office time of that day.                                                                                                                                                   |
+| D13 | Owner has no leave, corrections or award                                            | Same (kept).                                                                                                                                                                                                             |
+| D14 | Leave type label `${type} leave`                                                    | Same, except Leave without pay displays as "Leave without pay" (no trailing "leave").                                                                                                                                    |
+| D15 | "Forgot password?" toast says not in prototype                                      | Link kept; toast text: "Ask HR or Admin to reset your password." Reset is script-only (§5.6).                                                                                                                            |
+| D16 | Google sign-in for any account                                                      | Existing ACTIVE members only. Unknown email → error "This Google account is not a Blinto team member." No signup queue.                                                                                                  |
 
 ### 0.3 Technical conventions
 
@@ -74,32 +74,32 @@ V2 entities map **only** V2 columns. Dead columns on altered tables are left in 
 
 ### 1.1 `users` (Altered)
 
-| Column | Type | Null | Default / constraint | Notes |
-|---|---|---|---|---|
-| id | uuid | no | PK | kept |
-| employee_code | varchar(30) | no* | UNIQUE | kept. *Backfill guarantees non-null for every row; then `SET NOT NULL`. Format `^[A-Z]+-\d{4,}$`. Generated by `nextEmployeeCode()` (existing `database/employee-code.ts`) for new members. Displayed as **Employee ID**. |
-| email | varchar(255) | no | UNIQUE (kept) + new `uq_users_email_lower` UNIQUE INDEX on `lower(email)` | stored lower-cased by V2 |
-| password_hash | varchar(255) | yes | | kept |
-| google_sub | varchar(255) | yes | UNIQUE | kept |
-| first_name, last_name | varchar(100) | no | | kept. V2 exposes **fullName** = `trim(first_name || ' ' || last_name)`. On save, V2 splits the full name at the first space: first word → first_name, rest → last_name (may be `''`). |
-| phone | varchar(30) | yes | | kept |
-| joined_on | date | no* | | kept; backfill null → `(created_at AT TIME ZONE tz)::date`, then `SET NOT NULL` |
-| role | varchar(20) | no | `'EMPLOYEE'`, CHECK IN ('EMPLOYEE','HR','ADMIN','OWNER') | converted from `users_role_enum`. `uq_users_single_owner` UNIQUE INDEX ON (role) WHERE role = 'OWNER' |
-| status | varchar(20) | no | `'ACTIVE'`, CHECK IN ('ACTIVE','SUSPENDED','PENDING') | converted from `users_status_enum`. V2 only ever writes ACTIVE/SUSPENDED. Only ACTIVE may sign in. |
-| is_system_account | boolean | no | false | **new**. Hidden from people lists, workforce, rosters, queues, notifications, calendars and scores. May still sign in. |
-| employment_type | varchar(12) | no | `'FULL_TIME'`, CHECK IN ('FULL_TIME','PROBATION','INTERN') | **new** |
-| employment_type_since | date | no | | **new**. Date the current type started. |
-| trial_ends_on | date | yes | CHECK (`employment_type = 'FULL_TIME'` OR `trial_ends_on IS NOT NULL`) | **new**. Probation/internship end date. Null for FULL_TIME. |
-| job_title | varchar(150) | yes | | **new**, free text (replaces designations) |
-| department_id | uuid | yes | FK departments ON DELETE SET NULL | kept |
-| avatar_file_id | uuid | yes | FK files ON DELETE SET NULL | **new** |
-| must_change_password | boolean | no | false | kept |
-| failed_login_attempts | int | no | 0 | kept |
-| locked_until | timestamptz | yes | | kept |
-| last_login_at | timestamptz | yes | | kept |
-| created_at, updated_at | timestamptz | no | now() | kept |
-| deleted_at | timestamptz | yes | | kept, unused by V2 (no soft delete in V2) |
-| employee_id | varchar(30) | yes | | **kept read-only**: V2 never displays or edits it, but the integration endpoints still return it as `employee.employeeId` (§4.10). Archived only after the integration consumer is confirmed not to read it. |
+| Column                 | Type         | Null | Default / constraint                                                      | Notes                                                                                                                                                                                                                     |
+| ---------------------- | ------------ | ---- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id                     | uuid         | no   | PK                                                                        | kept                                                                                                                                                                                                                      |
+| employee_code          | varchar(30)  | no*  | UNIQUE                                                                    | kept. *Backfill guarantees non-null for every row; then `SET NOT NULL`. Format `^[A-Z]+-\d{4,}$`. Generated by `nextEmployeeCode()` (existing `database/employee-code.ts`) for new members. Displayed as **Employee ID**. |
+| email                  | varchar(255) | no   | UNIQUE (kept) + new `uq_users_email_lower` UNIQUE INDEX on `lower(email)` | stored lower-cased by V2                                                                                                                                                                                                  |
+| password_hash          | varchar(255) | yes  |                                                                           | kept                                                                                                                                                                                                                      |
+| google_sub             | varchar(255) | yes  | UNIQUE                                                                    | kept                                                                                                                                                                                                                      |
+| first_name, last_name  | varchar(100) | no   |                                                                           | kept. V2 exposes **fullName** = `trim(first_name                                                                                                                                                                          |     | ' ' |     | last_name)`. On save, V2 splits the full name at the first space: first word → first_name, rest → last_name (may be `''`). |
+| phone                  | varchar(30)  | yes  |                                                                           | kept                                                                                                                                                                                                                      |
+| joined_on              | date         | no*  |                                                                           | kept; backfill null → `(created_at AT TIME ZONE tz)::date`, then `SET NOT NULL`                                                                                                                                           |
+| role                   | varchar(20)  | no   | `'EMPLOYEE'`, CHECK IN ('EMPLOYEE','HR','ADMIN','OWNER')                  | converted from `users_role_enum`. `uq_users_single_owner` UNIQUE INDEX ON (role) WHERE role = 'OWNER'                                                                                                                     |
+| status                 | varchar(20)  | no   | `'ACTIVE'`, CHECK IN ('ACTIVE','SUSPENDED','PENDING')                     | converted from `users_status_enum`. V2 only ever writes ACTIVE/SUSPENDED. Only ACTIVE may sign in.                                                                                                                        |
+| is_system_account      | boolean      | no   | false                                                                     | **new**. Hidden from people lists, workforce, rosters, queues, notifications, calendars and scores. May still sign in.                                                                                                    |
+| employment_type        | varchar(12)  | no   | `'FULL_TIME'`, CHECK IN ('FULL_TIME','PROBATION','INTERN')                | **new**                                                                                                                                                                                                                   |
+| employment_type_since  | date         | no   |                                                                           | **new**. Date the current type started.                                                                                                                                                                                   |
+| trial_ends_on          | date         | yes  | CHECK (`employment_type = 'FULL_TIME'` OR `trial_ends_on IS NOT NULL`)    | **new**. Probation/internship end date. Null for FULL_TIME.                                                                                                                                                               |
+| job_title              | varchar(150) | yes  |                                                                           | **new**, free text (replaces designations)                                                                                                                                                                                |
+| department_id          | uuid         | yes  | FK departments ON DELETE SET NULL                                         | kept                                                                                                                                                                                                                      |
+| avatar_file_id         | uuid         | yes  | FK files ON DELETE SET NULL                                               | **new**                                                                                                                                                                                                                   |
+| must_change_password   | boolean      | no   | false                                                                     | kept                                                                                                                                                                                                                      |
+| failed_login_attempts  | int          | no   | 0                                                                         | kept                                                                                                                                                                                                                      |
+| locked_until           | timestamptz  | yes  |                                                                           | kept                                                                                                                                                                                                                      |
+| last_login_at          | timestamptz  | yes  |                                                                           | kept                                                                                                                                                                                                                      |
+| created_at, updated_at | timestamptz  | no   | now()                                                                     | kept                                                                                                                                                                                                                      |
+| deleted_at             | timestamptz  | yes  |                                                                           | kept, unused by V2 (no soft delete in V2)                                                                                                                                                                                 |
+| employee_id            | varchar(30)  | yes  |                                                                           | **kept read-only**: V2 never displays or edits it, but the integration endpoints still return it as `employee.employeeId` (§4.10). Archived only after the integration consumer is confirmed not to read it.              |
 
 Indexes: keep `role`, `department_id`; add `ix_users_active` on (status, is_system_account).
 
@@ -109,88 +109,88 @@ Dead columns: `employee_type_id, employment_duration_months, employment_period_s
 
 ### 1.2 `departments` (Altered)
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id, name (varchar(100) UNIQUE), description, is_active, created_at, updated_at | | | kept |
-| lead_user_id | uuid | yes | **new**. FK users ON DELETE RESTRICT. `uq_departments_lead` UNIQUE INDEX ON (lead_user_id) WHERE lead_user_id IS NOT NULL (a person leads at most one department). |
+| Column                                                                         | Type | Null | Notes                                                                                                                                                              |
+| ------------------------------------------------------------------------------ | ---- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| id, name (varchar(100) UNIQUE), description, is_active, created_at, updated_at |      |      | kept                                                                                                                                                               |
+| lead_user_id                                                                   | uuid | yes  | **new**. FK users ON DELETE RESTRICT. `uq_departments_lead` UNIQUE INDEX ON (lead_user_id) WHERE lead_user_id IS NOT NULL (a person leads at most one department). |
 
 Service invariant (not DB): the lead is ACTIVE, non-system, FULL_TIME, a member of that department, and `joined_on <= today`. V2 lists only `is_active = true` departments.
 
 ### 1.3 `department_lead_changes` (New)
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | PK |
-| department_id | uuid | no | FK departments |
-| previous_lead_id | uuid | yes | FK users |
-| new_lead_id | uuid | yes | FK users |
-| changed_by_id | uuid | yes | FK users; null = cut-over script ("System") |
-| changed_at | timestamptz | no | now() |
+| Column           | Type        | Null | Notes                                       |
+| ---------------- | ----------- | ---- | ------------------------------------------- |
+| id               | uuid        | no   | PK                                          |
+| department_id    | uuid        | no   | FK departments                              |
+| previous_lead_id | uuid        | yes  | FK users                                    |
+| new_lead_id      | uuid        | yes  | FK users                                    |
+| changed_by_id    | uuid        | yes  | FK users; null = cut-over script ("System") |
+| changed_at       | timestamptz | no   | now()                                       |
 
 Index (new_lead_id, changed_at DESC).
 
 ### 1.4 `employment_type_changes` (New)
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | PK |
-| user_id | uuid | no | FK users |
-| from_type, to_type | varchar(12) | no | CHECK IN the 3 types |
-| previous_since | date | no | start of the previous period |
-| previous_ends_on | date | yes | end of the previous trial period (= change date − 1 day, per `people.js:106`); null if the previous type was FULL_TIME |
-| changed_by_id | uuid | yes | FK users |
-| changed_at | timestamptz | no | now() |
-| effective_on | date | no | business date of the change (= new `employment_type_since`) |
+| Column             | Type        | Null | Notes                                                                                                                  |
+| ------------------ | ----------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
+| id                 | uuid        | no   | PK                                                                                                                     |
+| user_id            | uuid        | no   | FK users                                                                                                               |
+| from_type, to_type | varchar(12) | no   | CHECK IN the 3 types                                                                                                   |
+| previous_since     | date        | no   | start of the previous period                                                                                           |
+| previous_ends_on   | date        | yes  | end of the previous trial period (= change date − 1 day, per `people.js:106`); null if the previous type was FULL_TIME |
+| changed_by_id      | uuid        | yes  | FK users                                                                                                               |
+| changed_at         | timestamptz | no   | now()                                                                                                                  |
+| effective_on       | date        | no   | business date of the change (= new `employment_type_since`)                                                            |
 
 Index (user_id, effective_on DESC). The trial periods of a person (`people.js:106`, `home.js:23`) are: the current one (if trial) `[employment_type_since, trial_ends_on]`, plus every history row with `from_type <> 'FULL_TIME'`: `[previous_since, previous_ends_on]`.
 
 ### 1.5 `files` (New)
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | PK |
-| storage_key | varchar(200) | no | UNIQUE. `files/{yyyy}/{mm}/{uuid}` — never derived from the user's filename |
-| original_name | varchar(255) | no | sanitized display name |
-| content_type | varchar(100) | no | from magic-byte sniffing, not the client header |
-| size_bytes | int | no | CHECK (size_bytes > 0 AND size_bytes <= 5242880) |
-| sha256 | char(64) | no | |
-| purpose | varchar(40) | no | CHECK IN ('AVATAR','LEAVE_ATTACHMENT','MEDICAL_CERTIFICATE','CORRECTION_EVIDENCE','ATTENDANCE_EXCEPTION_EVIDENCE','LEAVE_EXCEPTION_EVIDENCE') |
-| uploaded_by_id | uuid | no | FK users |
-| subject_user_id | uuid | no | FK users; whose record the file belongs to (avatar: the user; certificate: requester; exception evidence: the excused person) |
-| attached_at | timestamptz | yes | set when the file is linked to a record; unattached files older than 24 h are swept (§5.5) |
-| created_at | timestamptz | no | now() |
-| deleted_at | timestamptz | yes | soft delete (object removed from storage by the sweep) |
+| Column          | Type         | Null | Notes                                                                                                                                         |
+| --------------- | ------------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| id              | uuid         | no   | PK                                                                                                                                            |
+| storage_key     | varchar(200) | no   | UNIQUE. `files/{yyyy}/{mm}/{uuid}` — never derived from the user's filename                                                                   |
+| original_name   | varchar(255) | no   | sanitized display name                                                                                                                        |
+| content_type    | varchar(100) | no   | from magic-byte sniffing, not the client header                                                                                               |
+| size_bytes      | int          | no   | CHECK (size_bytes > 0 AND size_bytes <= 5242880)                                                                                              |
+| sha256          | char(64)     | no   |                                                                                                                                               |
+| purpose         | varchar(40)  | no   | CHECK IN ('AVATAR','LEAVE_ATTACHMENT','MEDICAL_CERTIFICATE','CORRECTION_EVIDENCE','ATTENDANCE_EXCEPTION_EVIDENCE','LEAVE_EXCEPTION_EVIDENCE') |
+| uploaded_by_id  | uuid         | no   | FK users                                                                                                                                      |
+| subject_user_id | uuid         | no   | FK users; whose record the file belongs to (avatar: the user; certificate: requester; exception evidence: the excused person)                 |
+| attached_at     | timestamptz  | yes  | set when the file is linked to a record; unattached files older than 24 h are swept (§5.5)                                                    |
+| created_at      | timestamptz  | no   | now()                                                                                                                                         |
+| deleted_at      | timestamptz  | yes  | soft delete (object removed from storage by the sweep)                                                                                        |
 
 Index (purpose, attached_at). Max size 5 MB for everything. Allowed types: AVATAR = PNG/JPEG, ≥ 400×400 px; everything else = PNG, JPEG, WEBP, PDF.
 
 ### 1.6 `office_time_versions` (New)
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | PK |
-| effective_from | date | no | UNIQUE |
-| start_minute | smallint | no | office starts (510 = 8:30 AM) |
-| end_minute | smallint | no | CHECK (end_minute > start_minute) |
-| break_start_minute, break_end_minute | smallint | no | CHECK (break_end_minute > break_start_minute). Not editable in UI; new versions copy them from the version they replace |
-| grace_minutes | smallint | no | CHECK 0..120 |
-| latest_arrival_minute | smallint | no | CHECK (latest_arrival_minute >= start_minute + grace_minutes AND latest_arrival_minute < end_minute) |
-| monthly_late_limit | smallint | no | CHECK 0..31 |
-| created_by_id | uuid | yes | FK users |
-| created_at | timestamptz | no | |
+| Column                               | Type        | Null | Notes                                                                                                                   |
+| ------------------------------------ | ----------- | ---- | ----------------------------------------------------------------------------------------------------------------------- |
+| id                                   | uuid        | no   | PK                                                                                                                      |
+| effective_from                       | date        | no   | UNIQUE                                                                                                                  |
+| start_minute                         | smallint    | no   | office starts (510 = 8:30 AM)                                                                                           |
+| end_minute                           | smallint    | no   | CHECK (end_minute > start_minute)                                                                                       |
+| break_start_minute, break_end_minute | smallint    | no   | CHECK (break_end_minute > break_start_minute). Not editable in UI; new versions copy them from the version they replace |
+| grace_minutes                        | smallint    | no   | CHECK 0..120                                                                                                            |
+| latest_arrival_minute                | smallint    | no   | CHECK (latest_arrival_minute >= start_minute + grace_minutes AND latest_arrival_minute < end_minute)                    |
+| monthly_late_limit                   | smallint    | no   | CHECK 0..31                                                                                                             |
+| created_by_id                        | uuid        | yes  | FK users                                                                                                                |
+| created_at                           | timestamptz | no   |                                                                                                                         |
 
 `officeTimeOn(d)` = row with the greatest `effective_from <= d`. At most one row with `effective_from > today` may exist ("one pending change"); enforced by the service inside a transaction with `pg_advisory_xact_lock(LOCK.OFFICE_TIME)`.
 
 ### 1.7 `office_time_changes` (New) — the "Changes" log (`time.js:30`)
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | PK |
-| version_id | uuid | no | FK office_time_versions ON DELETE CASCADE (a removed pending change removes its log lines, `app.js:92`) |
-| setting | varchar(60) | no | the TIME_FIELDS label (`time.js:14-17`), e.g. "Grace period in minutes" |
-| before_text, after_text | varchar(60) | no | rendered with `timeShow` (`time.js:18`) |
-| starts_on | date | no | |
-| changed_by_id | uuid | yes | |
-| changed_at | timestamptz | no | |
+| Column                  | Type        | Null | Notes                                                                                                   |
+| ----------------------- | ----------- | ---- | ------------------------------------------------------------------------------------------------------- |
+| id                      | uuid        | no   | PK                                                                                                      |
+| version_id              | uuid        | no   | FK office_time_versions ON DELETE CASCADE (a removed pending change removes its log lines, `app.js:92`) |
+| setting                 | varchar(60) | no   | the TIME_FIELDS label (`time.js:14-17`), e.g. "Grace period in minutes"                                 |
+| before_text, after_text | varchar(60) | no   | rendered with `timeShow` (`time.js:18`)                                                                 |
+| starts_on               | date        | no   |                                                                                                         |
+| changed_by_id           | uuid        | yes  |                                                                                                         |
+| changed_at              | timestamptz | no   |                                                                                                         |
 
 ### 1.8 `attendance_records` (Altered)
 
@@ -204,115 +204,115 @@ One row per person per day; one clock-in and one clock-out; no clocking back in.
 
 ### 1.9 `attendance_corrections` (New)
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | PK |
-| user_id | uuid | no | FK users (requester) |
-| attendance_date | date | no | UNIQUE (user_id, attendance_date): **one request per day ever** (a rejected one cannot be resent, `attendance.js:14`) |
-| kind | varchar(10) | no | CHECK IN ('TIME','EXCEPTION') |
-| requested_in_minute | smallint | yes | required when kind=TIME |
-| requested_out_minute | smallint | yes | CHECK (requested_out_minute IS NULL OR requested_out_minute > requested_in_minute) |
-| recorded_in_at, recorded_out_at | timestamptz | yes | snapshot of the record at request time (SOP "original record") |
-| reason | varchar(500) | no | |
-| evidence_file_id | uuid | yes | FK files |
-| status | varchar(10) | no | 'PENDING', CHECK IN ('PENDING','APPROVED','REJECTED') |
-| approved_as_exception | boolean | no | false. True when a TIME request was approved with "Mark as exception instead" |
-| decided_by_id | uuid | yes | FK users |
-| decided_at | timestamptz | yes | |
-| decision_note | varchar(500) | yes | rejection reason (required) or approval note |
-| created_at | timestamptz | no | |
+| Column                          | Type         | Null | Notes                                                                                                                 |
+| ------------------------------- | ------------ | ---- | --------------------------------------------------------------------------------------------------------------------- |
+| id                              | uuid         | no   | PK                                                                                                                    |
+| user_id                         | uuid         | no   | FK users (requester)                                                                                                  |
+| attendance_date                 | date         | no   | UNIQUE (user_id, attendance_date): **one request per day ever** (a rejected one cannot be resent, `attendance.js:14`) |
+| kind                            | varchar(10)  | no   | CHECK IN ('TIME','EXCEPTION')                                                                                         |
+| requested_in_minute             | smallint     | yes  | required when kind=TIME                                                                                               |
+| requested_out_minute            | smallint     | yes  | CHECK (requested_out_minute IS NULL OR requested_out_minute > requested_in_minute)                                    |
+| recorded_in_at, recorded_out_at | timestamptz  | yes  | snapshot of the record at request time (SOP "original record")                                                        |
+| reason                          | varchar(500) | no   |                                                                                                                       |
+| evidence_file_id                | uuid         | yes  | FK files                                                                                                              |
+| status                          | varchar(10)  | no   | 'PENDING', CHECK IN ('PENDING','APPROVED','REJECTED')                                                                 |
+| approved_as_exception           | boolean      | no   | false. True when a TIME request was approved with "Mark as exception instead"                                         |
+| decided_by_id                   | uuid         | yes  | FK users                                                                                                              |
+| decided_at                      | timestamptz  | yes  |                                                                                                                       |
+| decision_note                   | varchar(500) | yes  | rejection reason (required) or approval note                                                                          |
+| created_at                      | timestamptz  | no   |                                                                                                                       |
 
 Index (status), (user_id, attendance_date).
 
 ### 1.10 `attendance_exceptions` (New)
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | PK |
-| user_id | uuid | no | FK users |
-| attendance_date | date | no | UNIQUE (user_id, attendance_date) |
-| reason | text | no | |
-| evidence_file_id | uuid | yes | FK files |
-| created_by_id | uuid | yes | FK users (null = migrated) |
-| correction_id | uuid | yes | FK attendance_corrections (set when it came from an approved exception) |
-| created_at | timestamptz | no | |
+| Column           | Type        | Null | Notes                                                                   |
+| ---------------- | ----------- | ---- | ----------------------------------------------------------------------- |
+| id               | uuid        | no   | PK                                                                      |
+| user_id          | uuid        | no   | FK users                                                                |
+| attendance_date  | date        | no   | UNIQUE (user_id, attendance_date)                                       |
+| reason           | text        | no   |                                                                         |
+| evidence_file_id | uuid        | yes  | FK files                                                                |
+| created_by_id    | uuid        | yes  | FK users (null = migrated)                                              |
+| correction_id    | uuid        | yes  | FK attendance_corrections (set when it came from an approved exception) |
+| created_at       | timestamptz | no   |                                                                         |
 
 ### 1.11 `monthly_awards` (New) — stored when a month closes
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | PK |
-| user_id | uuid | no | FK users |
-| month | char(7) | no | `YYYY-MM`; UNIQUE (user_id, month) |
-| award | varchar(20) | no | CHECK IN ('PERFECT_ATTENDANT','TIME_CHAMPION','NONE') |
-| late_count | smallint | no | |
-| late_limit | smallint | no | limit used |
-| working_days | smallint | no | |
-| days_attended | smallint | no | |
-| closed_at | timestamptz | no | |
+| Column        | Type        | Null | Notes                                                 |
+| ------------- | ----------- | ---- | ----------------------------------------------------- |
+| id            | uuid        | no   | PK                                                    |
+| user_id       | uuid        | no   | FK users                                              |
+| month         | char(7)     | no   | `YYYY-MM`; UNIQUE (user_id, month)                    |
+| award         | varchar(20) | no   | CHECK IN ('PERFECT_ATTENDANT','TIME_CHAMPION','NONE') |
+| late_count    | smallint    | no   |                                                       |
+| late_limit    | smallint    | no   | limit used                                            |
+| working_days  | smallint    | no   |                                                       |
+| days_attended | smallint    | no   |                                                       |
+| closed_at     | timestamptz | no   |                                                       |
 
 ### 1.12 `leave_rule_versions` (New)
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | PK |
-| version | int | no | UNIQUE, 1, 2, 3… |
-| rules | jsonb | no | `LeaveRules` (§4.6) minus notes |
-| notes | jsonb | no | `string[]`, ≤ 10 items, each ≤ 160 chars |
-| created_by_id | uuid | yes | null for the seeded version 1 |
-| created_at | timestamptz | no | |
+| Column        | Type        | Null | Notes                                    |
+| ------------- | ----------- | ---- | ---------------------------------------- |
+| id            | uuid        | no   | PK                                       |
+| version       | int         | no   | UNIQUE, 1, 2, 3…                         |
+| rules         | jsonb       | no   | `LeaveRules` (§4.6) minus notes          |
+| notes         | jsonb       | no   | `string[]`, ≤ 10 items, each ≤ 160 chars |
+| created_by_id | uuid        | yes  | null for the seeded version 1            |
+| created_at    | timestamptz | no   |                                          |
 
 The **current** rules = highest version. Saving rules always inserts a new version (never updates).
 
 ### 1.13 `leave_rule_changes` (New) — the "Changes" log (`rules.js:47`)
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | PK |
-| version_id | uuid | no | FK leave_rule_versions |
-| rule | varchar(80) | no | `ruleName(f)` (`rules.js:16`) or "Good to know" |
-| before_text, after_text | text | no | note changes: before = removed note or "None", after = added note or "Removed" (`rules.js:68`) |
-| employment_type | varchar(12) | yes | type affected (RULE_FIELDS column 7: 'FULL_TIME','PROBATION','INTERN' or null for everyone) |
-| is_note | boolean | no | |
-| changed_by_id | uuid | yes | |
-| changed_at | timestamptz | no | |
+| Column                  | Type        | Null | Notes                                                                                          |
+| ----------------------- | ----------- | ---- | ---------------------------------------------------------------------------------------------- |
+| id                      | uuid        | no   | PK                                                                                             |
+| version_id              | uuid        | no   | FK leave_rule_versions                                                                         |
+| rule                    | varchar(80) | no   | `ruleName(f)` (`rules.js:16`) or "Good to know"                                                |
+| before_text, after_text | text        | no   | note changes: before = removed note or "None", after = added note or "Removed" (`rules.js:68`) |
+| employment_type         | varchar(12) | yes  | type affected (RULE_FIELDS column 7: 'FULL_TIME','PROBATION','INTERN' or null for everyone)    |
+| is_note                 | boolean     | no   |                                                                                                |
+| changed_by_id           | uuid        | yes  |                                                                                                |
+| changed_at              | timestamptz | no   |                                                                                                |
 
 ### 1.14 `leave_requests` (Altered)
 
 V2 columns (entity maps only these):
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | kept |
-| user_id | uuid | no | kept |
-| leave_type | varchar(20) | no | **new** CHECK IN ('ANNUAL','CASUAL','SICK','MATERNITY','PATERNITY','BEREAVEMENT','WEDDING','UNPAID') |
-| leave_year | int | no | kept; V2 writes `year(start_date)` |
-| start_date, end_date | date | no | kept; CHECK end ≥ start kept |
-| half | varchar(2) | yes | **new** CHECK (half IS NULL OR (half IN ('AM','PM') AND start_date = end_date AND leave_type = 'CASUAL')) |
-| requested_days | numeric(5,2) | no | kept; V2 writes `reqDays` (§7.8) at submit |
-| urgency | varchar(10) | no | converted from enum; CHECK IN ('REGULAR','EMERGENCY','SICKNESS') default 'REGULAR' |
-| reason | text | no | kept; V2 enforces ≤ 200 chars on new requests |
-| handover | text | yes | **new** |
-| attachment_file_id | uuid | yes | **new** FK files |
-| certificate_file_id | uuid | yes | **new** FK files |
-| status | varchar(20) | no | converted from enum; CHECK IN ('DRAFT','PENDING_MANAGER','PENDING_FINAL','APPROVED','REJECTED','WITHDRAWN') |
-| applied_on | date | yes | **new**; business date of submission; null for drafts |
-| auto_approved | boolean | no | kept ("No approval needed") |
-| manager_id | uuid | yes | **new** FK users: the lead who decided the manager step |
-| manager_decision | varchar(10) | yes | **new** CHECK IN ('APPROVED','REJECTED') |
-| manager_decided_at | timestamptz | yes | **new** |
-| manager_note | varchar(500) | yes | **new** (`r.lead` in the prototype; default "Approved by the line manager.") |
-| final_by_id | uuid | yes | **new** FK users |
-| final_at | timestamptz | yes | **new** |
-| final_note | varchar(500) | yes | **new** (`r.decision`: approver note, exception reason or rejection reason) |
-| review_state | varchar(10) | yes | **new** CHECK IN ('REQUESTED','KEPT','REOPENED') |
-| rules_version_id | uuid | yes | **new** FK leave_rule_versions: the rules snapshot; set when the request is decided (approved incl. auto, or rejected) |
-| excused_by_id | uuid | yes | **new** |
-| excused_at | timestamptz | yes | **new** |
-| excused_reason | text | yes | **new** |
-| excused_evidence_file_id | uuid | yes | **new** FK files |
-| withdrawn_at | timestamptz | yes | **new** |
-| created_at, updated_at | timestamptz | no | kept |
+| Column                   | Type         | Null | Notes                                                                                                                  |
+| ------------------------ | ------------ | ---- | ---------------------------------------------------------------------------------------------------------------------- |
+| id                       | uuid         | no   | kept                                                                                                                   |
+| user_id                  | uuid         | no   | kept                                                                                                                   |
+| leave_type               | varchar(20)  | no   | **new** CHECK IN ('ANNUAL','CASUAL','SICK','MATERNITY','PATERNITY','BEREAVEMENT','WEDDING','UNPAID')                   |
+| leave_year               | int          | no   | kept; V2 writes `year(start_date)`                                                                                     |
+| start_date, end_date     | date         | no   | kept; CHECK end ≥ start kept                                                                                           |
+| half                     | varchar(2)   | yes  | **new** CHECK (half IS NULL OR (half IN ('AM','PM') AND start_date = end_date AND leave_type = 'CASUAL'))              |
+| requested_days           | numeric(5,2) | no   | kept; V2 writes `reqDays` (§7.8) at submit                                                                             |
+| urgency                  | varchar(10)  | no   | converted from enum; CHECK IN ('REGULAR','EMERGENCY','SICKNESS') default 'REGULAR'                                     |
+| reason                   | text         | no   | kept; V2 enforces ≤ 200 chars on new requests                                                                          |
+| handover                 | text         | yes  | **new**                                                                                                                |
+| attachment_file_id       | uuid         | yes  | **new** FK files                                                                                                       |
+| certificate_file_id      | uuid         | yes  | **new** FK files                                                                                                       |
+| status                   | varchar(20)  | no   | converted from enum; CHECK IN ('DRAFT','PENDING_MANAGER','PENDING_FINAL','APPROVED','REJECTED','WITHDRAWN')            |
+| applied_on               | date         | yes  | **new**; business date of submission; null for drafts                                                                  |
+| auto_approved            | boolean      | no   | kept ("No approval needed")                                                                                            |
+| manager_id               | uuid         | yes  | **new** FK users: the lead who decided the manager step                                                                |
+| manager_decision         | varchar(10)  | yes  | **new** CHECK IN ('APPROVED','REJECTED')                                                                               |
+| manager_decided_at       | timestamptz  | yes  | **new**                                                                                                                |
+| manager_note             | varchar(500) | yes  | **new** (`r.lead` in the prototype; default "Approved by the line manager.")                                           |
+| final_by_id              | uuid         | yes  | **new** FK users                                                                                                       |
+| final_at                 | timestamptz  | yes  | **new**                                                                                                                |
+| final_note               | varchar(500) | yes  | **new** (`r.decision`: approver note, exception reason or rejection reason)                                            |
+| review_state             | varchar(10)  | yes  | **new** CHECK IN ('REQUESTED','KEPT','REOPENED')                                                                       |
+| rules_version_id         | uuid         | yes  | **new** FK leave_rule_versions: the rules snapshot; set when the request is decided (approved incl. auto, or rejected) |
+| excused_by_id            | uuid         | yes  | **new**                                                                                                                |
+| excused_at               | timestamptz  | yes  | **new**                                                                                                                |
+| excused_reason           | text         | yes  | **new**                                                                                                                |
+| excused_evidence_file_id | uuid         | yes  | **new** FK files                                                                                                       |
+| withdrawn_at             | timestamptz  | yes  | **new**                                                                                                                |
+| created_at, updated_at   | timestamptz  | no   | kept                                                                                                                   |
 
 Constraints/indexes: `uq_leave_requests_one_draft` UNIQUE (user_id) WHERE status='DRAFT'; index (user_id, start_date); index (status); index (start_date, end_date) WHERE status='APPROVED'.
 
@@ -320,17 +320,17 @@ Relaxed V1 columns: `leave_type_id` and `charged_leave_type_id` → DROP NOT NUL
 
 ### 1.15 `leave_year_balances` (New) — opening and carry-forward
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | uuid | no | PK |
-| user_id | uuid | no | FK users |
-| leave_year | int | no | |
-| leave_type | varchar(20) | no | CHECK IN ('ANNUAL','CASUAL','SICK') |
-| entitled_days | numeric(6,2) | yes | opening entitlement override (2026 V1 figure). Null = use current rules |
-| opening_used_days | numeric(6,2) | no | default 0; days used before any request in this system (V1 `opening_used_days`) |
-| carried_days | numeric(6,2) | no | default 0; CHECK 0..60 |
-| source | varchar(12) | no | CHECK IN ('V1_OPENING','ROLLOVER') |
-| computed_at | timestamptz | no | |
+| Column            | Type         | Null | Notes                                                                           |
+| ----------------- | ------------ | ---- | ------------------------------------------------------------------------------- |
+| id                | uuid         | no   | PK                                                                              |
+| user_id           | uuid         | no   | FK users                                                                        |
+| leave_year        | int          | no   |                                                                                 |
+| leave_type        | varchar(20)  | no   | CHECK IN ('ANNUAL','CASUAL','SICK')                                             |
+| entitled_days     | numeric(6,2) | yes  | opening entitlement override (2026 V1 figure). Null = use current rules         |
+| opening_used_days | numeric(6,2) | no   | default 0; days used before any request in this system (V1 `opening_used_days`) |
+| carried_days      | numeric(6,2) | no   | default 0; CHECK 0..60                                                          |
+| source            | varchar(12)  | no   | CHECK IN ('V1_OPENING','ROLLOVER')                                              |
+| computed_at       | timestamptz  | no   |                                                                                 |
 
 UNIQUE (user_id, leave_year, leave_type). Balance math in §7.9; rollover in §7.10.
 
@@ -346,11 +346,11 @@ Kept columns `id, name, holiday_date, description, is_active, created_by_id, cre
 
 ### 1.18 `notification_reads` (New)
 
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| user_id | uuid | no | FK users; PK part |
-| notification_key | varchar(200) | no | PK part; the deterministic item key (§7.14) |
-| read_at | timestamptz | no | now() |
+| Column           | Type         | Null | Notes                                       |
+| ---------------- | ------------ | ---- | ------------------------------------------- |
+| user_id          | uuid         | no   | FK users; PK part                           |
+| notification_key | varchar(200) | no   | PK part; the deterministic item key (§7.14) |
+| read_at          | timestamptz  | no   | now()                                       |
 
 PK (user_id, notification_key). Pruned after 90 days (§5.5).
 
@@ -382,20 +382,21 @@ The contract release (separate, after sign-off; **not part of this implementatio
 Timestamps shown as `T1 < T2 < …`.
 
 **T1 `V2UsersAndRoles`**
+
 1. `role`: drop default → `ALTER COLUMN role TYPE varchar(20) USING role::text` → default 'EMPLOYEE' → `CHECK (role IN ('EMPLOYEE','HR','ADMIN','OWNER'))` → `CREATE UNIQUE INDEX uq_users_single_owner ON users(role) WHERE role='OWNER'`. Mapping: ADMIN→ADMIN, HR→HR, EMPLOYEE→EMPLOYEE (identity). Owner is set by the cut-over script.
 2. `status`: same conversion to varchar(20), CHECK ('ACTIVE','SUSPENDED','PENDING'). Identity mapping.
 3. Add `is_system_account boolean not null default false`, `employment_type varchar(12)`, `employment_type_since date`, `trial_ends_on date`, `job_title varchar(150)`, `avatar_file_id uuid` (FK added in T2).
 4. Backfill `joined_on` where null := `(created_at AT TIME ZONE '<tz>')::date` (tz read from `organization_settings.timezone`, fallback 'Asia/Dhaka'); then `SET NOT NULL`.
 5. Backfill `employment_type` from `employee_types.name` via `employee_type_id`, comparing `lower(regexp_replace(name,'[^a-z]','','gi'))`:
    - `fulltime` → FULL_TIME; `probation` → PROBATION; `intern`/`internship` → INTERN; `contractual`/`contract` → FULL_TIME; `parttime` → FULL_TIME; null or anything else → FULL_TIME.
-   Then `SET NOT NULL`, default 'FULL_TIME', CHECK.
+     Then `SET NOT NULL`, default 'FULL_TIME', CHECK.
 6. `employment_type_since := COALESCE(employment_period_start_date, joined_on)`; `SET NOT NULL`.
 7. `trial_ends_on := CASE WHEN employment_type <> 'FULL_TIME' THEN COALESCE(employment_period_end_date, (employment_type_since + interval '3 months' - interval '1 day')::date) END`; add the CHECK.
 8. `job_title := designations.name` via `designation_id`.
 9. Backfill `employee_code` where null: `prefix || '-' || lpad(nextval('employee_code_seq')::text, 4, '0')` ordered by created_at; then `SET NOT NULL`.
 10. `email := lower(email)`; `CREATE UNIQUE INDEX uq_users_email_lower ON users(lower(email))` (fails loudly on duplicates — snapshot shows none).
 11. Index `ix_users_active (status, is_system_account)`.
-`down()`: drop new columns/indexes/checks, convert role/status back to the original enums (`USING role::users_role_enum`; fails if OWNER exists — set it back to ADMIN first, noted as lossy).
+    `down()`: drop new columns/indexes/checks, convert role/status back to the original enums (`USING role::users_role_enum`; fails if OWNER exists — set it back to ADMIN first, noted as lossy).
 
 **T2 `V2Files`** — create `files` (§1.5); add FK `users.avatar_file_id → files(id) ON DELETE SET NULL`.
 
@@ -404,14 +405,16 @@ Timestamps shown as `T1 < T2 < …`.
 **T4 `V2EmploymentHistory`** — create `employment_type_changes`. No backfill (V1 kept no history).
 
 **T5 `V2OfficeTime`** — create `office_time_versions`, `office_time_changes`. Backfill one version per row of `attendance_policy_versions` of the policy with `is_default = true`:
+
 - `effective_from := effective_from`; `start_minute := minutes(work_start_time)`; `end_minute := minutes(work_end_time)`;
 - `grace_minutes := GREATEST(0, minutes(buffer_until) - minutes(work_start_time))` — **BUFFER → grace**: V1 ON_TIME and BUFFER both count as on time, so the on-time/late boundary (`buffer_until`) is preserved exactly;
 - `break_start/end := ` the first `attendance_policy_breaks` row of that version by display_order; fallback 780/855;
 - `latest_arrival_minute := GREATEST(570, start + grace)` (V1 had no latest arrival; prototype default 9:30 AM), clamped `< end_minute`;
 - `monthly_late_limit := 2`.
-If no default-policy version exists, insert `{effective_from '2000-01-01', 510, 1020, 780, 855, 15, 570, 2}`. If the earliest version's `effective_from` is after the earliest `attendance_records.attendance_date`, set it to `'2000-01-01'` so every recorded day resolves a version. No change-log backfill.
+  If no default-policy version exists, insert `{effective_from '2000-01-01', 510, 1020, 780, 855, 15, 570, 2}`. If the earliest version's `effective_from` is after the earliest `attendance_records.attendance_date`, set it to `'2000-01-01'` so every recorded day resolves a version. No change-log backfill.
 
 **T6 `V2Attendance`**
+
 1. Add `clock_in_source`, `clock_out_source` to `attendance_records`; backfill both to 'V1' for existing rows where the timestamp is not null.
 2. **Multi-session → first-in/last-out**: for every record with sessions: `first_clock_in_at := min(started_at)`; `last_clock_out_at := CASE WHEN bool_or(ended_at IS NULL) THEN NULL ELSE max(ended_at) END`. (A stale open session therefore shows no clock-out; it is not auto-closed.) Sessions stay in `attendance_sessions` (dead, archived later).
 3. Create `attendance_corrections`, `attendance_exceptions`.
@@ -420,16 +423,24 @@ If no default-policy version exists, insert `{effective_from '2000-01-01', 510, 
 **T7 `V2MonthlyAwards`** — create `monthly_awards`. No backfill (months before go-live are not closed; see §7.6 go-live rule).
 
 **T8 `V2LeaveRules`** — create `leave_rule_versions`, `leave_rule_changes`; insert version 1 = the prototype `RULES` (`data.js:5-13`) in V2 shape:
+
 ```json
-{ "entitlement": { "ANNUAL": 14, "CASUAL": 10, "SICK": 14 },
+{
+  "entitlement": { "ANNUAL": 14, "CASUAL": 10, "SICK": 14 },
   "trial": { "PROBATION": 3, "INTERN": 3 },
   "notice": { "ANNUAL": 21, "CASUAL": 3, "WEDDING": 20 },
-  "sickFree": 1, "sickCert": 2,
-  "maxAnnualAtOnce": 7, "maxCasualPerMonth": 2, "maxCasualInRow": 3 }
+  "sickFree": 1,
+  "sickCert": 2,
+  "maxAnnualAtOnce": 7,
+  "maxCasualPerMonth": 2,
+  "maxCasualInRow": 3
+}
 ```
+
 notes = `["Check with your team if someone is already on leave on your dates."]`.
 
 **T9 `V2LeaveRequests`**
+
 1. `status` → varchar(20) with mapping: DRAFT→DRAFT, **PENDING→PENDING_FINAL** (V1 had no manager step; pending requests stay at the HR step), APPROVED→APPROVED, REJECTED→REJECTED, **CANCELLED→WITHDRAWN**. Then CHECK.
 2. `urgency` → varchar(10), identity mapping, CHECK ('REGULAR','EMERGENCY','SICKNESS').
 3. Add all new columns of §1.14.
@@ -442,9 +453,10 @@ notes = `["Check with your team if someone is already on leave on your dates."]`
 10. `policy_exempt = true` → `excused_at := updated_at, excused_reason := 'Exempt from the leave policy in the previous system.'` (excused_by null).
 11. If more than one DRAFT per user exists, keep the newest and set the others to WITHDRAWN (`withdrawn_at = now()`); then create `uq_leave_requests_one_draft`.
 12. `leave_type_id`, `charged_leave_type_id` DROP NOT NULL; drop `chk_leave_request_half_day`; add the `half` CHECK; `leave_type SET NOT NULL`; indexes.
-Lossy `down()`: PENDING_MANAGER/PENDING_FINAL → PENDING, WITHDRAWN → CANCELLED, SICKNESS → EMERGENCY.
+    Lossy `down()`: PENDING_MANAGER/PENDING_FINAL → PENDING, WITHDRAWN → CANCELLED, SICKNESS → EMERGENCY.
 
 **T10 `V2LeaveBalances`** — create `leave_year_balances`; best-effort backfill of the **2026 opening** from V1 (V1 formula `remaining = allocated + carried + adjustments − (approved + openingUsed)`, `balance-arithmetic.ts`):
+
 ```
 for each leave_balances row with leave_year = 2026 and leave_types.code in (ANNUAL, CASUAL, SICK):
   entitled_days     = COALESCE(manual_allocated_days, allocated_days) + carried_forward_days
@@ -453,6 +465,7 @@ for each leave_balances row with leave_year = 2026 and leave_types.code in (ANNU
   opening_used_days = opening_used_days
   carried_days      = 0, source = 'V1_OPENING'
 ```
+
 The cut-over script (§2.6) replaces these with the figures V1's own API reported at cut-over (oracle) and fails if they differ by more than 0.01 for anyone.
 
 **T11 `V2CalendarAndNotifications`** — `company_events.event_type` (+ CHECK, default COMPANY); `uq_holidays_active_date`; create `notification_reads`; index `audit_logs (entity_type, entity_id)`.
@@ -461,24 +474,24 @@ That is the complete V2 schema change. There is no T12; the contract release com
 
 ### 2.3 Status/role/type mapping summary
 
-| V1 | V2 |
-|---|---|
-| role ADMIN / HR / EMPLOYEE | same; OWNER set by script for exactly one account |
-| status ACTIVE / SUSPENDED | same; suspended = former member |
-| employee type Full-Time | FULL_TIME |
-| Probation | PROBATION |
-| Intern | INTERN |
-| Contractual, Part-Time, none | FULL_TIME |
-| designation | `job_title` text |
-| `employee_id` (HR number) | kept unshown; integration only |
-| leave status DRAFT / PENDING / APPROVED / REJECTED / CANCELLED | DRAFT / PENDING_FINAL / APPROVED / REJECTED / WITHDRAWN |
-| leave type codes ANNUAL / CASUAL / SICK (charged type) | ANNUAL / CASUAL / SICK |
-| half FIRST_HALF / SECOND_HALF | AM / PM |
-| attendance ON_TIME / BUFFER / LATE | not stored; derived from office time of the day (BUFFER window becomes grace) |
-| multi-session day | first-in / last-out; open session → no clock-out |
-| V1 balances 2026 | `leave_year_balances` V1_OPENING rows |
-| manager_user_id, teams | not migrated; department leads set by the script only |
-| attendance policy versions | office_time_versions |
+| V1                                                             | V2                                                                            |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| role ADMIN / HR / EMPLOYEE                                     | same; OWNER set by script for exactly one account                             |
+| status ACTIVE / SUSPENDED                                      | same; suspended = former member                                               |
+| employee type Full-Time                                        | FULL_TIME                                                                     |
+| Probation                                                      | PROBATION                                                                     |
+| Intern                                                         | INTERN                                                                        |
+| Contractual, Part-Time, none                                   | FULL_TIME                                                                     |
+| designation                                                    | `job_title` text                                                              |
+| `employee_id` (HR number)                                      | kept unshown; integration only                                                |
+| leave status DRAFT / PENDING / APPROVED / REJECTED / CANCELLED | DRAFT / PENDING_FINAL / APPROVED / REJECTED / WITHDRAWN                       |
+| leave type codes ANNUAL / CASUAL / SICK (charged type)         | ANNUAL / CASUAL / SICK                                                        |
+| half FIRST_HALF / SECOND_HALF                                  | AM / PM                                                                       |
+| attendance ON_TIME / BUFFER / LATE                             | not stored; derived from office time of the day (BUFFER window becomes grace) |
+| multi-session day                                              | first-in / last-out; open session → no clock-out                              |
+| V1 balances 2026                                               | `leave_year_balances` V1_OPENING rows                                         |
+| manager_user_id, teams                                         | not migrated; department leads set by the script only                         |
+| attendance policy versions                                     | office_time_versions                                                          |
 
 ### 2.4 Verification queries (repo: `apps/api/scripts/cutover/verify.sql`, owned by WP8)
 
@@ -510,6 +523,7 @@ Run **before** (on the restored V1 copy, saving results) and **after** migration
 ### 2.6 External cut-over script (outside the repo; WP8 writes it in the operator's workspace, not committed)
 
 Inputs: the DB URL of the target, a JSON config held outside the repo:
+
 ```json
 { "ownerEmployeeCode": "BLT-....",
   "systemAccountCodes": ["BLT-...."],
@@ -519,8 +533,9 @@ Inputs: the DB URL of the target, a JSON config held outside the repo:
   "leads": [{ "department": "<name>", "leadCode": "BLT-...." | null }],
   "v1BalancesOracle": "./v1-balances-2026.json" }
 ```
-Steps:
-0. **On V1, before deploy (maintenance window, outside office hours, ideally a weekend evening so no one is clocked in):** for every user, call V1 `GET /api/v1/leave/balances/:userId` with an admin session and save `{userId, leaveTypeCode, allocated, carriedForward, adjustments, used, openingUsed, remaining}` for 2026 into the oracle JSON. Record `SELECT count(*)` per table. Run V-* "before" queries. Take the `pg_dump`.
+
+Steps: 0. **On V1, before deploy (maintenance window, outside office hours, ideally a weekend evening so no one is clocked in):** for every user, call V1 `GET /api/v1/leave/balances/:userId` with an admin session and save `{userId, leaveTypeCode, allocated, carriedForward, adjustments, used, openingUsed, remaining}` for 2026 into the oracle JSON. Record `SELECT count(*)` per table. Run V-* "before" queries. Take the `pg_dump`.
+
 1. Deploy V2 (migrations run).
 2. In one transaction:
    a. set `role='OWNER'` on the owner account (assert exactly one row updated);
@@ -549,58 +564,111 @@ Steps:
 ### 3.2 Policy functions (`packages/domain/src/policy.ts`, unit-tested, used by API and web)
 
 ```ts
-export interface Actor { id: string; role: Role; departmentId: string | null; leadsDepartmentId: string | null; }
-export interface Subject { id: string; role: Role; departmentId: string | null; }
+export interface Actor {
+  id: string;
+  role: Role;
+  departmentId: string | null;
+  leadsDepartmentId: string | null;
+}
+export interface Subject {
+  id: string;
+  role: Role;
+  departmentId: string | null;
+}
 
 export const LEVEL: Record<Role, number> = { EMPLOYEE: 0, HR: 1, ADMIN: 2, OWNER: 3 };
-export const levelOf = (s: Pick<Subject,'role'>) => LEVEL[s.role];
+export const levelOf = (s: Pick<Subject, 'role'>) => LEVEL[s.role];
 /** prototype above(): someone strictly higher, never yourself */
 export const above = (a: Actor, s: Subject) => a.id !== s.id && LEVEL[a.role] > levelOf(s);
 /** prototype finalBy(): who makes the final decision for s */
-export const finalBy = (s: Pick<Subject,'role'>): 'HR' | 'Admin' | 'Owner' => (['HR','Admin','Owner','Owner'] as const)[levelOf(s)];
-export const canManage = (a: Actor) => a.role !== 'EMPLOYEE';            // prototype canManage/isHR
+export const finalBy = (s: Pick<Subject, 'role'>): 'HR' | 'Admin' | 'Owner' =>
+  (['HR', 'Admin', 'Owner', 'Owner'] as const)[levelOf(s)];
+export const canManage = (a: Actor) => a.role !== 'EMPLOYEE'; // prototype canManage/isHR
 export const canAssignLeads = (a: Actor) => a.role === 'ADMIN' || a.role === 'OWNER'; // canLead
 export const isLead = (a: Actor) => a.leadsDepartmentId !== null;
-export const isLeadOf = (a: Actor, s: Subject) => a.leadsDepartmentId !== null && a.id !== s.id && s.departmentId === a.leadsDepartmentId;
-export const canApplyLeave = (a: Pick<Actor,'role'>) => a.role !== 'OWNER';      // canApply
-export const hasCorrections = (p: Pick<Subject,'role'>) => p.role !== 'OWNER';   // hasFix
-export const hasAward = hasCorrections;                                           // award.js:19
+export const isLeadOf = (a: Actor, s: Subject) =>
+  a.leadsDepartmentId !== null && a.id !== s.id && s.departmentId === a.leadsDepartmentId;
+export const canApplyLeave = (a: Pick<Actor, 'role'>) => a.role !== 'OWNER'; // canApply
+export const hasCorrections = (p: Pick<Subject, 'role'>) => p.role !== 'OWNER'; // hasFix
+export const hasAward = hasCorrections; // award.js:19
 export const canSeeTeamAttendance = (a: Actor) => canManage(a) || isLead(a);
 export const canSeeLeaveQueue = canSeeTeamAttendance;
 export const canEditOfficeTime = canManage;
 export const canEditLeaveRules = canManage;
-export const canViewMembers = canManage;            // canSeePeople
+export const canViewMembers = canManage; // canSeePeople
 export const canAddMember = canManage;
-export const canEditMember = (a: Actor, s: Subject) => canManage(a) && (a.id === s.id || above(a, s));  // canEdit
-export const employmentLocked = (a: Actor, s: Subject) => a.id === s.id || s.role === 'OWNER';         // typeLocked
-export const canViewPersonRecords = (a: Actor, s: Subject) => a.id === s.id || canManage(a) || isLeadOf(a, s); // attendance month, leave history, balances
+export const canEditMember = (a: Actor, s: Subject) =>
+  canManage(a) && (a.id === s.id || above(a, s)); // canEdit
+export const employmentLocked = (a: Actor, s: Subject) => a.id === s.id || s.role === 'OWNER'; // typeLocked
+export const canViewPersonRecords = (a: Actor, s: Subject) =>
+  a.id === s.id || canManage(a) || isLeadOf(a, s); // attendance month, leave history, balances
 export const canManageEvents = canManage;
-export const canSeeLeaveDetailsOnCalendar = (a: Actor, ownerId: string) => canManage(a) || a.id === ownerId;
-export const canSeeExceptionNote = (a: Actor, s: Subject) => canManage(a) && a.id !== s.id;           // attExcNote, policyCell
+export const canSeeLeaveDetailsOnCalendar = (a: Actor, ownerId: string) =>
+  canManage(a) || a.id === ownerId;
+export const canSeeExceptionNote = (a: Actor, s: Subject) => canManage(a) && a.id !== s.id; // attExcNote, policyCell
 export const firstStatus = (requester: Subject, leadOfRequesterDept: Subject | null) =>
-  leadOfRequesterDept && leadOfRequesterDept.id !== requester.id && leadOfRequesterDept.role !== 'OWNER'
-    ? 'PENDING_MANAGER' : 'PENDING_FINAL';                                                               // data.js:55
-export function canDecideLeave(a: Actor, r: { userId: string; status: LeaveStatus }, requester: Subject): boolean {
+  leadOfRequesterDept &&
+  leadOfRequesterDept.id !== requester.id &&
+  leadOfRequesterDept.role !== 'OWNER'
+    ? 'PENDING_MANAGER'
+    : 'PENDING_FINAL'; // data.js:55
+export function canDecideLeave(
+  a: Actor,
+  r: { userId: string; status: LeaveStatus },
+  requester: Subject,
+): boolean {
   if (r.userId === a.id) return false;
   if (r.status === 'PENDING_FINAL') return above(a, requester);
   if (r.status === 'PENDING_MANAGER') return isLeadOf(a, requester);
   return false;
-}                                                                                                        // canDecide
-export const canWithdrawLeave = (a: Actor, r: {userId: string; status: LeaveStatus}) => r.userId === a.id && (r.status === 'PENDING_MANAGER' || r.status === 'PENDING_FINAL');
-export const canAskReview = (a: Actor, r: {userId: string; status: LeaveStatus; reviewState: ReviewState | null}) => r.userId === a.id && r.status === 'REJECTED' && r.reviewState === null;
-export const canKeepOrReopen = (a: Actor, r: {status: LeaveStatus; reviewState: ReviewState | null}, requester: Subject) => r.status === 'REJECTED' && r.reviewState === 'REQUESTED' && above(a, requester);
-export const canExcuseLeave = (a: Actor, r: {excusedAt: string | null}, requester: Subject, breakCount: number) => canManage(a) && above(a, requester) && r.excusedAt === null && breakCount > 0; // canExcuse
-export const canViewLeaveRequest = (a: Actor, r: {userId: string}, requester: Subject) => r.userId === a.id || canManage(a) || isLeadOf(a, requester);
-export const canReviewCorrection = (a: Actor, c: {status: CorrectionStatus}, requester: Subject) => c.status === 'PENDING' && above(a, requester); // canReview
-export const canMarkAttendanceException = (a: Actor, s: Subject, excusable: boolean, alreadyExcused: boolean) => canManage(a) && above(a, s) && !alreadyExcused && excusable; // canAttExcuse
-export function canReadFile(a: Actor, f: { purpose: FilePurpose; subject: Subject; uploadedById: string }, ctx: { canViewLinkedLeave?: boolean }): boolean {
+} // canDecide
+export const canWithdrawLeave = (a: Actor, r: { userId: string; status: LeaveStatus }) =>
+  r.userId === a.id && (r.status === 'PENDING_MANAGER' || r.status === 'PENDING_FINAL');
+export const canAskReview = (
+  a: Actor,
+  r: { userId: string; status: LeaveStatus; reviewState: ReviewState | null },
+) => r.userId === a.id && r.status === 'REJECTED' && r.reviewState === null;
+export const canKeepOrReopen = (
+  a: Actor,
+  r: { status: LeaveStatus; reviewState: ReviewState | null },
+  requester: Subject,
+) => r.status === 'REJECTED' && r.reviewState === 'REQUESTED' && above(a, requester);
+export const canExcuseLeave = (
+  a: Actor,
+  r: { excusedAt: string | null },
+  requester: Subject,
+  breakCount: number,
+) => canManage(a) && above(a, requester) && r.excusedAt === null && breakCount > 0; // canExcuse
+export const canViewLeaveRequest = (a: Actor, r: { userId: string }, requester: Subject) =>
+  r.userId === a.id || canManage(a) || isLeadOf(a, requester);
+export const canReviewCorrection = (
+  a: Actor,
+  c: { status: CorrectionStatus },
+  requester: Subject,
+) => c.status === 'PENDING' && above(a, requester); // canReview
+export const canMarkAttendanceException = (
+  a: Actor,
+  s: Subject,
+  excusable: boolean,
+  alreadyExcused: boolean,
+) => canManage(a) && above(a, s) && !alreadyExcused && excusable; // canAttExcuse
+export function canReadFile(
+  a: Actor,
+  f: { purpose: FilePurpose; subject: Subject; uploadedById: string },
+  ctx: { canViewLinkedLeave?: boolean },
+): boolean {
   switch (f.purpose) {
-    case 'AVATAR': return true;
-    case 'LEAVE_ATTACHMENT': return ctx.canViewLinkedLeave === true;
-    case 'MEDICAL_CERTIFICATE': return canManage(a) && above(a, f.subject);                 // "Only authorized HR staff can open it."
-    case 'CORRECTION_EVIDENCE': return a.id === f.subject.id || (canManage(a) && above(a, f.subject));
+    case 'AVATAR':
+      return true;
+    case 'LEAVE_ATTACHMENT':
+      return ctx.canViewLinkedLeave === true;
+    case 'MEDICAL_CERTIFICATE':
+      return canManage(a) && above(a, f.subject); // "Only authorized HR staff can open it."
+    case 'CORRECTION_EVIDENCE':
+      return a.id === f.subject.id || (canManage(a) && above(a, f.subject));
     case 'ATTENDANCE_EXCEPTION_EVIDENCE':
-    case 'LEAVE_EXCEPTION_EVIDENCE': return canSeeExceptionNote(a, f.subject);
+    case 'LEAVE_EXCEPTION_EVIDENCE':
+      return canSeeExceptionNote(a, f.subject);
   }
 }
 ```
@@ -609,43 +677,44 @@ export function canReadFile(a: Actor, f: { purpose: FilePurpose; subject: Subjec
 
 Legend: ✓ allowed; ✗ refused (403); "lead" = only for members of the department the actor leads; "above" = only for people strictly below the actor (`above`); "self" = own record only. Applies to ACTIVE actors; suspended accounts cannot authenticate. "Staff" = active, non-system staff.
 
-| Action | EMPLOYEE (non-lead) | EMPLOYEE lead | HR | ADMIN | OWNER | Policy fn |
-|---|---|---|---|---|---|---|
-| Sign in / me / change own password | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| Edit own name, phone, photo | ✓ | ✓ | ✓ | ✓ | ✓ | self |
-| Clock in / out | ✓ | ✓ | ✓ | ✓ | ✓ | self |
-| View own attendance month, KPIs, award | ✓ (award) | ✓ | ✓ | ✓ | ✓ (no award) | `hasAward` |
-| Request correction / exception | ✓ (2 days) | ✓ | ✓ | ✓ | ✗ | `hasCorrections`, `canCorrect` |
-| Review correction | ✗ | ✗ | above | above | above | `canReviewCorrection` |
-| Mark attendance exception | ✗ | ✗ | above | above | above | `canMarkAttendanceException` |
-| Team attendance page (roster, KPIs, follow-ups, monthly history) | ✗ | lead (read-only) | ✓ all | ✓ all | ✓ all | `canSeeTeamAttendance` |
-| Corrections card on Team attendance | ✗ | ✗ | ✓ | ✓ | ✓ | `canManage` |
-| Office time tab: view/save/remove change | ✗ | ✗ | ✓ | ✓ | ✓ | `canEditOfficeTime` |
-| Workforce Status (whereabouts, no times) | ✓ | ✓ | (not shown) | (not shown) | (not shown) | dashboard by role |
-| Workforce clock in today (times) | ✗ | ✗ | ✓ | ✓ | ✓ | `canManage` |
-| Apply / draft / withdraw / ask review (own) | ✓ | ✓ | ✓ | ✓ | ✗ | `canApplyLeave` |
-| My Leave employee picker (view others' leave read-only) | ✗ | lead | ✓ all | ✓ all | ✓ all (owner has no My Leave page) | `canViewPersonRecords` |
-| Leave queue page | ✗ | "Team leave", lead | "Leave management", all | same | same | `canSeeLeaveQueue` |
-| Manager approve/reject (PENDING_MANAGER) | ✗ | lead | lead | lead | lead | `canDecideLeave` |
-| Final approve/reject (PENDING_FINAL) | ✗ | ✗ | above (EMPLOYEE requesters) | above (EMPLOYEE, HR) | above (EMPLOYEE, HR, ADMIN) | `canDecideLeave` |
-| Keep rejected / reopen | ✗ | ✗ | above | above | above | `canKeepOrReopen` |
-| Mark leave exception (excuse) | ✗ | ✗ | above | above | above | `canExcuseLeave` |
-| View a leave request detail | self | self + lead | ✓ | ✓ | ✓ | `canViewLeaveRequest` |
-| Open medical certificate | ✗ | ✗ | above | above | above | `canReadFile` |
-| Leave rules: view | via policy dialog | same | ✓ page | ✓ | ✓ | — |
-| Leave rules: save | ✗ | ✗ | ✓ | ✓ | ✓ | `canEditLeaveRules` |
-| Team members list / member detail | ✗ | ✗ | ✓ | ✓ | ✓ | `canViewMembers` |
-| Add team member | ✗ | ✗ | ✓ | ✓ | ✓ | `canAddMember` |
-| Edit team member | ✗ | ✗ | self + EMPLOYEE | self + EMPLOYEE + HR | self + all | `canEditMember` |
-| Change employment type / dates | ✗ | ✗ | EMPLOYEE (not self) | EMPLOYEE, HR (not self) | all but self | `canEditMember && !employmentLocked` |
-| Change department lead | ✗ | ✗ | ✗ | ✓ | ✓ | `canAssignLeads` |
-| Calendar view | ✓ ("On leave" only for others) | same | ✓ (types) | ✓ | ✓ | `canSeeLeaveDetailsOnCalendar` |
-| Create / edit event, Export PDF | ✗ | ✗ | ✓ | ✓ | ✓ | `canManageEvents` |
-| Notifications, search, profile | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| Role change, add department, holidays, suspend, API keys, password reset | DB/script only | | | | | — |
-| Integration scores endpoints | ✗ | ✗ | ✓ | ✓ | ✓ | `canManage` or API key scope |
+| Action                                                                   | EMPLOYEE (non-lead)            | EMPLOYEE lead      | HR                          | ADMIN                   | OWNER                              | Policy fn                            |
+| ------------------------------------------------------------------------ | ------------------------------ | ------------------ | --------------------------- | ----------------------- | ---------------------------------- | ------------------------------------ |
+| Sign in / me / change own password                                       | ✓                              | ✓                  | ✓                           | ✓                       | ✓                                  | —                                    |
+| Edit own name, phone, photo                                              | ✓                              | ✓                  | ✓                           | ✓                       | ✓                                  | self                                 |
+| Clock in / out                                                           | ✓                              | ✓                  | ✓                           | ✓                       | ✓                                  | self                                 |
+| View own attendance month, KPIs, award                                   | ✓ (award)                      | ✓                  | ✓                           | ✓                       | ✓ (no award)                       | `hasAward`                           |
+| Request correction / exception                                           | ✓ (2 days)                     | ✓                  | ✓                           | ✓                       | ✗                                  | `hasCorrections`, `canCorrect`       |
+| Review correction                                                        | ✗                              | ✗                  | above                       | above                   | above                              | `canReviewCorrection`                |
+| Mark attendance exception                                                | ✗                              | ✗                  | above                       | above                   | above                              | `canMarkAttendanceException`         |
+| Team attendance page (roster, KPIs, follow-ups, monthly history)         | ✗                              | lead (read-only)   | ✓ all                       | ✓ all                   | ✓ all                              | `canSeeTeamAttendance`               |
+| Corrections card on Team attendance                                      | ✗                              | ✗                  | ✓                           | ✓                       | ✓                                  | `canManage`                          |
+| Office time tab: view/save/remove change                                 | ✗                              | ✗                  | ✓                           | ✓                       | ✓                                  | `canEditOfficeTime`                  |
+| Workforce Status (whereabouts, no times)                                 | ✓                              | ✓                  | (not shown)                 | (not shown)             | (not shown)                        | dashboard by role                    |
+| Workforce clock in today (times)                                         | ✗                              | ✗                  | ✓                           | ✓                       | ✓                                  | `canManage`                          |
+| Apply / draft / withdraw / ask review (own)                              | ✓                              | ✓                  | ✓                           | ✓                       | ✗                                  | `canApplyLeave`                      |
+| My Leave employee picker (view others' leave read-only)                  | ✗                              | lead               | ✓ all                       | ✓ all                   | ✓ all (owner has no My Leave page) | `canViewPersonRecords`               |
+| Leave queue page                                                         | ✗                              | "Team leave", lead | "Leave management", all     | same                    | same                               | `canSeeLeaveQueue`                   |
+| Manager approve/reject (PENDING_MANAGER)                                 | ✗                              | lead               | lead                        | lead                    | lead                               | `canDecideLeave`                     |
+| Final approve/reject (PENDING_FINAL)                                     | ✗                              | ✗                  | above (EMPLOYEE requesters) | above (EMPLOYEE, HR)    | above (EMPLOYEE, HR, ADMIN)        | `canDecideLeave`                     |
+| Keep rejected / reopen                                                   | ✗                              | ✗                  | above                       | above                   | above                              | `canKeepOrReopen`                    |
+| Mark leave exception (excuse)                                            | ✗                              | ✗                  | above                       | above                   | above                              | `canExcuseLeave`                     |
+| View a leave request detail                                              | self                           | self + lead        | ✓                           | ✓                       | ✓                                  | `canViewLeaveRequest`                |
+| Open medical certificate                                                 | ✗                              | ✗                  | above                       | above                   | above                              | `canReadFile`                        |
+| Leave rules: view                                                        | via policy dialog              | same               | ✓ page                      | ✓                       | ✓                                  | —                                    |
+| Leave rules: save                                                        | ✗                              | ✗                  | ✓                           | ✓                       | ✓                                  | `canEditLeaveRules`                  |
+| Team members list / member detail                                        | ✗                              | ✗                  | ✓                           | ✓                       | ✓                                  | `canViewMembers`                     |
+| Add team member                                                          | ✗                              | ✗                  | ✓                           | ✓                       | ✓                                  | `canAddMember`                       |
+| Edit team member                                                         | ✗                              | ✗                  | self + EMPLOYEE             | self + EMPLOYEE + HR    | self + all                         | `canEditMember`                      |
+| Change employment type / dates                                           | ✗                              | ✗                  | EMPLOYEE (not self)         | EMPLOYEE, HR (not self) | all but self                       | `canEditMember && !employmentLocked` |
+| Change department lead                                                   | ✗                              | ✗                  | ✗                           | ✓                       | ✓                                  | `canAssignLeads`                     |
+| Calendar view                                                            | ✓ ("On leave" only for others) | same               | ✓ (types)                   | ✓                       | ✓                                  | `canSeeLeaveDetailsOnCalendar`       |
+| Create / edit event, Export PDF                                          | ✗                              | ✗                  | ✓                           | ✓                       | ✓                                  | `canManageEvents`                    |
+| Notifications, search, profile                                           | ✓                              | ✓                  | ✓                           | ✓                       | ✓                                  | —                                    |
+| Role change, add department, holidays, suspend, API keys, password reset | DB/script only                 |                    |                             |                         |                                    | —                                    |
+| Integration scores endpoints                                             | ✗                              | ✗                  | ✓                           | ✓                       | ✓                                  | `canManage` or API key scope         |
 
 Notes:
+
 - Nobody decides, corrects or excuses for themselves (every function checks `a.id !== s.id` via `above`/`isLeadOf`).
 - A lead's **own** request skips the manager step (`firstStatus`). When a lead is replaced, the new lead's own `PENDING_MANAGER` requests move to `PENDING_FINAL` (`people.js:58`); other `PENDING_MANAGER` requests of the department are now decided by the new lead automatically (derived).
 - A request whose requester has no department lead, or whose lead is the Owner, goes straight to `PENDING_FINAL`.
@@ -658,43 +727,54 @@ Notes:
 - `RequestUser` (common/types/request-user.ts) becomes:
   ```ts
   type RequestUser =
-    | { kind: 'user'; id: string; role: Role; departmentId: string | null; leadsDepartmentId: string | null;
-        employmentType: EmploymentType; isSystemAccount: boolean; mustChangePassword: boolean; hasPassword: boolean; sessionId: string }
+    | {
+        kind: 'user';
+        id: string;
+        role: Role;
+        departmentId: string | null;
+        leadsDepartmentId: string | null;
+        employmentType: EmploymentType;
+        isSystemAccount: boolean;
+        mustChangePassword: boolean;
+        hasPassword: boolean;
+        sessionId: string;
+      }
     | { kind: 'apiKey'; id: string; apiKeyId: string; scopes: ApiKeyScope[] };
   ```
   `@CurrentUser()` on routes that are not API-key routes returns the `user` variant (a helper `actorOf(req)` asserts it).
 
 ---
+
 ## 4. API contract and `packages/types` layout
 
 ### 4.1 File layout (one file per domain)
 
 `packages/types/src/` after V2 (WP0 deletes `hrms.ts`, `onboarding.ts`, `permissions.ts`, `welcome-template.ts` and rewrites the rest):
 
-| File | Owner after WP0 | Contents |
-|---|---|---|
-| `index.ts` | WP0 only | barrel: `export * from` every file below + the existing health types (`ServiceStatus`, `HealthIndicatorResult`, `ApiHealthResponse`, `ApiRootResponse`) |
-| `common.ts` | WP0 only | `IsoDate`, `IsoDateTime`, `MonthKey`, `Minutes`, `Role`, `ROLES`, `EmploymentType`, `EMPLOYMENT_TYPES`, `PersonRef`, `ApiErrorResponse`, `OkResponse` |
-| `auth.ts` | WP0 | login/google/change-password requests, `SessionUser`, `SessionResponse`, `PASSWORD_RULE` |
-| `api-keys.ts` | WP0 | `API_KEY_PREFIX`, `ApiKeyScope`, `API_KEY_SCOPES` |
-| `files.ts` | WP0 | `FilePurpose`, `FileRef`, upload constants |
-| `people.ts` | WP2 | members, departments, leads, profile |
-| `attendance.ts` | WP3 | days, today, month, roster, workforce, corrections, exceptions, office time, awards |
-| `leave.ts` | WP4 | requests, drafts, preview, balances, decisions, team calendar |
-| `leave-rules.ts` | WP4 | rules, rules view, changes |
-| `calendar.ts` | WP5 | events, holidays, calendar month, upcoming |
-| `notifications.ts` | WP5 | notification items, read requests, nav counts |
-| `integration.ts` | WP3 | legacy `PersonSummary`, `ScoreCriterionLine`, `SCORE_CRITERIA`, `AttendanceScore`, `LeaveScore` (frozen; nobody changes it) |
+| File               | Owner after WP0 | Contents                                                                                                                                                |
+| ------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.ts`         | WP0 only        | barrel: `export * from` every file below + the existing health types (`ServiceStatus`, `HealthIndicatorResult`, `ApiHealthResponse`, `ApiRootResponse`) |
+| `common.ts`        | WP0 only        | `IsoDate`, `IsoDateTime`, `MonthKey`, `Minutes`, `Role`, `ROLES`, `EmploymentType`, `EMPLOYMENT_TYPES`, `PersonRef`, `ApiErrorResponse`, `OkResponse`   |
+| `auth.ts`          | WP0             | login/google/change-password requests, `SessionUser`, `SessionResponse`, `PASSWORD_RULE`                                                                |
+| `api-keys.ts`      | WP0             | `API_KEY_PREFIX`, `ApiKeyScope`, `API_KEY_SCOPES`                                                                                                       |
+| `files.ts`         | WP0             | `FilePurpose`, `FileRef`, upload constants                                                                                                              |
+| `people.ts`        | WP2             | members, departments, leads, profile                                                                                                                    |
+| `attendance.ts`    | WP3             | days, today, month, roster, workforce, corrections, exceptions, office time, awards                                                                     |
+| `leave.ts`         | WP4             | requests, drafts, preview, balances, decisions, team calendar                                                                                           |
+| `leave-rules.ts`   | WP4             | rules, rules view, changes                                                                                                                              |
+| `calendar.ts`      | WP5             | events, holidays, calendar month, upcoming                                                                                                              |
+| `notifications.ts` | WP5             | notification items, read requests, nav counts                                                                                                           |
+| `integration.ts`   | WP3             | legacy `PersonSummary`, `ScoreCriterionLine`, `SCORE_CRITERIA`, `AttendanceScore`, `LeaveScore` (frozen; nobody changes it)                             |
 
 WP0 writes **every** file with the exact definitions below so all packages compile against one contract from day one. Afterwards a package may change only the file(s) it owns, additively (new optional fields or new types). A breaking change needs a coordinated update of all consumers and a note in the hand-off.
 
 ### 4.2 `common.ts`
 
 ```ts
-export type IsoDate = string;          // 'YYYY-MM-DD', a business date in the org timezone
-export type IsoDateTime = string;      // ISO-8601 instant
-export type MonthKey = string;         // 'YYYY-MM'
-export type Minutes = number;          // minutes since local midnight in the org timezone (510 = 8:30 AM)
+export type IsoDate = string; // 'YYYY-MM-DD', a business date in the org timezone
+export type IsoDateTime = string; // ISO-8601 instant
+export type MonthKey = string; // 'YYYY-MM'
+export type Minutes = number; // minutes since local midnight in the org timezone (510 = 8:30 AM)
 
 export const ROLES = ['EMPLOYEE', 'HR', 'ADMIN', 'OWNER'] as const;
 export type Role = (typeof ROLES)[number];
@@ -704,7 +784,7 @@ export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 /** Everything a list row, avatar or picker needs about a person. */
 export interface PersonRef {
   id: string;
-  employeeCode: string;          // 'BLT-####' (4+ digits), shown as "Employee ID"
+  employeeCode: string; // 'BLT-####' (4+ digits), shown as "Employee ID"
   fullName: string;
   jobTitle: string | null;
   role: Role;
@@ -712,20 +792,38 @@ export interface PersonRef {
   trialEndsOn: IsoDate | null;
   departmentId: string | null;
   departmentName: string | null;
-  avatarFileId: string | null;   // GET /api/v1/files/:id ; null → initials avatar
+  avatarFileId: string | null; // GET /api/v1/files/:id ; null → initials avatar
   joinedOn: IsoDate;
 }
-export interface ApiErrorResponse { statusCode: number; code: string; message: string; path: string; timestamp: string; requestId?: string; details?: Record<string, string[]>; }
-export interface OkResponse { ok: true; }
+export interface ApiErrorResponse {
+  statusCode: number;
+  code: string;
+  message: string;
+  path: string;
+  timestamp: string;
+  requestId?: string;
+  details?: Record<string, string[]>;
+}
+export interface OkResponse {
+  ok: true;
+}
 ```
 
 ### 4.3 `auth.ts`, `api-keys.ts`, `files.ts`
 
 ```ts
 // auth.ts
-export interface LoginRequest { email: string; password: string; }
-export interface GoogleSignInRequest { credential: string; }
-export interface ChangePasswordRequest { currentPassword: string; newPassword: string; }
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+export interface GoogleSignInRequest {
+  credential: string;
+}
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
 export interface SessionUser extends PersonRef {
   email: string;
   phone: string | null;
@@ -735,58 +833,107 @@ export interface SessionUser extends PersonRef {
   hasPassword: boolean;
   mustChangePassword: boolean;
 }
-export interface SessionResponse { user: SessionUser; orgTimezone: string; today: IsoDate; serverNow: IsoDateTime; }
-export const PASSWORD_RULE = /^(?=.*[A-Z])(?=.*\d).{12,}$/;   // D6
+export interface SessionResponse {
+  user: SessionUser;
+  orgTimezone: string;
+  today: IsoDate;
+  serverNow: IsoDateTime;
+}
+export const PASSWORD_RULE = /^(?=.*[A-Z])(?=.*\d).{12,}$/; // D6
 
 // api-keys.ts
 export const API_KEY_PREFIX = 'hrms_ak_';
-export const API_KEY_SCOPES = ['attendance:read:any', 'attendance:late-report', 'attendance:board', 'leave:read:any', 'user:list', 'user:read:any', 'audit:read'] as const;
-export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];   // the stored V1 strings; V2 routes use 'attendance:read:any' and 'leave:read:any'
+export const API_KEY_SCOPES = [
+  'attendance:read:any',
+  'attendance:late-report',
+  'attendance:board',
+  'leave:read:any',
+  'user:list',
+  'user:read:any',
+  'audit:read',
+] as const;
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number]; // the stored V1 strings; V2 routes use 'attendance:read:any' and 'leave:read:any'
 
 // files.ts
-export const FILE_PURPOSES = ['AVATAR', 'LEAVE_ATTACHMENT', 'MEDICAL_CERTIFICATE', 'CORRECTION_EVIDENCE', 'ATTENDANCE_EXCEPTION_EVIDENCE', 'LEAVE_EXCEPTION_EVIDENCE'] as const;
+export const FILE_PURPOSES = [
+  'AVATAR',
+  'LEAVE_ATTACHMENT',
+  'MEDICAL_CERTIFICATE',
+  'CORRECTION_EVIDENCE',
+  'ATTENDANCE_EXCEPTION_EVIDENCE',
+  'LEAVE_EXCEPTION_EVIDENCE',
+] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const AVATAR_MIN_PX = 400;
-export interface FileRef { id: string; name: string; contentType: string; sizeBytes: number; purpose: FilePurpose; }
+export interface FileRef {
+  id: string;
+  name: string;
+  contentType: string;
+  sizeBytes: number;
+  purpose: FilePurpose;
+}
 ```
 
 ### 4.4 `people.ts`
 
 ```ts
 export interface MemberListItem extends PersonRef {
-  lineManager: PersonRef | null;     // lead of the department; null when none or when it is the person
-  canEdit: boolean;                  // canEditMember(actor, this)
+  lineManager: PersonRef | null; // lead of the department; null when none or when it is the person
+  canEdit: boolean; // canEditMember(actor, this)
 }
-export interface EmploymentChangeInfo { fromType: EmploymentType; toType: EmploymentType; changedByName: string; effectiveOn: IsoDate; }
+export interface EmploymentChangeInfo {
+  fromType: EmploymentType;
+  toType: EmploymentType;
+  changedByName: string;
+  effectiveOn: IsoDate;
+}
 export interface MemberDetail extends PersonRef {
   email: string;
   phone: string | null;
   employmentTypeSince: IsoDate;
   lineManager: PersonRef | null;
-  isLead: boolean;                   // leads their department → Department field disabled
-  lastEmploymentChange: EmploymentChangeInfo | null;   // "Last changed by X on D: A to B."
+  isLead: boolean; // leads their department → Department field disabled
+  lastEmploymentChange: EmploymentChangeInfo | null; // "Last changed by X on D: A to B."
   canEdit: boolean;
-  employmentLocked: boolean;         // employmentLocked(actor, this)
+  employmentLocked: boolean; // employmentLocked(actor, this)
 }
 export interface CreateMemberRequest {
-  fullName: string; email: string; phone: string | null; jobTitle: string; departmentId: string;
-  employmentType: EmploymentType; joinedOn: IsoDate; trialEndsOn: IsoDate | null;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  jobTitle: string;
+  departmentId: string;
+  employmentType: EmploymentType;
+  joinedOn: IsoDate;
+  trialEndsOn: IsoDate | null;
 }
 export interface UpdateMemberRequest {
-  fullName: string; email: string; phone: string | null; jobTitle: string; departmentId: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  jobTitle: string;
+  departmentId: string;
   /** Ignored by the server when employment is locked for the actor. */
-  employmentType?: EmploymentType; joinedOn?: IsoDate; trialEndsOn?: IsoDate | null;
+  employmentType?: EmploymentType;
+  joinedOn?: IsoDate;
+  trialEndsOn?: IsoDate | null;
 }
 export interface DepartmentRow {
-  id: string; name: string;
+  id: string;
+  name: string;
   lead: PersonRef | null;
-  memberCount: number;               // active staff of the department excluding the lead (people.js:46)
-  leadCandidates: PersonRef[];       // §7.13; [] unless canAssignLeads; [] → "No other full time member"
-  pendingManagerCount: number;       // PENDING_MANAGER requests from this department (lead dialog info line)
+  memberCount: number; // active staff of the department excluding the lead (people.js:46)
+  leadCandidates: PersonRef[]; // §7.13; [] unless canAssignLeads; [] → "No other full time member"
+  pendingManagerCount: number; // PENDING_MANAGER requests from this department (lead dialog info line)
 }
-export interface AssignLeadRequest { userId: string; }
-export interface UpdateProfileRequest { fullName: string; phone: string | null; }
+export interface AssignLeadRequest {
+  userId: string;
+}
+export interface UpdateProfileRequest {
+  fullName: string;
+  phone: string | null;
+}
 ```
 
 ### 4.5 `attendance.ts`
@@ -794,162 +941,396 @@ export interface UpdateProfileRequest { fullName: string; phone: string | null; 
 ```ts
 export type DayStatus = 'ok' | 'warn' | 'bad' | 'leave' | 'none';
 export type DayResult =
-  | 'ON_TIME' | 'GRACE' | 'LATE_ALLOWANCE' | 'LATE_REVIEW'
-  | 'LATE'                           // a warn day after the monthly allowance is used up (dayChipFor, attendance.js:21)
-  | 'ON_LEAVE' | 'HALF_DAY_LEAVE' | 'EXCEPTION' | 'NOT_CLOCKED_IN' | 'NOT_EMPLOYED';
-export interface OfficeTime { effectiveFrom: IsoDate; start: Minutes; end: Minutes; breakStart: Minutes; breakEnd: Minutes; graceMinutes: number; latestArrival: Minutes; monthlyLateLimit: number; }
-export interface DayException { note: string; evidence: FileRef | null; }   // note = "Allowed by {name} ({file}): {reason}" or "Allowed by HR." (attendance.js:26)
+  | 'ON_TIME'
+  | 'GRACE'
+  | 'LATE_ALLOWANCE'
+  | 'LATE_REVIEW'
+  | 'LATE' // a warn day after the monthly allowance is used up (dayChipFor, attendance.js:21)
+  | 'ON_LEAVE'
+  | 'HALF_DAY_LEAVE'
+  | 'EXCEPTION'
+  | 'NOT_CLOCKED_IN'
+  | 'NOT_EMPLOYED';
+export interface OfficeTime {
+  effectiveFrom: IsoDate;
+  start: Minutes;
+  end: Minutes;
+  breakStart: Minutes;
+  breakEnd: Minutes;
+  graceMinutes: number;
+  latestArrival: Minutes;
+  monthlyLateLimit: number;
+}
+export interface DayException {
+  note: string;
+  evidence: FileRef | null;
+} // note = "Allowed by {name} ({file}): {reason}" or "Allowed by HR." (attendance.js:26)
 export type CorrectionStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 export type CorrectionKind = 'TIME' | 'EXCEPTION';
-export interface CorrectionSummary { id: string; kind: CorrectionKind; status: CorrectionStatus; requestedIn: Minutes | null; requestedOut: Minutes | null; decisionNote: string | null; approvedAsException: boolean; }
+export interface CorrectionSummary {
+  id: string;
+  kind: CorrectionKind;
+  status: CorrectionStatus;
+  requestedIn: Minutes | null;
+  requestedOut: Minutes | null;
+  decisionNote: string | null;
+  approvedAsException: boolean;
+}
 export interface AttendanceDay {
   date: IsoDate;
   clockIn: Minutes | null;
   clockOut: Minutes | null;
-  live: boolean;                     // today, clocked in, not out
-  workedMinutes: number | null;      // null without clock-in; live days count up to now
+  live: boolean; // today, clocked in, not out
+  workedMinutes: number | null; // null without clock-in; live days count up to now
   status: DayStatus;
   result: DayResult;
-  lateNo: number | null;             // "Late #n"
-  lateStep: string | null;           // step text (§7.5)
+  lateNo: number | null; // "Late #n"
+  lateStep: string | null; // step text (§7.5)
   exception: DayException | null;
-  correction: CorrectionSummary | null;  // the person's correction for that day, if any
-  corrected: boolean;                // an approved TIME correction exists ("Corrected" chip)
-  canRequestCorrection: boolean;     // canCorrect, only when the actor is the person
-  canMarkException: boolean;         // canMarkAttendanceException for the actor
+  correction: CorrectionSummary | null; // the person's correction for that day, if any
+  corrected: boolean; // an approved TIME correction exists ("Corrected" chip)
+  canRequestCorrection: boolean; // canCorrect, only when the actor is the person
+  canMarkException: boolean; // canMarkAttendanceException for the actor
 }
-export interface TodayStatus { day: AttendanceDay; officeTime: OfficeTime; lateCountThisMonth: number; canClockIn: boolean; canClockOut: boolean; correctionToday: CorrectionSummary | null; }
+export interface TodayStatus {
+  day: AttendanceDay;
+  officeTime: OfficeTime;
+  lateCountThisMonth: number;
+  canClockIn: boolean;
+  canClockOut: boolean;
+  correctionToday: CorrectionSummary | null;
+}
 export type AwardName = 'PERFECT_ATTENDANT' | 'TIME_CHAMPION' | 'NONE';
 export interface AwardState {
-  award: AwardName; late: number; limit: number; over: boolean; gap: boolean; fixable: boolean;
-  left: number;                      // remaining working days this month (award.js:14)
-  done: number;                      // days with a clock-in (award.js:15)
-  closed: boolean;                   // month closed and stored
-  lastMonth: AwardName | null;       // previous month: stored result, else computed live; null for the owner
-  onTimeBy: Minutes; latestBy: Minutes;
+  award: AwardName;
+  late: number;
+  limit: number;
+  over: boolean;
+  gap: boolean;
+  fixable: boolean;
+  left: number; // remaining working days this month (award.js:14)
+  done: number; // days with a clock-in (award.js:15)
+  closed: boolean; // month closed and stored
+  lastMonth: AwardName | null; // previous month: stored result, else computed live; null for the owner
+  onTimeBy: Minutes;
+  latestBy: Minutes;
 }
 export interface MonthKpis {
-  onTimeDays: number; daysWithClockIn: number;      // "On time this month"
-  avgFullDayMinutes: number;                        // "Average full day"
-  lateCount: number; limit: number;                 // "Late allowances"
-  correctionsWaiting: number | null;                // null for the owner (KPI hidden)
-  scored: number; scoredOk: number; scoredLate: number;  // score card / member overview
-  leaveDays: number;                                // member overview "Leave taken"
+  onTimeDays: number;
+  daysWithClockIn: number; // "On time this month"
+  avgFullDayMinutes: number; // "Average full day"
+  lateCount: number;
+  limit: number; // "Late allowances"
+  correctionsWaiting: number | null; // null for the owner (KPI hidden)
+  scored: number;
+  scoredOk: number;
+  scoredLate: number; // score card / member overview
+  leaveDays: number; // member overview "Leave taken"
 }
 export interface AttendanceMonth {
-  person: PersonRef; month: MonthKey; firstMonth: MonthKey; lastMonth: MonthKey;  // picker range
-  start: IsoDate; end: IsoDate;
-  days: AttendanceDay[];             // working days start..end, ascending (UI shows them reversed)
+  person: PersonRef;
+  month: MonthKey;
+  firstMonth: MonthKey;
+  lastMonth: MonthKey; // picker range
+  start: IsoDate;
+  end: IsoDate;
+  days: AttendanceDay[]; // working days start..end, ascending (UI shows them reversed)
   kpis: MonthKpis;
-  award: AwardState | null;          // null for the owner
+  award: AwardState | null; // null for the owner
 }
-export interface RosterRow { person: PersonRef; day: AttendanceDay; }
+export interface RosterRow {
+  person: PersonRef;
+  day: AttendanceDay;
+}
 export interface RosterResponse {
-  date: IsoDate; previousWorkingDay: IsoDate | null; nextWorkingDay: IsoDate | null;  // within MONTH_DAYS (current month up to today)
+  date: IsoDate;
+  previousWorkingDay: IsoDate | null;
+  nextWorkingDay: IsoDate | null; // within MONTH_DAYS (current month up to today)
   isWorkingDay: boolean;
   kpis: { clockedIn: number; total: number; late: number; onLeave: number; notClockedIn: number };
-  rows: RosterRow[];                 // after filters, name order
-  poolSize: number;                  // "Showing N of M employees"
+  rows: RosterRow[]; // after filters, name order
+  poolSize: number; // "Showing N of M employees"
 }
 export type Whereabouts = 'ON_LEAVE' | 'NOT_IN_YET' | 'LEFT' | 'IN_OFFICE';
-export interface WhereaboutsRow { person: PersonRef; where: Whereabouts; }
-export interface ClockRow { person: PersonRef; where: Whereabouts; day: AttendanceDay; }
-export interface LateFollowUp { person: PersonRef; lateCount: number; step: string; severe: boolean; }
-export interface CorrectionRow {
-  id: string; person: PersonRef; date: IsoDate; kind: CorrectionKind;
-  recordedIn: Minutes | null; recordedOut: Minutes | null;
-  requestedIn: Minutes | null; requestedOut: Minutes | null;
-  evidence: FileRef | null; reason: string; appliedOn: IsoDate;
-  canReview: boolean; reviewerLabel: 'HR' | 'Admin' | 'Owner';
-  canMarkAsException: boolean;       // approve dialog checkbox: TIME kind and the day is excusable
+export interface WhereaboutsRow {
+  person: PersonRef;
+  where: Whereabouts;
 }
-export interface CreateCorrectionRequest { date: IsoDate; kind: CorrectionKind; clockIn?: Minutes; clockOut?: Minutes | null; reason: string; evidenceFileId?: string | null; }
-export interface ApproveCorrectionRequest { note?: string | null; asException?: boolean; }
-export interface RejectCorrectionRequest { reason: string; }
-export interface CreateAttendanceExceptionRequest { userId: string; date: IsoDate; reason: string; evidenceFileId?: string | null; }
-export interface OfficeTimeChange { id: string; setting: string; before: string; after: string; startsOn: IsoDate; changedByName: string; }
-export interface OfficeTimeView { current: OfficeTime; upcoming: OfficeTime | null; changes: OfficeTimeChange[]; }  // changes [] unless canManage
-export interface SaveOfficeTimeRequest { start: Minutes; end: Minutes; graceMinutes: number; latestArrival: Minutes; monthlyLateLimit: number; startsOn: IsoDate; }
+export interface ClockRow {
+  person: PersonRef;
+  where: Whereabouts;
+  day: AttendanceDay;
+}
+export interface LateFollowUp {
+  person: PersonRef;
+  lateCount: number;
+  step: string;
+  severe: boolean;
+}
+export interface CorrectionRow {
+  id: string;
+  person: PersonRef;
+  date: IsoDate;
+  kind: CorrectionKind;
+  recordedIn: Minutes | null;
+  recordedOut: Minutes | null;
+  requestedIn: Minutes | null;
+  requestedOut: Minutes | null;
+  evidence: FileRef | null;
+  reason: string;
+  appliedOn: IsoDate;
+  canReview: boolean;
+  reviewerLabel: 'HR' | 'Admin' | 'Owner';
+  canMarkAsException: boolean; // approve dialog checkbox: TIME kind and the day is excusable
+}
+export interface CreateCorrectionRequest {
+  date: IsoDate;
+  kind: CorrectionKind;
+  clockIn?: Minutes;
+  clockOut?: Minutes | null;
+  reason: string;
+  evidenceFileId?: string | null;
+}
+export interface ApproveCorrectionRequest {
+  note?: string | null;
+  asException?: boolean;
+}
+export interface RejectCorrectionRequest {
+  reason: string;
+}
+export interface CreateAttendanceExceptionRequest {
+  userId: string;
+  date: IsoDate;
+  reason: string;
+  evidenceFileId?: string | null;
+}
+export interface OfficeTimeChange {
+  id: string;
+  setting: string;
+  before: string;
+  after: string;
+  startsOn: IsoDate;
+  changedByName: string;
+}
+export interface OfficeTimeView {
+  current: OfficeTime;
+  upcoming: OfficeTime | null;
+  changes: OfficeTimeChange[];
+} // changes [] unless canManage
+export interface SaveOfficeTimeRequest {
+  start: Minutes;
+  end: Minutes;
+  graceMinutes: number;
+  latestArrival: Minutes;
+  monthlyLateLimit: number;
+  startsOn: IsoDate;
+}
 ```
 
 ### 4.6 `leave.ts` and `leave-rules.ts`
 
 ```ts
 // leave.ts
-export const LEAVE_TYPES = ['ANNUAL', 'CASUAL', 'SICK', 'MATERNITY', 'PATERNITY', 'BEREAVEMENT', 'WEDDING', 'UNPAID'] as const;
+export const LEAVE_TYPES = [
+  'ANNUAL',
+  'CASUAL',
+  'SICK',
+  'MATERNITY',
+  'PATERNITY',
+  'BEREAVEMENT',
+  'WEDDING',
+  'UNPAID',
+] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
 export type BalanceType = 'ANNUAL' | 'CASUAL' | 'SICK';
-export type LeaveStatus = 'DRAFT' | 'PENDING_MANAGER' | 'PENDING_FINAL' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+export type LeaveStatus =
+  'DRAFT' | 'PENDING_MANAGER' | 'PENDING_FINAL' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
 export type Urgency = 'REGULAR' | 'EMERGENCY' | 'SICKNESS';
 export type Half = 'AM' | 'PM';
 export type ReviewState = 'REQUESTED' | 'KEPT' | 'REOPENED';
 export type CallKind = 'ok' | 'info' | 'warn' | 'bad';
-export interface PolicyCall { kind: CallKind; text: string; }
-export interface PolicyCell {                       // policyCell (leave.js:64-70)
-  state: 'NONE' | 'FOLLOWED' | 'EXCEPTION' | 'BROKE';   // NONE = withdrawn
+export interface PolicyCall {
+  kind: CallKind;
+  text: string;
+}
+export interface PolicyCell {
+  // policyCell (leave.js:64-70)
+  state: 'NONE' | 'FOLLOWED' | 'EXCEPTION' | 'BROKE'; // NONE = withdrawn
   breaks: string[];
-  exceptionNote: string | null;    // "Allowed by {name} ({file}): {reason}" or "Allowed by HR."
+  exceptionNote: string | null; // "Allowed by {name} ({file}): {reason}" or "Allowed by HR."
   exceptionEvidence: FileRef | null;
   canExcuse: boolean;
 }
 export interface LeaveRequestItem {
-  id: string; person: PersonRef; type: LeaveType; from: IsoDate; to: IsoDate; half: Half | null;
-  days: number; urgency: Urgency; status: LeaveStatus;
-  statusText: string;              // §7.11
-  appliedOn: IsoDate | null; reason: string; reviewState: ReviewState | null;
+  id: string;
+  person: PersonRef;
+  type: LeaveType;
+  from: IsoDate;
+  to: IsoDate;
+  half: Half | null;
+  days: number;
+  urgency: Urgency;
+  status: LeaveStatus;
+  statusText: string; // §7.11
+  appliedOn: IsoDate | null;
+  reason: string;
+  reviewState: ReviewState | null;
   autoApproved: boolean;
-  finalNote: string | null; managerNote: string | null;
-  openChecksCount: number;         // pending requests: non-info checks ("N to review"); 0 otherwise
+  finalNote: string | null;
+  managerNote: string | null;
+  openChecksCount: number; // pending requests: non-info checks ("N to review"); 0 otherwise
   policy: PolicyCell;
-  canDecide: boolean; canWithdraw: boolean; canAskReview: boolean; canKeepOrReopen: boolean;
-  rank: number;                    // queue sort (leave.js:86): 0 decide, 0.5 review for me, 1 pending, 2 other
+  canDecide: boolean;
+  canWithdraw: boolean;
+  canAskReview: boolean;
+  canKeepOrReopen: boolean;
+  rank: number; // queue sort (leave.js:86): 0 decide, 0.5 review for me, 1 pending, 2 other
 }
-export interface ApprovalStep { person: PersonRef | null; placeholder: string | null; role: 'Line manager' | 'Final decision'; chip: string; chipKind: 'ok' | 'warn' | 'bad' | 'neutral'; }
-export interface AvailabilityRow { person: PersonRef; state: 'ON_LEAVE' | 'PENDING' | 'AVAILABLE'; detail: string; }
+export interface ApprovalStep {
+  person: PersonRef | null;
+  placeholder: string | null;
+  role: 'Line manager' | 'Final decision';
+  chip: string;
+  chipKind: 'ok' | 'warn' | 'bad' | 'neutral';
+}
+export interface AvailabilityRow {
+  person: PersonRef;
+  state: 'ON_LEAVE' | 'PENDING' | 'AVAILABLE';
+  detail: string;
+}
 export interface LeaveRequestDetail extends LeaveRequestItem {
   handover: string | null;
   attachment: FileRef | null;
-  certificate: FileRef | null;     // only when canReadFile
-  notCounted: string;              // notCounted(), '' when none
-  checks: PolicyCall[];            // checks(); empty → UI shows ok "Notice, balance and team coverage are within policy."
-  availability: { title: string; summary: PolicyCall | null; rows: AvailabilityRow[]; short: boolean };  // teamAvailability(r, short)
-  approvals: { auto: boolean; autoText: string | null; manager: ApprovalStep | null; final: ApprovalStep; managerNoteLine: string | null; byManager: boolean };
-  decisionInfo: string | null;     // leave.js:124 info line when the actor cannot decide
+  certificate: FileRef | null; // only when canReadFile
+  notCounted: string; // notCounted(), '' when none
+  checks: PolicyCall[]; // checks(); empty → UI shows ok "Notice, balance and team coverage are within policy."
+  availability: {
+    title: string;
+    summary: PolicyCall | null;
+    rows: AvailabilityRow[];
+    short: boolean;
+  }; // teamAvailability(r, short)
+  approvals: {
+    auto: boolean;
+    autoText: string | null;
+    manager: ApprovalStep | null;
+    final: ApprovalStep;
+    managerNoteLine: string | null;
+    byManager: boolean;
+  };
+  decisionInfo: string | null; // leave.js:124 info line when the actor cannot decide
   finalByLabel: 'HR' | 'Admin' | 'Owner';
   isManagerStep: boolean;
-  clashNames: string[];            // approved overlaps for the approve dialog
-  approveNeedsReason: boolean;     // non-info checks exist → "Exception reason" required
-  approveReasonHelp: string | null;// "N policy check(s) need(s) a recorded reason."
-  balances: BalanceRow[];          // "Leave summary" card
+  clashNames: string[]; // approved overlaps for the approve dialog
+  approveNeedsReason: boolean; // non-info checks exist → "Exception reason" required
+  approveReasonHelp: string | null; // "N policy check(s) need(s) a recorded reason."
+  balances: BalanceRow[]; // "Leave summary" card
   balanceKind: 'YEARLY' | 'TRIAL';
-  personToday: AttendanceDay;      // clock chip on the profile card
+  personToday: AttendanceDay; // clock chip on the profile card
 }
-export interface BalanceRow { type: BalanceType; total: number; used: number; booked: number; pending: number; left: number; over: number; }
-export interface LeaveScoreValue { score: number | null; good: number; broke: number; total: number; }   // null → "No data" / "N/A"
-export interface LeaveOverview { person: PersonRef; year: number; kind: 'YEARLY' | 'TRIAL'; balances: BalanceRow[]; score: LeaveScoreValue; waiting: number; }
-export interface LeaveDraftInput { type: LeaveType | null; half: Half | null; from: IsoDate | null; to: IsoDate | null; urgency: Urgency; reason: string; handover: string; attachmentFileId: string | null; certificateFileId: string | null; }
-export interface LeaveDraft extends LeaveDraftInput { id: string; attachment: FileRef | null; certificate: FileRef | null; }
-export interface LeavePreviewRequest { type: LeaveType | null; half: Half | null; from: IsoDate | null; to: IsoDate | null; urgency: Urgency; }
+export interface BalanceRow {
+  type: BalanceType;
+  total: number;
+  used: number;
+  booked: number;
+  pending: number;
+  left: number;
+  over: number;
+}
+export interface LeaveScoreValue {
+  score: number | null;
+  good: number;
+  broke: number;
+  total: number;
+} // null → "No data" / "N/A"
+export interface LeaveOverview {
+  person: PersonRef;
+  year: number;
+  kind: 'YEARLY' | 'TRIAL';
+  balances: BalanceRow[];
+  score: LeaveScoreValue;
+  waiting: number;
+}
+export interface LeaveDraftInput {
+  type: LeaveType | null;
+  half: Half | null;
+  from: IsoDate | null;
+  to: IsoDate | null;
+  urgency: Urgency;
+  reason: string;
+  handover: string;
+  attachmentFileId: string | null;
+  certificateFileId: string | null;
+}
+export interface LeaveDraft extends LeaveDraftInput {
+  id: string;
+  attachment: FileRef | null;
+  certificate: FileRef | null;
+}
+export interface LeavePreviewRequest {
+  type: LeaveType | null;
+  half: Half | null;
+  from: IsoDate | null;
+  to: IsoDate | null;
+  urgency: Urgency;
+}
 export interface LeavePreview {
-  strip: { daysSelected: number; weekendDays: number; publicHolidays: number; leaveDays: number; daysWithoutPay: number; leftAfter: number | null; leftAfterLabel: string; overBalance: boolean } | null;
-  holidaysNote: string;            // "Not counted: Victory Day (Dec 16)." or ''
-  calls: PolicyCall[];             // leaveCheck() calls in order (leave.js:33-46)
-  needsCertificate: boolean;       // show the Medical certificate field
-  hasDatesWarning: boolean;        // form class "datewarn"
-  autoApproved: boolean;           // noApproval
-  sendTo: string;                  // lead full name or finalBy label
-  summary: { days: number; breakdown: { date: IsoDate; part: 'FULL' | 'AM' | 'PM' }[]; notCounted: string; checks: PolicyCall[] } | null;  // Leave summary dialog
+  strip: {
+    daysSelected: number;
+    weekendDays: number;
+    publicHolidays: number;
+    leaveDays: number;
+    daysWithoutPay: number;
+    leftAfter: number | null;
+    leftAfterLabel: string;
+    overBalance: boolean;
+  } | null;
+  holidaysNote: string; // "Not counted: Victory Day (Dec 16)." or ''
+  calls: PolicyCall[]; // leaveCheck() calls in order (leave.js:33-46)
+  needsCertificate: boolean; // show the Medical certificate field
+  hasDatesWarning: boolean; // form class "datewarn"
+  autoApproved: boolean; // noApproval
+  sendTo: string; // lead full name or finalBy label
+  summary: {
+    days: number;
+    breakdown: { date: IsoDate; part: 'FULL' | 'AM' | 'PM' }[];
+    notCounted: string;
+    checks: PolicyCall[];
+  } | null; // Leave summary dialog
 }
-export interface SubmitLeaveRequest extends LeaveDraftInput { type: LeaveType; from: IsoDate; to: IsoDate; }
-export interface SubmitLeaveResponse { request: LeaveRequestItem; autoApproved: boolean; sentTo: string; }
-export interface DecideLeaveRequest { note: string | null; }        // approve: note or exception reason
-export interface RejectLeaveRequest { reason: string; }
-export interface ExcuseLeaveRequest { reason: string; evidenceFileId?: string | null; }
-export interface TeamCalendarEntry { id: string; person: PersonRef; type: LeaveType; status: LeaveStatus; from: IsoDate; to: IsoDate; half: Half | null; }
+export interface SubmitLeaveRequest extends LeaveDraftInput {
+  type: LeaveType;
+  from: IsoDate;
+  to: IsoDate;
+}
+export interface SubmitLeaveResponse {
+  request: LeaveRequestItem;
+  autoApproved: boolean;
+  sentTo: string;
+}
+export interface DecideLeaveRequest {
+  note: string | null;
+} // approve: note or exception reason
+export interface RejectLeaveRequest {
+  reason: string;
+}
+export interface ExcuseLeaveRequest {
+  reason: string;
+  evidenceFileId?: string | null;
+}
+export interface TeamCalendarEntry {
+  id: string;
+  person: PersonRef;
+  type: LeaveType;
+  status: LeaveStatus;
+  from: IsoDate;
+  to: IsoDate;
+  half: Half | null;
+}
 export interface LeaveQueueResponse {
   items: LeaveRequestItem[];
-  pills: { label: string; value: number }[];   // §7.11 "Queue page"
-  statusOptions: string[];                     // status filter options (leave.js:90)
+  pills: { label: string; value: number }[]; // §7.11 "Queue page"
+  statusOptions: string[]; // status filter options (leave.js:90)
 }
 
 // leave-rules.ts
@@ -957,46 +1338,169 @@ export interface LeaveRules {
   entitlement: Record<BalanceType, number>;
   trial: Record<'PROBATION' | 'INTERN', number>;
   notice: { ANNUAL: number; CASUAL: number; WEDDING: number };
-  sickFree: number; sickCert: number;
-  maxAnnualAtOnce: number; maxCasualPerMonth: number; maxCasualInRow: number;
+  sickFree: number;
+  sickCert: number;
+  maxAnnualAtOnce: number;
+  maxCasualPerMonth: number;
+  maxCasualInRow: number;
 }
-export interface LeaveRuleChange { id: string; rule: string; before: string; after: string; changedByName: string; date: IsoDate; isNote: boolean; }
-export interface LeaveRulesView { version: number; rules: LeaveRules; notes: string[]; changes: LeaveRuleChange[]; peopleCounts: Record<EmploymentType, number>; canEdit: boolean; }
-export interface SaveLeaveRulesRequest { rules: LeaveRules; notes: string[]; }
-export const LEAVE_OVERLAP_MESSAGE = 'One of your team members is already on leave on your selected date. Please coordinate with your team before submitting your request.';
+export interface LeaveRuleChange {
+  id: string;
+  rule: string;
+  before: string;
+  after: string;
+  changedByName: string;
+  date: IsoDate;
+  isNote: boolean;
+}
+export interface LeaveRulesView {
+  version: number;
+  rules: LeaveRules;
+  notes: string[];
+  changes: LeaveRuleChange[];
+  peopleCounts: Record<EmploymentType, number>;
+  canEdit: boolean;
+}
+export interface SaveLeaveRulesRequest {
+  rules: LeaveRules;
+  notes: string[];
+}
+export const LEAVE_OVERLAP_MESSAGE =
+  'One of your team members is already on leave on your selected date. Please coordinate with your team before submitting your request.';
 ```
 
 ### 4.7 `calendar.ts`, `notifications.ts`
 
 ```ts
 // calendar.ts
-export const EVENT_TYPES = ['COMPANY', 'TEAM', 'WORK_ANNIVERSARY', 'TRAINING'] as const;  // "Company event","Team event","Work anniversary","Training"
+export const EVENT_TYPES = ['COMPANY', 'TEAM', 'WORK_ANNIVERSARY', 'TRAINING'] as const; // "Company event","Team event","Work anniversary","Training"
 export type EventType = (typeof EVENT_TYPES)[number];
-export interface CalendarEvent { id: string; title: string; type: EventType; startDate: IsoDate; endDate: IsoDate; timeText: string; placeText: string; audienceText: string; description: string | null; canEdit: boolean; }
-export interface Holiday { date: IsoDate; name: string; }
-export interface CalendarLeaveEntry { id: string; person: PersonRef; type: LeaveType | null; from: IsoDate; to: IsoDate; half: Half | null; }  // type null → "On leave"
-export interface CalendarMonth { month: MonthKey; holidays: Holiday[]; events: CalendarEvent[]; leave: CalendarLeaveEntry[]; }
-export interface SaveEventRequest { title: string; type: EventType; startDate: IsoDate; endDate: IsoDate; description: string | null; }
-export interface UpcomingItem { date: IsoDate; title: string; sub: string; eventId: string | null; }
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  type: EventType;
+  startDate: IsoDate;
+  endDate: IsoDate;
+  timeText: string;
+  placeText: string;
+  audienceText: string;
+  description: string | null;
+  canEdit: boolean;
+}
+export interface Holiday {
+  date: IsoDate;
+  name: string;
+}
+export interface CalendarLeaveEntry {
+  id: string;
+  person: PersonRef;
+  type: LeaveType | null;
+  from: IsoDate;
+  to: IsoDate;
+  half: Half | null;
+} // type null → "On leave"
+export interface CalendarMonth {
+  month: MonthKey;
+  holidays: Holiday[];
+  events: CalendarEvent[];
+  leave: CalendarLeaveEntry[];
+}
+export interface SaveEventRequest {
+  title: string;
+  type: EventType;
+  startDate: IsoDate;
+  endDate: IsoDate;
+  description: string | null;
+}
+export interface UpcomingItem {
+  date: IsoDate;
+  title: string;
+  sub: string;
+  eventId: string | null;
+}
 
 // notifications.ts
-export interface NotificationItem { key: string; kind: 'action' | 'info'; icon: string; title: string; text: string; when: string; href: string; cta: string | null; read: boolean; }
-export interface NotificationsResponse { items: NotificationItem[]; unread: number; actionCount: number; }
-export interface MarkReadRequest { keys: string[]; }                    // 1..500 keys
-export interface NavCounts { team: number; teamattendance: number; }    // badge counts (app.js:31)
+export interface NotificationItem {
+  key: string;
+  kind: 'action' | 'info';
+  icon: string;
+  title: string;
+  text: string;
+  when: string;
+  href: string;
+  cta: string | null;
+  read: boolean;
+}
+export interface NotificationsResponse {
+  items: NotificationItem[];
+  unread: number;
+  actionCount: number;
+}
+export interface MarkReadRequest {
+  keys: string[];
+} // 1..500 keys
+export interface NavCounts {
+  team: number;
+  teamattendance: number;
+} // badge counts (app.js:31)
 ```
 
 ### 4.8 `integration.ts` (legacy shapes, copied from V1 `hrms.ts`/`auth.ts`)
 
 ```ts
-export interface PersonSummary { id: string; employeeId: string | null; employeeCode: string | null; firstName: string; lastName: string; fullName: string; designation: string | null; department: string | null; avatarUrl: string | null; }
-export const SCORE_CRITERIA = { ATTENDANCE: ['EXCESS_LATE', 'UNAUTHORIZED_ABSENCE'], LEAVE: ['OUT_OF_POLICY_REQUEST', 'MISSING_HANDOVER', 'UNAPPROVED_LEAVE'] } as const;
+export interface PersonSummary {
+  id: string;
+  employeeId: string | null;
+  employeeCode: string | null;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  designation: string | null;
+  department: string | null;
+  avatarUrl: string | null;
+}
+export const SCORE_CRITERIA = {
+  ATTENDANCE: ['EXCESS_LATE', 'UNAUTHORIZED_ABSENCE'],
+  LEAVE: ['OUT_OF_POLICY_REQUEST', 'MISSING_HANDOVER', 'UNAPPROVED_LEAVE'],
+} as const;
 export type AttendanceScoreCriterion = (typeof SCORE_CRITERIA.ATTENDANCE)[number];
 export type LeaveScoreCriterion = (typeof SCORE_CRITERIA.LEAVE)[number];
-export interface ScoreCriterionLine<C extends string = string> { criterion: C; calculatedDeduction: number; deduction: number; calculatedCount: number; count: number; pointsEach: number; adjusted: boolean; }
-export interface AttendanceScore { employee: PersonSummary; month: string; score: number; calculatedScore: number; adjusted: boolean; criteria: ScoreCriterionLine<AttendanceScoreCriterion>[]; lateCount: number; excessLateCount: number; unauthorizedAbsenceCount: number; freeLateAllowance: number; countedFrom: string; }
-export interface LeaveScore { employee: PersonSummary; month: string; score: number; calculatedScore: number; adjusted: boolean; criteria: ScoreCriterionLine<LeaveScoreCriterion>[]; outOfPolicyRequestCount: number; missingHandoverCount: number; unapprovedLeaveCount: number; approvedDays: number; }
+export interface ScoreCriterionLine<C extends string = string> {
+  criterion: C;
+  calculatedDeduction: number;
+  deduction: number;
+  calculatedCount: number;
+  count: number;
+  pointsEach: number;
+  adjusted: boolean;
+}
+export interface AttendanceScore {
+  employee: PersonSummary;
+  month: string;
+  score: number;
+  calculatedScore: number;
+  adjusted: boolean;
+  criteria: ScoreCriterionLine<AttendanceScoreCriterion>[];
+  lateCount: number;
+  excessLateCount: number;
+  unauthorizedAbsenceCount: number;
+  freeLateAllowance: number;
+  countedFrom: string;
+}
+export interface LeaveScore {
+  employee: PersonSummary;
+  month: string;
+  score: number;
+  calculatedScore: number;
+  adjusted: boolean;
+  criteria: ScoreCriterionLine<LeaveScoreCriterion>[];
+  outOfPolicyRequestCount: number;
+  missingHandoverCount: number;
+  unapprovedLeaveCount: number;
+  approvedDays: number;
+}
 ```
+
 Field names, nesting and JSON types are frozen. Values in §4.10.
 
 ### 4.9 Endpoints
@@ -1005,97 +1509,97 @@ All under `/api/v1`. Auth: **P** public; **U** signed-in user (API keys refused)
 
 **Auth** (`modules/auth`, kept; WP0)
 
-| Method | Path | Auth | Request → Response | Notes |
-|---|---|---|---|---|
-| POST | /auth/login | P | LoginRequest → SessionResponse | throttle 5/min per client IP (trust proxy); lockout checked **before** verifying the password (§5.3) |
-| POST | /auth/google | P | GoogleSignInRequest → SessionResponse | existing ACTIVE members only (D16) |
-| POST | /auth/refresh | P (cookie) | — → SessionResponse | kept |
-| POST | /auth/logout | P | — → OkResponse | kept |
-| GET | /auth/me | U (allowed while must-change) | — → SessionResponse | |
-| POST | /auth/change-password | U (allowed while must-change) | ChangePasswordRequest → OkResponse | verifies current; D6; no password → 400 `NO_PASSWORD` "You sign in with Google, so there is no password to change." |
+| Method | Path                  | Auth                          | Request → Response                    | Notes                                                                                                               |
+| ------ | --------------------- | ----------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| POST   | /auth/login           | P                             | LoginRequest → SessionResponse        | throttle 5/min per client IP (trust proxy); lockout checked **before** verifying the password (§5.3)                |
+| POST   | /auth/google          | P                             | GoogleSignInRequest → SessionResponse | existing ACTIVE members only (D16)                                                                                  |
+| POST   | /auth/refresh         | P (cookie)                    | — → SessionResponse                   | kept                                                                                                                |
+| POST   | /auth/logout          | P                             | — → OkResponse                        | kept                                                                                                                |
+| GET    | /auth/me              | U (allowed while must-change) | — → SessionResponse                   |                                                                                                                     |
+| POST   | /auth/change-password | U (allowed while must-change) | ChangePasswordRequest → OkResponse    | verifies current; D6; no password → 400 `NO_PASSWORD` "You sign in with Google, so there is no password to change." |
 
 `/auth/set-password` and `/auth/logout-all` are deleted.
 
 **Files** (`modules/files`; WP0)
 
-| POST | /files | U | multipart `file` + field `purpose` (not AVATAR) → FileRef | §7.16; `subject_user_id` = caller, except `ATTENDANCE_EXCEPTION_EVIDENCE`/`LEAVE_EXCEPTION_EVIDENCE` which take a form field `subjectUserId` and require `canManage` |
-|---|---|---|---|---|
-| GET | /files/:id | U | → bytes | `canReadFile`; for LEAVE_ATTACHMENT the service resolves the linked request and applies `canViewLeaveRequest`; headers `Content-Type` (stored), `Content-Disposition: attachment; filename*=` (AVATAR: `inline`), `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=300`. Unattached files are readable only by the uploader. |
+| POST | /files     | U   | multipart `file` + field `purpose` (not AVATAR) → FileRef | §7.16; `subject_user_id` = caller, except `ATTENDANCE_EXCEPTION_EVIDENCE`/`LEAVE_EXCEPTION_EVIDENCE` which take a form field `subjectUserId` and require `canManage`                                                                                                                                                                            |
+| ---- | ---------- | --- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET  | /files/:id | U   | → bytes                                                   | `canReadFile`; for LEAVE_ATTACHMENT the service resolves the linked request and applies `canViewLeaveRequest`; headers `Content-Type` (stored), `Content-Disposition: attachment; filename*=` (AVATAR: `inline`), `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=300`. Unattached files are readable only by the uploader. |
 
 **People** (`modules/people`; WP2)
 
-| GET | /people | U | → MemberListItem[] | `canViewMembers`; active staff incl. the owner (and not-yet-joined people), excl. system/suspended |
-|---|---|---|---|---|
-| GET | /people/reports | U | → PersonRef[] | `reportPeople` (`attendance.js:94`): lead → team; canManage → everyone but me; joined ≤ today; name order; otherwise [] |
-| GET | /people/:id | U | → MemberDetail | `canViewMembers`; 404 for system/suspended |
-| POST | /people | U | CreateMemberRequest → MemberDetail | `canAddMember`; role EMPLOYEE, ACTIVE, new employee code, no password |
-| PATCH | /people/:id | U | UpdateMemberRequest → MemberDetail | `canEditMember`; employment fields only when `!employmentLocked` |
-| GET | /departments | U | → DepartmentRow[] | active departments, name order |
-| PUT | /departments/:id/lead | U | AssignLeadRequest → DepartmentRow | `canAssignLeads`; §7.13 |
-| PATCH | /me | U | UpdateProfileRequest → SessionUser | own |
-| PUT | /me/avatar | U | multipart `file` → SessionUser | PNG/JPEG ≥ 400×400 |
+| GET   | /people               | U   | → MemberListItem[]                 | `canViewMembers`; active staff incl. the owner (and not-yet-joined people), excl. system/suspended                      |
+| ----- | --------------------- | --- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| GET   | /people/reports       | U   | → PersonRef[]                      | `reportPeople` (`attendance.js:94`): lead → team; canManage → everyone but me; joined ≤ today; name order; otherwise [] |
+| GET   | /people/:id           | U   | → MemberDetail                     | `canViewMembers`; 404 for system/suspended                                                                              |
+| POST  | /people               | U   | CreateMemberRequest → MemberDetail | `canAddMember`; role EMPLOYEE, ACTIVE, new employee code, no password                                                   |
+| PATCH | /people/:id           | U   | UpdateMemberRequest → MemberDetail | `canEditMember`; employment fields only when `!employmentLocked`                                                        |
+| GET   | /departments          | U   | → DepartmentRow[]                  | active departments, name order                                                                                          |
+| PUT   | /departments/:id/lead | U   | AssignLeadRequest → DepartmentRow  | `canAssignLeads`; §7.13                                                                                                 |
+| PATCH | /me                   | U   | UpdateProfileRequest → SessionUser | own                                                                                                                     |
+| PUT   | /me/avatar            | U   | multipart `file` → SessionUser     | PNG/JPEG ≥ 400×400                                                                                                      |
 
 **Attendance** (`modules/attendance`; WP3)
 
-| POST | /attendance/clock-in | U | → TodayStatus | §7.3 |
-|---|---|---|---|---|
-| POST | /attendance/clock-out | U | → TodayStatus | §7.3 |
-| GET | /attendance/today | U | → TodayStatus | own |
-| GET | /attendance/users/:userId/month?month= | U | → AttendanceMonth | `canViewPersonRecords`; `:userId` may be `me`; month clamped to [joining month, current month] (`attendance.js:39-45`) |
-| GET | /attendance/roster?date=&departmentId=&userId= | U | → RosterResponse | `canSeeTeamAttendance`; canManage: all staff on that date, filters apply; lead: team only, filters ignored; date must be ≤ today |
-| GET | /attendance/workforce | U | → WhereaboutsRow[] | everyone; active staff on today except the caller; no times |
-| GET | /attendance/workforce/clock | U | → ClockRow[] | `canManage`; all staff on today incl. caller |
-| GET | /attendance/late-follow-ups | U | → LateFollowUp[] | `canSeeTeamAttendance`; canManage all staff, lead team |
-| GET | /attendance/corrections | U | → CorrectionRow[] | `canManage`; all PENDING corrections of active staff |
-| POST | /attendance/corrections | U | CreateCorrectionRequest → CorrectionSummary | own; §7.7 |
-| POST | /attendance/corrections/:id/approve | U | ApproveCorrectionRequest → CorrectionRow | `canReviewCorrection` |
-| POST | /attendance/corrections/:id/reject | U | RejectCorrectionRequest → CorrectionRow | `canReviewCorrection` |
-| POST | /attendance/exceptions | U | CreateAttendanceExceptionRequest → AttendanceDay | `canMarkAttendanceException` |
-| GET | /attendance/office-time | U | → OfficeTimeView | everyone; `changes` only for canManage |
-| PUT | /attendance/office-time | U | SaveOfficeTimeRequest → OfficeTimeView | `canEditOfficeTime`; §7.2 |
-| DELETE | /attendance/office-time/upcoming | U | → OfficeTimeView | `canEditOfficeTime` |
-| GET | /attendance/scores?month= | K:attendance:read:any | → AttendanceScore[] | **frozen integration**, §4.10 |
+| POST   | /attendance/clock-in                           | U                     | → TodayStatus                                    | §7.3                                                                                                                             |
+| ------ | ---------------------------------------------- | --------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | /attendance/clock-out                          | U                     | → TodayStatus                                    | §7.3                                                                                                                             |
+| GET    | /attendance/today                              | U                     | → TodayStatus                                    | own                                                                                                                              |
+| GET    | /attendance/users/:userId/month?month=         | U                     | → AttendanceMonth                                | `canViewPersonRecords`; `:userId` may be `me`; month clamped to [joining month, current month] (`attendance.js:39-45`)           |
+| GET    | /attendance/roster?date=&departmentId=&userId= | U                     | → RosterResponse                                 | `canSeeTeamAttendance`; canManage: all staff on that date, filters apply; lead: team only, filters ignored; date must be ≤ today |
+| GET    | /attendance/workforce                          | U                     | → WhereaboutsRow[]                               | everyone; active staff on today except the caller; no times                                                                      |
+| GET    | /attendance/workforce/clock                    | U                     | → ClockRow[]                                     | `canManage`; all staff on today incl. caller                                                                                     |
+| GET    | /attendance/late-follow-ups                    | U                     | → LateFollowUp[]                                 | `canSeeTeamAttendance`; canManage all staff, lead team                                                                           |
+| GET    | /attendance/corrections                        | U                     | → CorrectionRow[]                                | `canManage`; all PENDING corrections of active staff                                                                             |
+| POST   | /attendance/corrections                        | U                     | CreateCorrectionRequest → CorrectionSummary      | own; §7.7                                                                                                                        |
+| POST   | /attendance/corrections/:id/approve            | U                     | ApproveCorrectionRequest → CorrectionRow         | `canReviewCorrection`                                                                                                            |
+| POST   | /attendance/corrections/:id/reject             | U                     | RejectCorrectionRequest → CorrectionRow          | `canReviewCorrection`                                                                                                            |
+| POST   | /attendance/exceptions                         | U                     | CreateAttendanceExceptionRequest → AttendanceDay | `canMarkAttendanceException`                                                                                                     |
+| GET    | /attendance/office-time                        | U                     | → OfficeTimeView                                 | everyone; `changes` only for canManage                                                                                           |
+| PUT    | /attendance/office-time                        | U                     | SaveOfficeTimeRequest → OfficeTimeView           | `canEditOfficeTime`; §7.2                                                                                                        |
+| DELETE | /attendance/office-time/upcoming               | U                     | → OfficeTimeView                                 | `canEditOfficeTime`                                                                                                              |
+| GET    | /attendance/scores?month=                      | K:attendance:read:any | → AttendanceScore[]                              | **frozen integration**, §4.10                                                                                                    |
 
 **Leave** (`modules/leave`; WP4)
 
-| GET | /leave/rules | U | → LeaveRulesView | everyone (policy dialog); `changes` only for canManage |
-|---|---|---|---|---|
-| PUT | /leave/rules | U | SaveLeaveRulesRequest → LeaveRulesView | `canEditLeaveRules`; §7.15 |
-| GET | /leave/overview/:userId | U | → LeaveOverview | `canViewPersonRecords`; `me` allowed |
-| GET | /leave/requests?userId= | U | → LeaveRequestItem[] | one person's non-draft history, `from` desc; `canViewPersonRecords` |
-| GET | /leave/queue | U | → LeaveQueueResponse | `canSeeLeaveQueue`; lead (non-manage) → team excl. self; canManage → all active staff; excludes WITHDRAWN and DRAFT; sorted `rank`, then `appliedOn` desc |
-| GET | /leave/requests/:id | U | → LeaveRequestDetail | `canViewLeaveRequest`, else 404 |
-| GET | /leave/draft | U | → LeaveDraft or null | own |
-| PUT | /leave/draft | U | LeaveDraftInput → LeaveDraft | own; `canApplyLeave` |
-| DELETE | /leave/draft | U | → OkResponse | own |
-| POST | /leave/preview | U | LeavePreviewRequest → LeavePreview | own; no writes |
-| POST | /leave/requests | U | SubmitLeaveRequest → SubmitLeaveResponse | own; `canApplyLeave`; deletes the draft; §7.11 |
-| POST | /leave/requests/:id/withdraw | U | → LeaveRequestItem | `canWithdrawLeave` |
-| POST | /leave/requests/:id/review | U | → LeaveRequestItem | `canAskReview` |
-| POST | /leave/requests/:id/keep | U | → LeaveRequestItem | `canKeepOrReopen` |
-| POST | /leave/requests/:id/reopen | U | → LeaveRequestItem | `canKeepOrReopen` |
-| POST | /leave/requests/:id/approve | U | DecideLeaveRequest → LeaveRequestItem | `canDecideLeave`; note required when non-info checks exist |
-| POST | /leave/requests/:id/reject | U | RejectLeaveRequest → LeaveRequestItem | `canDecideLeave` |
-| POST | /leave/requests/:id/excuse | U | ExcuseLeaveRequest → LeaveRequestItem | `canExcuseLeave` |
-| GET | /leave/team-calendar?month=&focus= | U | → TeamCalendarEntry[] | without `focus`: lead → team excl. self (`teamTimeline(mine)`), canManage → all; with `focus=<requestId>`: requests of that request's department (`charts.js:72`), requires `canViewLeaveRequest`. Excludes REJECTED/WITHDRAWN/DRAFT except the focus request. Month window = entries overlapping the 6-week grid of the month |
-| GET | /leave/scores?month= | K:leave:read:any | → LeaveScore[] | **frozen integration**, §4.10 |
+| GET    | /leave/rules                       | U                | → LeaveRulesView                         | everyone (policy dialog); `changes` only for canManage                                                                                                                                                                                                                                                                         |
+| ------ | ---------------------------------- | ---------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PUT    | /leave/rules                       | U                | SaveLeaveRulesRequest → LeaveRulesView   | `canEditLeaveRules`; §7.15                                                                                                                                                                                                                                                                                                     |
+| GET    | /leave/overview/:userId            | U                | → LeaveOverview                          | `canViewPersonRecords`; `me` allowed                                                                                                                                                                                                                                                                                           |
+| GET    | /leave/requests?userId=            | U                | → LeaveRequestItem[]                     | one person's non-draft history, `from` desc; `canViewPersonRecords`                                                                                                                                                                                                                                                            |
+| GET    | /leave/queue                       | U                | → LeaveQueueResponse                     | `canSeeLeaveQueue`; lead (non-manage) → team excl. self; canManage → all active staff; excludes WITHDRAWN and DRAFT; sorted `rank`, then `appliedOn` desc                                                                                                                                                                      |
+| GET    | /leave/requests/:id                | U                | → LeaveRequestDetail                     | `canViewLeaveRequest`, else 404                                                                                                                                                                                                                                                                                                |
+| GET    | /leave/draft                       | U                | → LeaveDraft or null                     | own                                                                                                                                                                                                                                                                                                                            |
+| PUT    | /leave/draft                       | U                | LeaveDraftInput → LeaveDraft             | own; `canApplyLeave`                                                                                                                                                                                                                                                                                                           |
+| DELETE | /leave/draft                       | U                | → OkResponse                             | own                                                                                                                                                                                                                                                                                                                            |
+| POST   | /leave/preview                     | U                | LeavePreviewRequest → LeavePreview       | own; no writes                                                                                                                                                                                                                                                                                                                 |
+| POST   | /leave/requests                    | U                | SubmitLeaveRequest → SubmitLeaveResponse | own; `canApplyLeave`; deletes the draft; §7.11                                                                                                                                                                                                                                                                                 |
+| POST   | /leave/requests/:id/withdraw       | U                | → LeaveRequestItem                       | `canWithdrawLeave`                                                                                                                                                                                                                                                                                                             |
+| POST   | /leave/requests/:id/review         | U                | → LeaveRequestItem                       | `canAskReview`                                                                                                                                                                                                                                                                                                                 |
+| POST   | /leave/requests/:id/keep           | U                | → LeaveRequestItem                       | `canKeepOrReopen`                                                                                                                                                                                                                                                                                                              |
+| POST   | /leave/requests/:id/reopen         | U                | → LeaveRequestItem                       | `canKeepOrReopen`                                                                                                                                                                                                                                                                                                              |
+| POST   | /leave/requests/:id/approve        | U                | DecideLeaveRequest → LeaveRequestItem    | `canDecideLeave`; note required when non-info checks exist                                                                                                                                                                                                                                                                     |
+| POST   | /leave/requests/:id/reject         | U                | RejectLeaveRequest → LeaveRequestItem    | `canDecideLeave`                                                                                                                                                                                                                                                                                                               |
+| POST   | /leave/requests/:id/excuse         | U                | ExcuseLeaveRequest → LeaveRequestItem    | `canExcuseLeave`                                                                                                                                                                                                                                                                                                               |
+| GET    | /leave/team-calendar?month=&focus= | U                | → TeamCalendarEntry[]                    | without `focus`: lead → team excl. self (`teamTimeline(mine)`), canManage → all; with `focus=<requestId>`: requests of that request's department (`charts.js:72`), requires `canViewLeaveRequest`. Excludes REJECTED/WITHDRAWN/DRAFT except the focus request. Month window = entries overlapping the 6-week grid of the month |
+| GET    | /leave/scores?month=               | K:leave:read:any | → LeaveScore[]                           | **frozen integration**, §4.10                                                                                                                                                                                                                                                                                                  |
 
 **Calendar** (`modules/calendar`; WP5)
 
-| GET | /calendar/month?month= | U | → CalendarMonth | approved leave of active staff overlapping the month; privacy per `canSeeLeaveDetailsOnCalendar`; events not cancelled overlapping the month; dept-scoped V1 events only for that dept + canManage |
-|---|---|---|---|---|
-| GET | /calendar/upcoming | U | → UpcomingItem[] | next 4 (`attendance.js:30`) |
-| GET | /calendar/holidays?from=&to= | U | → Holiday[] | range ≤ 731 days (date pickers, day counting previews) |
-| GET | /calendar/events/:id | U | → CalendarEvent | |
-| POST | /calendar/events | U | SaveEventRequest → CalendarEvent | `canManageEvents` |
-| PATCH | /calendar/events/:id | U | SaveEventRequest → CalendarEvent | `canManageEvents` |
+| GET   | /calendar/month?month=       | U   | → CalendarMonth                  | approved leave of active staff overlapping the month; privacy per `canSeeLeaveDetailsOnCalendar`; events not cancelled overlapping the month; dept-scoped V1 events only for that dept + canManage |
+| ----- | ---------------------------- | --- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET   | /calendar/upcoming           | U   | → UpcomingItem[]                 | next 4 (`attendance.js:30`)                                                                                                                                                                        |
+| GET   | /calendar/holidays?from=&to= | U   | → Holiday[]                      | range ≤ 731 days (date pickers, day counting previews)                                                                                                                                             |
+| GET   | /calendar/events/:id         | U   | → CalendarEvent                  |                                                                                                                                                                                                    |
+| POST  | /calendar/events             | U   | SaveEventRequest → CalendarEvent | `canManageEvents`                                                                                                                                                                                  |
+| PATCH | /calendar/events/:id         | U   | SaveEventRequest → CalendarEvent | `canManageEvents`                                                                                                                                                                                  |
 
 **Notifications** (`modules/notifications`; WP5)
 
-| GET | /notifications | U | → NotificationsResponse | §7.14 |
-|---|---|---|---|---|
-| POST | /notifications/read | U | MarkReadRequest → OkResponse | upsert; ignore unknown keys |
-| GET | /nav-counts | U | → NavCounts | §7.14 |
+| GET  | /notifications      | U   | → NotificationsResponse      | §7.14                       |
+| ---- | ------------------- | --- | ---------------------------- | --------------------------- |
+| POST | /notifications/read | U   | MarkReadRequest → OkResponse | upsert; ignore unknown keys |
+| GET  | /nav-counts         | U   | → NavCounts                  | §7.14                       |
 
 **Health** (kept; WP0 adds a DB ping via `@nestjs/terminus` TypeOrmHealthIndicator): GET `/health` P.
 
@@ -1106,12 +1610,14 @@ Deleted: every other V1 route (announcements, api-keys CRUD, audit read, configu
 Both carry `@ApiKeyScope(...)`; humans need `canManage`. Query `month` optional, validated `^\d{4}-(0[1-9]|1[0-2])$` (message "month must look like 2026-09."), default the current month in the org timezone. Population: ACTIVE, non-system users with `joined_on <=` last day of the month (the owner included). Sort: `score` ascending, then `employee.fullName` (`localeCompare`). `employee` = `{ id, employeeId: users.employee_id, employeeCode, firstName: first_name, lastName: last_name, fullName, designation: job_title, department: department name, avatarUrl: null }`.
 
 **AttendanceScore** for month M and person p. Counted days = working days from `countedFrom = max(first day of M, joined_on)` to `min(last day of M, today)`, each through `dayRecord` (§7.4):
+
 - `lateCount` = days with status warn or bad; `freeLateAllowance` = `monthly_late_limit` of the office time on the last counted day; `excessLateCount = max(0, lateCount − freeLateAllowance)`;
 - `unauthorizedAbsenceCount` = days with result `NOT_CLOCKED_IN` and date < today;
 - `score = calculatedScore` = V2 attendance score `round(100 × ok / scored)` (§7.6.1); 100 when scored = 0;
 - `adjusted = false`; `criteria = [ {criterion:'EXCESS_LATE', calculatedCount: excessLateCount, count: excessLateCount, pointsEach: 0, calculatedDeduction: 0, deduction: 0, adjusted: false}, {criterion:'UNAUTHORIZED_ABSENCE', …same with unauthorizedAbsenceCount…} ]`; `month` = M; `countedFrom` as above (if p joined after M's last day they are not listed).
 
 **LeaveScore** for month M: requests = p's non-draft, non-withdrawn requests with `applied_on` in [Jan 1 of M's year, last day of M]; broken = those with unexcused `policyBreaks` (§7.12):
+
 - `score = calculatedScore = round(100 × (total − broken) / total)`, 100 when total = 0; `adjusted = false`;
 - `outOfPolicyRequestCount = broken`; `missingHandoverCount = 0`; `unapprovedLeaveCount = 0`;
 - `approvedDays` = working days (half day = 0.5) of APPROVED requests that fall inside M;
@@ -1184,6 +1690,7 @@ Rule: no V2 service exceeds ~400 lines; split by use case as listed. Controllers
 ### 5.2 Cross-module read services (fixed signatures so WP5 can build against stubs)
 
 `AttendanceQueryService` (exported by AttendanceModule, WP3):
+
 ```ts
 todayFor(userId: string): Promise<AttendanceDay>;
 clockEventsToday(): Promise<{ person: PersonRef; inAt: Minutes | null; outAt: Minutes | null }[]>;   // active staff
@@ -1192,7 +1699,9 @@ myDecidedCorrections(userId: string, sinceDays: number): Promise<{ id: string; d
 latestOfficeTimeChange(sinceDays: number): Promise<{ changeId: string; version: OfficeTime; startsOn: IsoDate; on: IsoDate } | null>;
 officeTimeOn(date: IsoDate): Promise<OfficeTime>;
 ```
+
 `LeaveQueryService` (exported by LeaveModule, WP4):
+
 ```ts
 decidableBy(actor: Actor): Promise<LeaveRequestItem[]>;                 // canDecideLeave true
 reviewRequestsFor(actor: Actor): Promise<LeaveRequestItem[]>;           // REJECTED + REQUESTED + above
@@ -1201,6 +1710,7 @@ myRecentRequests(userId: string, sinceDays: number): Promise<LeaveRequestItem[]>
 recentRuleChanges(sinceDays: number): Promise<{ version: number; on: IsoDate; lines: LeaveRuleChange[]; employmentTypes: (EmploymentType | null)[] }[]>;
 approvedLeaveBetween(from: IsoDate, to: IsoDate): Promise<{ userId: string; from: IsoDate; to: IsoDate; half: Half | null; type: LeaveType }[]>;
 ```
+
 AttendanceModule needs approved leave for day records: it imports `LeaveQueryService.approvedLeaveBetween` — to avoid a module cycle, `approvedLeaveBetween` is implemented in **`CoreModule`** as `ApprovedLeaveReader` (WP0 writes it; a single SQL over `leave_requests`), and both Leave and Attendance use it. AttendanceModule must not import LeaveModule; LeaveModule may import AttendanceModule only for `todayFor` (request detail profile chip). Notifications imports both.
 
 ### 5.3 Auth fixes (WP0)
@@ -1222,12 +1732,12 @@ AttendanceModule needs approved leave for day records: it imports `LeaveQuerySer
 
 All with `@nestjs/schedule` `@Cron(expr, { timeZone: 'Asia/Dhaka' })`, each body wrapped in `runExclusive(dataSource, JOB_LOCK.<NAME>, fn)` (transaction-scoped `pg_try_advisory_xact_lock`; if not acquired, skip). Each job also runs once on application bootstrap (`OnApplicationBootstrap`, after a 30 s delay) to catch up after downtime. All are idempotent.
 
-| Job | Owner | Schedule | Work |
-|---|---|---|---|
-| `award-close` | WP3 | daily 00:15 | Close the **previous** month M when (a) today ≥ the 3rd working day of the current month and (b) there is no PENDING correction dated in M, or today ≥ the 10th of the current month. For every user who was active staff at any day of M and is not OWNER: compute the award over **all** working days of M (§7.6) and `INSERT … ON CONFLICT (user_id, month) DO NOTHING`. Older unclosed months are never closed (they stay computed live). |
-| `leave-rollover` | WP4 | daily 00:20 | For the current year Y: for every active non-system FULL_TIME user without an ANNUAL `leave_year_balances` row for Y, insert `carried_days = carryOf(user, Y−1)` (§7.10), `source='ROLLOVER'`. |
-| `files-sweep` | WP0 | daily 03:00 | Delete storage objects and mark `deleted_at` for files with `attached_at IS NULL AND created_at < now() − 24h`. |
-| `notification-reads-prune` | WP5 | daily 03:30 | `DELETE FROM notification_reads WHERE read_at < now() − interval '90 days'`. |
+| Job                        | Owner | Schedule    | Work                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------------- | ----- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `award-close`              | WP3   | daily 00:15 | Close the **previous** month M when (a) today ≥ the 3rd working day of the current month and (b) there is no PENDING correction dated in M, or today ≥ the 10th of the current month. For every user who was active staff at any day of M and is not OWNER: compute the award over **all** working days of M (§7.6) and `INSERT … ON CONFLICT (user_id, month) DO NOTHING`. Older unclosed months are never closed (they stay computed live). |
+| `leave-rollover`           | WP4   | daily 00:20 | For the current year Y: for every active non-system FULL_TIME user without an ANNUAL `leave_year_balances` row for Y, insert `carried_days = carryOf(user, Y−1)` (§7.10), `source='ROLLOVER'`.                                                                                                                                                                                                                                                |
+| `files-sweep`              | WP0   | daily 03:00 | Delete storage objects and mark `deleted_at` for files with `attached_at IS NULL AND created_at < now() − 24h`.                                                                                                                                                                                                                                                                                                                               |
+| `notification-reads-prune` | WP5   | daily 03:30 | `DELETE FROM notification_reads WHERE read_at < now() − interval '90 days'`.                                                                                                                                                                                                                                                                                                                                                                  |
 
 Plus a synchronous hook (WP4): when a request with `leave_year < current year` is decided after the rollover row for `leave_year + 1` exists, recompute that row's `carried_days` (`UPDATE … SET carried_days = carryOf(...)`).
 
@@ -1235,15 +1745,15 @@ Plus a synchronous hook (WP4): when a request with `leave_year < current year` i
 
 ### 5.6 Scripts (in repo, generic; run with `pnpm --filter @repo/api exec tsx scripts/<name>.ts …`)
 
-| Script | Owner | Behaviour |
-|---|---|---|
-| `scripts/set-password.ts <email>` | WP2 | generates a random 16-char password satisfying `PASSWORD_RULE`, prints it once, sets `must_change_password = true`, revokes sessions, audits `PASSWORD_RESET_BY_SCRIPT` |
-| `scripts/set-role.ts <employee_code> <ROLE>` | WP2 | refuses a second OWNER and refuses to demote the only OWNER; audits |
-| `scripts/suspend-member.ts <employee_code> [--undo]` | WP2 | refuses if the person leads a department ("Department leads must be replaced before they can be offboarded."); sets SUSPENDED/ACTIVE; revokes sessions; audits |
-| `scripts/add-department.ts "<name>"` | WP2 | inserts an active department |
-| `scripts/load-holidays.ts <file.csv> [--replace-year YYYY]` | WP5 | CSV `date,name`; upserts active holidays; `--replace-year` deactivates that year's holidays not in the file; audits `HOLIDAYS_LOADED_BY_SCRIPT` |
-| `scripts/create-api-key.ts "<name>" <scope…>` / `revoke-api-key.ts <prefix>` | WP0 | prints the secret once |
-| `scripts/cutover/verify.sql` | WP8 | §2.4 |
+| Script                                                                       | Owner | Behaviour                                                                                                                                                               |
+| ---------------------------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/set-password.ts <email>`                                            | WP2   | generates a random 16-char password satisfying `PASSWORD_RULE`, prints it once, sets `must_change_password = true`, revokes sessions, audits `PASSWORD_RESET_BY_SCRIPT` |
+| `scripts/set-role.ts <employee_code> <ROLE>`                                 | WP2   | refuses a second OWNER and refuses to demote the only OWNER; audits                                                                                                     |
+| `scripts/suspend-member.ts <employee_code> [--undo]`                         | WP2   | refuses if the person leads a department ("Department leads must be replaced before they can be offboarded."); sets SUSPENDED/ACTIVE; revokes sessions; audits          |
+| `scripts/add-department.ts "<name>"`                                         | WP2   | inserts an active department                                                                                                                                            |
+| `scripts/load-holidays.ts <file.csv> [--replace-year YYYY]`                  | WP5   | CSV `date,name`; upserts active holidays; `--replace-year` deactivates that year's holidays not in the file; audits `HOLIDAYS_LOADED_BY_SCRIPT`                         |
+| `scripts/create-api-key.ts "<name>" <scope…>` / `revoke-api-key.ts <prefix>` | WP0   | prints the secret once                                                                                                                                                  |
+| `scripts/cutover/verify.sql`                                                 | WP8   | §2.4                                                                                                                                                                    |
 
 ### 5.7 Environment changes (WP0)
 
@@ -1257,43 +1767,43 @@ Add: `FILES_DRIVER` (`r2` \| `local` \| `memory`; default `local` in development
 
 The role prefix of the prototype hash disappears (the role comes from the session). Routes are lazy (`React.lazy`) per page. Unknown paths and pages the user may not open redirect to `/dashboard` (`app.js:27`).
 
-| Prototype route | V2 path | Page file (owner) | Access (§3.2) | Prototype source |
-|---|---|---|---|---|
-| `#/login` | `/login` | `features/auth/login-page.tsx` (WP1) | public | `screens.js:107-109` |
-| `{r}/dashboard` | `/dashboard` (also `/`) | `features/dashboard/dashboard-page.tsx` (WP5) | all | `screens.js:31-35`, `home.js:49-73`, `attendance.js:120-126` |
-| `{r}/attendance` | `/attendance` | `features/attendance/my-attendance-page.tsx` (WP3) | all | `attendance.js:128-130` |
-| `{r}/teamattendance` | `/team-attendance` | `features/attendance/team-attendance-page.tsx` (WP3) | `canSeeTeamAttendance` | `attendance.js:97-118` |
-| `{r}/teamattendance` + tab time | `/team-attendance/office-time` | `features/attendance/office-time-page.tsx` (WP3) | `canEditOfficeTime` | `time.js:21-68` |
-| `{r}/leaves` | `/leaves` | `features/leave/my-leave-page.tsx` (WP4) | `canApplyLeave` | `leave.js:71-83` |
-| `{r}/leaves/apply` | `/leaves/apply` | same component, `applying` mode | `canApplyLeave` | `leave.js:79-81`, tasky.css `.applying` |
-| `{r}/team` | `/team` | `features/leave/leave-queue-page.tsx` (WP4) | `canSeeLeaveQueue` | `leave.js:84-92` |
-| `{r}/team/rules` | `/team/rules` (`?at=limits\|notes` scrolls) | `features/leave/leave-rules-page.tsx` (WP4) | `canManage` | `rules.js:38-73` |
-| `{r}/team/{id}` | `/team/:requestId` | `features/leave/leave-request-page.tsx` (WP4) | `canViewLeaveRequest` (404 → "Request not found") | `leave.js:110-126` |
-| `{r}/workforce` | `/workforce` | `features/people/team-members-page.tsx` (WP2) | `canViewMembers` | `people.js:22-31`, `45-48` |
-| `{r}/workforce/new` | `/workforce/new` | `features/people/member-form-page.tsx` (WP2) | `canAddMember` | `people.js:61-115` |
-| `{r}/workforce/new?id=` | `/workforce/:id/edit` | same component | `canEditMember` (else "You can't edit {name}") | `people.js:61-115` |
-| `{r}/workforce/{id}` | `/workforce/:id` | `features/people/member-detail-page.tsx` (WP2) | `canViewMembers` | `people.js:33-44` |
-| `{r}/calendar` | `/calendar` | `features/calendar/calendar-page.tsx` (WP5) | all | `screens.js:57-85`, `mobile.js:18-35` |
-| `{r}/profile` | `/profile` | `features/profile/profile-page.tsx` (WP2) | all | `screens.js:95-102` |
-| `#/screens`, payroll, announcements | — | not built | | |
+| Prototype route                     | V2 path                                     | Page file (owner)                                    | Access (§3.2)                                     | Prototype source                                             |
+| ----------------------------------- | ------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
+| `#/login`                           | `/login`                                    | `features/auth/login-page.tsx` (WP1)                 | public                                            | `screens.js:107-109`                                         |
+| `{r}/dashboard`                     | `/dashboard` (also `/`)                     | `features/dashboard/dashboard-page.tsx` (WP5)        | all                                               | `screens.js:31-35`, `home.js:49-73`, `attendance.js:120-126` |
+| `{r}/attendance`                    | `/attendance`                               | `features/attendance/my-attendance-page.tsx` (WP3)   | all                                               | `attendance.js:128-130`                                      |
+| `{r}/teamattendance`                | `/team-attendance`                          | `features/attendance/team-attendance-page.tsx` (WP3) | `canSeeTeamAttendance`                            | `attendance.js:97-118`                                       |
+| `{r}/teamattendance` + tab time     | `/team-attendance/office-time`              | `features/attendance/office-time-page.tsx` (WP3)     | `canEditOfficeTime`                               | `time.js:21-68`                                              |
+| `{r}/leaves`                        | `/leaves`                                   | `features/leave/my-leave-page.tsx` (WP4)             | `canApplyLeave`                                   | `leave.js:71-83`                                             |
+| `{r}/leaves/apply`                  | `/leaves/apply`                             | same component, `applying` mode                      | `canApplyLeave`                                   | `leave.js:79-81`, tasky.css `.applying`                      |
+| `{r}/team`                          | `/team`                                     | `features/leave/leave-queue-page.tsx` (WP4)          | `canSeeLeaveQueue`                                | `leave.js:84-92`                                             |
+| `{r}/team/rules`                    | `/team/rules` (`?at=limits\|notes` scrolls) | `features/leave/leave-rules-page.tsx` (WP4)          | `canManage`                                       | `rules.js:38-73`                                             |
+| `{r}/team/{id}`                     | `/team/:requestId`                          | `features/leave/leave-request-page.tsx` (WP4)        | `canViewLeaveRequest` (404 → "Request not found") | `leave.js:110-126`                                           |
+| `{r}/workforce`                     | `/workforce`                                | `features/people/team-members-page.tsx` (WP2)        | `canViewMembers`                                  | `people.js:22-31`, `45-48`                                   |
+| `{r}/workforce/new`                 | `/workforce/new`                            | `features/people/member-form-page.tsx` (WP2)         | `canAddMember`                                    | `people.js:61-115`                                           |
+| `{r}/workforce/new?id=`             | `/workforce/:id/edit`                       | same component                                       | `canEditMember` (else "You can't edit {name}")    | `people.js:61-115`                                           |
+| `{r}/workforce/{id}`                | `/workforce/:id`                            | `features/people/member-detail-page.tsx` (WP2)       | `canViewMembers`                                  | `people.js:33-44`                                            |
+| `{r}/calendar`                      | `/calendar`                                 | `features/calendar/calendar-page.tsx` (WP5)          | all                                               | `screens.js:57-85`, `mobile.js:18-35`                        |
+| `{r}/profile`                       | `/profile`                                  | `features/profile/profile-page.tsx` (WP2)            | all                                               | `screens.js:95-102`                                          |
+| `#/screens`, payroll, announcements | —                                           | not built                                            |                                                   |                                                              |
 
 **Dialogs** stay URL-driven with the prototype's `?d=` parameter so deep links work (`app.js:42-43`). `app/dialog-host.tsx` (WP1) reads `d` and lazy-loads the component from a fixed path; each dialog re-checks its own access and renders nothing if not allowed.
 
-| `?d=` | Params | Component file (owner) | Opened from | Source |
-|---|---|---|---|---|
-| `find` | — | `features/search/search-dialog.tsx` (WP5) | topbar | `topbar.js:35-37` |
-| `notes` | — | `features/notifications/notifications-dialog.tsx` (WP5) | topbar | `topbar.js:26-29` |
-| `details` | `id` (event) | `features/calendar/event-details-dialog.tsx` (WP5) | calendar, notifications | `screens.js:129-132` |
-| `kind` | `id` = annual\|casual\|sick\|leave\|event\|holiday | `features/calendar/kind-dialog.tsx` (WP5) | calendar legend | `screens.js:124-128` |
-| `event` | `id?` | `features/calendar/event-dialog.tsx` (WP5) | calendar | `screens.js:133-136` |
-| `correct` | `id` = date | `features/attendance/correction-dialog.tsx` (WP3) | dashboard, My Attendance | `attendance.js:134-139` |
-| `fixyes` / `fixno` | `id` = correction | `features/attendance/review-correction-dialog.tsx` (WP3) | Team attendance | `attendance.js:148-152` |
-| `attexc` | `id` = `userId\|date` | `features/attendance/attendance-exception-dialog.tsx` (WP3) | histories | `attendance.js:142-146` |
-| `summary` | — | `features/leave/leave-summary-dialog.tsx` (WP4) | leave form submit | `leave.js:146-153` |
-| `policy` | — | `features/leave/leave-policy-dialog.tsx` (WP4) | leave form | `leave.js:137-145` |
-| `approve` / `reject` | (request from path) | `features/leave/decide-leave-dialog.tsx` (WP4) | `/team/:id` | `screens.js:144-152` |
-| `excuse` | `id` = request | `features/leave/excuse-dialog.tsx` (WP4) | My Leave, queue | `leave.js:132-135` |
-| `lead` | `id` = departmentId | `features/people/lead-dialog.tsx` (WP2) | Team members | `people.js:49-53` |
+| `?d=`                | Params                                             | Component file (owner)                                      | Opened from              | Source                  |
+| -------------------- | -------------------------------------------------- | ----------------------------------------------------------- | ------------------------ | ----------------------- |
+| `find`               | —                                                  | `features/search/search-dialog.tsx` (WP5)                   | topbar                   | `topbar.js:35-37`       |
+| `notes`              | —                                                  | `features/notifications/notifications-dialog.tsx` (WP5)     | topbar                   | `topbar.js:26-29`       |
+| `details`            | `id` (event)                                       | `features/calendar/event-details-dialog.tsx` (WP5)          | calendar, notifications  | `screens.js:129-132`    |
+| `kind`               | `id` = annual\|casual\|sick\|leave\|event\|holiday | `features/calendar/kind-dialog.tsx` (WP5)                   | calendar legend          | `screens.js:124-128`    |
+| `event`              | `id?`                                              | `features/calendar/event-dialog.tsx` (WP5)                  | calendar                 | `screens.js:133-136`    |
+| `correct`            | `id` = date                                        | `features/attendance/correction-dialog.tsx` (WP3)           | dashboard, My Attendance | `attendance.js:134-139` |
+| `fixyes` / `fixno`   | `id` = correction                                  | `features/attendance/review-correction-dialog.tsx` (WP3)    | Team attendance          | `attendance.js:148-152` |
+| `attexc`             | `id` = `userId\|date`                              | `features/attendance/attendance-exception-dialog.tsx` (WP3) | histories                | `attendance.js:142-146` |
+| `summary`            | —                                                  | `features/leave/leave-summary-dialog.tsx` (WP4)             | leave form submit        | `leave.js:146-153`      |
+| `policy`             | —                                                  | `features/leave/leave-policy-dialog.tsx` (WP4)              | leave form               | `leave.js:137-145`      |
+| `approve` / `reject` | (request from path)                                | `features/leave/decide-leave-dialog.tsx` (WP4)              | `/team/:id`              | `screens.js:144-152`    |
+| `excuse`             | `id` = request                                     | `features/leave/excuse-dialog.tsx` (WP4)                    | My Leave, queue          | `leave.js:132-135`      |
+| `lead`               | `id` = departmentId                                | `features/people/lead-dialog.tsx` (WP2)                     | Team members             | `people.js:49-53`       |
 
 Confirmations (`ask()`, `screens.js:153-156`) are not URL-driven: `useConfirm()` from the design system returns a promise.
 
@@ -1317,28 +1827,28 @@ Confirmations (`ask()`, `screens.js:153-156`) are not URL-driven: `useConfirm()`
 
 **Components** (one file each, props mirror the prototype helper they replace):
 
-| File | Mirrors | Notes |
-|---|---|---|
-| `icons.tsx` | `icons.js`, `ic()` | path map copied verbatim; plus award trophy/medal (`award.js:3-6`) |
-| `button.tsx` | `btn()` `ui.js:110` | `cls` variants: `pri`, `danger`, `sm`, `lg`; renders `<Link>` when `href` |
-| `chip.tsx` | `chip()`, `CHIP` `ui.js:107-108` | kinds ok/warn/bad/info/neutral |
-| `call.tsx` | `call()` `ui.js:109` | |
-| `card.tsx` | `card()` `ui.js:111` | header title + right slot + className |
-| `kpi.tsx`, `meter.tsx`, `pill.tsx`, `keys.tsx` | `charts.js:41-45`, `leave.js:12` | meter parts carry tooltip attributes |
-| `tooltip.tsx` | `charts.js:90-103` | one global tooltip mounted in the shell |
-| `table.tsx` | `table()` `ui.js:112` + `labelTables()` `mobile.js:3-16` | adds `data-label`, ARIA roles, `none` class on empty cells; `cardsOnPhone={false}` for `.workf`/`.astable` |
-| `field.tsx` | `field()` `ui.js:118-126` | label, "(optional)", help, `role=alert` error, unit box (`ui.js:115-116`) |
-| `select.tsx` | `select.js` | wraps a native select; listbox popup, keyboard, type-ahead, flip/shrink logic; `filter` variant (`fsel`, `selsm`) |
-| `date-picker.tsx` | `datepicker.js` | Monday-first grid, `min`, range highlight between sibling `from`/`to`, holiday names in aria-label (holidays via `lib/holidays.ts` `useHolidays()` → `GET /calendar/holidays`), "Select date" placeholder |
-| `time-picker.tsx` | `timepicker.js` | typed input + hour/minute/AM-PM columns, Now, Done; `parseTime` from `@repo/domain`; "Enter a time like 8:40 AM." |
-| `radio.tsx`, `checkbox.tsx`, `segmented.tsx`, `utabs.tsx`, `breadcrumb.tsx`, `page-head.tsx`, `empty.tsx`, `datebox.tsx` | `.radio`, `.check`, `.seg`, `.utabs`, `.crumb`, `.head`, `.empty`, `.datebox` | |
-| `dialog.tsx` | `dialog()` `ui.js:127` | `role=dialog`, close button, footer slot, `wide`, sub-title; bottom sheet on phones via CSS |
-| `confirm.tsx` | `confirm` dialog `screens.js:153-156` | `useConfirm({title,text,yes,cls})` |
-| `toast.tsx` | `toast()` `ui.js:129` | single toast, 4 s, `role=status aria-live=polite` |
-| `avatar.tsx`, `who.tsx` | `av()`, `who()` `ui.js:105-106` | photo from `/api/v1/files/:avatarFileId`, else initials (drop a leading "Md "; first letter of first and last word) with tint `p{hash(id) % 6}`; sizes xs/default/lg |
-| `month-grid.tsx` | calendar grids `screens.js:66-85`, `charts.js:62-70` | Sunday-first, `off`/`out`/`today`/`hol`/`req` classes, cell render prop |
-| `phone-calendar.tsx` | `phoneCal()` `mobile.js:18-25` | dot grid + selected-day list |
-| `file-input.tsx` | file fields in `leave.js:59-60` | uploads immediately via `uploadFile()`; shows "Attached: {name}. Choose a file to replace it."; validates type/size client-side with the same messages as the server |
+| File                                                                                                                     | Mirrors                                                                       | Notes                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `icons.tsx`                                                                                                              | `icons.js`, `ic()`                                                            | path map copied verbatim; plus award trophy/medal (`award.js:3-6`)                                                                                                                                        |
+| `button.tsx`                                                                                                             | `btn()` `ui.js:110`                                                           | `cls` variants: `pri`, `danger`, `sm`, `lg`; renders `<Link>` when `href`                                                                                                                                 |
+| `chip.tsx`                                                                                                               | `chip()`, `CHIP` `ui.js:107-108`                                              | kinds ok/warn/bad/info/neutral                                                                                                                                                                            |
+| `call.tsx`                                                                                                               | `call()` `ui.js:109`                                                          |                                                                                                                                                                                                           |
+| `card.tsx`                                                                                                               | `card()` `ui.js:111`                                                          | header title + right slot + className                                                                                                                                                                     |
+| `kpi.tsx`, `meter.tsx`, `pill.tsx`, `keys.tsx`                                                                           | `charts.js:41-45`, `leave.js:12`                                              | meter parts carry tooltip attributes                                                                                                                                                                      |
+| `tooltip.tsx`                                                                                                            | `charts.js:90-103`                                                            | one global tooltip mounted in the shell                                                                                                                                                                   |
+| `table.tsx`                                                                                                              | `table()` `ui.js:112` + `labelTables()` `mobile.js:3-16`                      | adds `data-label`, ARIA roles, `none` class on empty cells; `cardsOnPhone={false}` for `.workf`/`.astable`                                                                                                |
+| `field.tsx`                                                                                                              | `field()` `ui.js:118-126`                                                     | label, "(optional)", help, `role=alert` error, unit box (`ui.js:115-116`)                                                                                                                                 |
+| `select.tsx`                                                                                                             | `select.js`                                                                   | wraps a native select; listbox popup, keyboard, type-ahead, flip/shrink logic; `filter` variant (`fsel`, `selsm`)                                                                                         |
+| `date-picker.tsx`                                                                                                        | `datepicker.js`                                                               | Monday-first grid, `min`, range highlight between sibling `from`/`to`, holiday names in aria-label (holidays via `lib/holidays.ts` `useHolidays()` → `GET /calendar/holidays`), "Select date" placeholder |
+| `time-picker.tsx`                                                                                                        | `timepicker.js`                                                               | typed input + hour/minute/AM-PM columns, Now, Done; `parseTime` from `@repo/domain`; "Enter a time like 8:40 AM."                                                                                         |
+| `radio.tsx`, `checkbox.tsx`, `segmented.tsx`, `utabs.tsx`, `breadcrumb.tsx`, `page-head.tsx`, `empty.tsx`, `datebox.tsx` | `.radio`, `.check`, `.seg`, `.utabs`, `.crumb`, `.head`, `.empty`, `.datebox` |                                                                                                                                                                                                           |
+| `dialog.tsx`                                                                                                             | `dialog()` `ui.js:127`                                                        | `role=dialog`, close button, footer slot, `wide`, sub-title; bottom sheet on phones via CSS                                                                                                               |
+| `confirm.tsx`                                                                                                            | `confirm` dialog `screens.js:153-156`                                         | `useConfirm({title,text,yes,cls})`                                                                                                                                                                        |
+| `toast.tsx`                                                                                                              | `toast()` `ui.js:129`                                                         | single toast, 4 s, `role=status aria-live=polite`                                                                                                                                                         |
+| `avatar.tsx`, `who.tsx`                                                                                                  | `av()`, `who()` `ui.js:105-106`                                               | photo from `/api/v1/files/:avatarFileId`, else initials (drop a leading "Md "; first letter of first and last word) with tint `p{hash(id) % 6}`; sizes xs/default/lg                                      |
+| `month-grid.tsx`                                                                                                         | calendar grids `screens.js:66-85`, `charts.js:62-70`                          | Sunday-first, `off`/`out`/`today`/`hol`/`req` classes, cell render prop                                                                                                                                   |
+| `phone-calendar.tsx`                                                                                                     | `phoneCal()` `mobile.js:18-25`                                                | dot grid + selected-day list                                                                                                                                                                              |
+| `file-input.tsx`                                                                                                         | file fields in `leave.js:59-60`                                               | uploads immediately via `uploadFile()`; shows "Attached: {name}. Choose a file to replace it."; validates type/size client-side with the same messages as the server                                      |
 
 Form fields integrate with react-hook-form through `Controller`; validation messages are the prototype strings (`ui.js:136-138`: "This field is required.", "Enter a valid email address.", "Enter a time like 8:40 AM.").
 
@@ -1362,7 +1872,7 @@ Breakpoints are the prototype's: ≤ 1023 px sidebar becomes a drawer (`.navopen
 
 ## 7. Business rules
 
-Every function below lives in `@repo/domain` (file named in brackets) unless marked *server*. "Port" means: copy the prototype logic and string templates literally, then apply the listed changes. Names: `Name(type)` = `Annual | Casual | Sick | Maternity | Paternity | Bereavement | Wedding | Leave without pay`; `typeLabel(type)` = `Leave without pay` for UNPAID, else `${Name(type)} leave` (D14). `period(type)` = `probation` | `internship`; `Period(type)` = `Probation` | `Internship`.
+Every function below lives in `@repo/domain` (file named in brackets) unless marked _server_. "Port" means: copy the prototype logic and string templates literally, then apply the listed changes. Names: `Name(type)` = `Annual | Casual | Sick | Maternity | Paternity | Bereavement | Wedding | Leave without pay`; `typeLabel(type)` = `Leave without pay` for UNPAID, else `${Name(type)} leave` (D14). `period(type)` = `probation` | `internship`; `Period(type)` = `Probation` | `Internship`.
 
 ### 7.1 Time and days [`time.ts`, `format.ts`]
 
@@ -1422,6 +1932,7 @@ Table cells (`attendance.js:83`, `117`): Clock in `clock(in)` or "None"; Clock o
 **7.6.3 Member overview** (`attendance.js:48-56`) for a chosen month: Attendance score (as 7.6.1 over the month's days, "No data" when none), Late days, Leave taken (`dayLabel`, approved leave working days inside the month; half = 0.5), Award: owner → "None"; current month → live award, note "On track, month not over" when not None, label "Award this month"; past month → stored `monthly_awards` if present, else computed live; label "Award". Display names "Perfect Attendant" / "Time Champion" / "None".
 
 **7.6.4 Award (D3)** [`attendance/award.ts`], port of `award.js:9-17` with renamed outcomes:
+
 - Inputs: the month's working days up to today (`MONTH_DAYS`) for the live view, or all working days of the month for closing; `L` = limit of `officeTimeOn(today)` (closing: of the month's last day).
 - `late` = count isLate; `over` = any bad; `gap` = any day `< today` with status none and result ≠ NOT_EMPLOYED (closing: any such day in the month).
 - `award = (over || gap || late > L) ? 'NONE' : late === 0 ? 'PERFECT_ATTENDANT' : 'TIME_CHAMPION'`.
@@ -1474,29 +1985,30 @@ Table cells (`attendance.js:83`, `117`): Clock in `clock(in)` or "None"; Clock o
 **Draft**: one per user. "Save as draft" → `PUT /leave/draft`, toast "Draft saved"; "Discard" → `DELETE`, toast "Draft discarded". The form loads the draft on open.
 
 **Submit**: client validation (`app.js:152-158`): end ≥ start ("End date must be on or after the start date." on `to`); `reqDays > 0` unless MATERNITY ("These dates are all weekends or public holidays." on `from`); attachment image/PDF ≤ 5 MB ("Attach an image or a PDF." / "The file is larger than 5 MB."). Then open `?d=summary` (Leave summary dialog, `leave.js:146-153`: type, range + urgency, total, Days breakdown (first 12 + `${k} more working days`), not-counted line or "All selected days are working days.", Reason/Handover/Medical certificate/Attachment sections with "Edit", checks; buttons Cancel / Back and edit / **Apply**). Apply → `POST /leave/requests`; the server re-validates everything and:
+
 - `days = reqDays`, `leave_year = year(from)`, `applied_on = today`;
 - if `noApproval` (below) → `APPROVED`, `auto_approved = true`, `final_at = now`, `rules_version_id = current`; toast "Sick leave recorded. No approval needed.";
 - else `status = firstStatus(requester, leadOfDept)` (§3.2); toast `Request sent to ${sentTo}` (lead's full name for PENDING_MANAGER, else `finalBy(requester)`);
 - deletes the draft; navigates to `/leaves`.
-Submission takes `pg_advisory_xact_lock(hashtext(user_id))` so balance/overlap checks are consistent.
+  Submission takes `pg_advisory_xact_lock(hashtext(user_id))` so balance/overlap checks are consistent.
 
 **noApproval** (port `ui.js:67-76`): eligible type (`trial ? CASUAL+SICKNESS : SICK`); `0 < n ≤ sickFree`; `balance[type].left − pending ≥ n`; no day of the request already covered by another of the user's sick requests (`isSick = SICK or CASUAL+SICKNESS`, status not REJECTED/WITHDRAWN/DRAFT); `n + run(back) + run(forward) ≤ sickFree`, where runs step over off days through adjacent sick days (cap 60).
 
 **Statuses and transitions:**
 
-| From | Action | Who (§3.2) | To / effects | Toast |
-|---|---|---|---|---|
-| — | submit (auto) | system | APPROVED, auto | "Sick leave recorded. No approval needed." |
-| — | submit | requester | PENDING_MANAGER or PENDING_FINAL | `Request sent to ${sentTo}` |
-| PENDING_MANAGER | approve | lead | PENDING_FINAL; `manager_*` = APPROVED, note or "Approved by the line manager." | `Approved and sent to ${finalBy(requester)}` |
-| PENDING_MANAGER | reject (reason) | lead | REJECTED; `manager_decision = REJECTED`, `manager_note = reason`; `rules_version_id = current` | "Leave rejected" |
-| PENDING_FINAL | approve (note / exception reason) | above | APPROVED; `final_*`; `rules_version_id = current` | "Leave approved" |
-| PENDING_FINAL | reject (reason) | above | REJECTED; `final_*`; `rules_version_id = current` | "Leave rejected" |
-| PENDING_* | withdraw (confirm) | requester | WITHDRAWN, `withdrawn_at` | "Request withdrawn" |
-| REJECTED, review null | ask for review | requester | `review_state = REQUESTED` | `Review requested from ${finalBy(requester)}` |
-| REJECTED + REQUESTED | keep rejected | above | `review_state = KEPT` | "Decision kept, review closed" |
-| REJECTED + REQUESTED | reopen | above | PENDING_FINAL, `review_state = REOPENED`, `final_*` cleared (previous decision kept in the audit log) | "Request reopened for a decision" |
-| lead replaced | — | system | the new lead's own PENDING_MANAGER → PENDING_FINAL | — |
+| From                  | Action                            | Who (§3.2) | To / effects                                                                                          | Toast                                         |
+| --------------------- | --------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| —                     | submit (auto)                     | system     | APPROVED, auto                                                                                        | "Sick leave recorded. No approval needed."    |
+| —                     | submit                            | requester  | PENDING_MANAGER or PENDING_FINAL                                                                      | `Request sent to ${sentTo}`                   |
+| PENDING_MANAGER       | approve                           | lead       | PENDING_FINAL; `manager_*` = APPROVED, note or "Approved by the line manager."                        | `Approved and sent to ${finalBy(requester)}`  |
+| PENDING_MANAGER       | reject (reason)                   | lead       | REJECTED; `manager_decision = REJECTED`, `manager_note = reason`; `rules_version_id = current`        | "Leave rejected"                              |
+| PENDING_FINAL         | approve (note / exception reason) | above      | APPROVED; `final_*`; `rules_version_id = current`                                                     | "Leave approved"                              |
+| PENDING_FINAL         | reject (reason)                   | above      | REJECTED; `final_*`; `rules_version_id = current`                                                     | "Leave rejected"                              |
+| PENDING_*             | withdraw (confirm)                | requester  | WITHDRAWN, `withdrawn_at`                                                                             | "Request withdrawn"                           |
+| REJECTED, review null | ask for review                    | requester  | `review_state = REQUESTED`                                                                            | `Review requested from ${finalBy(requester)}` |
+| REJECTED + REQUESTED  | keep rejected                     | above      | `review_state = KEPT`                                                                                 | "Decision kept, review closed"                |
+| REJECTED + REQUESTED  | reopen                            | above      | PENDING_FINAL, `review_state = REOPENED`, `final_*` cleared (previous decision kept in the audit log) | "Request reopened for a decision"             |
+| lead replaced         | —                                 | system     | the new lead's own PENDING_MANAGER → PENDING_FINAL                                                    | —                                             |
 
 APPROVED, WITHDRAWN and auto-approved requests never change again (no cancellation). Every transition is a conditional `UPDATE … WHERE status = <from>`; 0 rows → 409 `LEAVE_STATE_CHANGED` "This request has changed. Refresh and try again.".
 
@@ -1541,23 +2053,23 @@ Requests considered "existing" exclude DRAFT everywhere. `trial(p, date)` = the 
 
 Computed on every `GET /notifications` for the caller (active staff only; former members and system accounts never appear as subjects). Keys are deterministic; `read` = key present in `notification_reads`. "Recent" = last 30 days. Order = the order below.
 
-| Key | Kind | When shown | Title / text / when / href / CTA |
-|---|---|---|---|
-| `clock:{today}` | action | today is a working day, I have no clock-in and am not on full-day leave | "You have not clocked in" / `Clock in by ${clock(start)} to be on time.` / "Today" / `/dashboard` / "Go to dashboard" |
-| `q:{requestId}` | action | PENDING_MANAGER requests I can decide | "Team leave needs your approval" / `${firstName}, ${Name} leave, ${range}` / `fmt(applied)` / `/team/:id` / "Review" |
-| `p:{requestId}` | action | PENDING_FINAL requests I can decide | "Leave approval needed" / same / same / same / "Review" |
-| `v:{requestId}` | action | review requested and `above` | "Review requested" / `${firstName} asked for a review of a rejected request.` / "Today" / `/team/:id` / "Review" |
-| `c:{correctionId}` | action | corrections I can review | "Attendance correction" / `${firstName}, ${wd(date)}, ${clock(in)} to ${out ? clock(out) : 'now'}` (exception: `${firstName}, ${wd(date)}, Exception`) / `fmt(applied)` / `/team-attendance` / "Open" |
-| `e:{userId}:{trialEndsOn}` | action | `canManage`, trial ends within 14 days or ended (`people.js:10`), `above` | `${Period} decision needed` / `${name}, ${ended\|ends} ${fmt(ends)}` / "Today" / `/workforce/:id/edit` / "Decide" |
-| `s:{requestId}` | info | auto-approved, `to ≥ today`, not mine, requester below me or in my team | `${firstName} is on sick leave` / `${range}. No approval needed.` / `fmt(applied)` / `/team/:id` |
-| `m:{requestId}:{status}` | info | my non-draft, non-withdrawn requests updated recently | PENDING_MANAGER "Leave request sent to your line manager"; PENDING_FINAL `Leave request waiting for ${finalBy(me)}`; else `Leave request ${status lower}` / `${Name} leave, ${range}` / `fmt(applied)` / `/leaves` |
-| `cr:{correctionId}` | info | my corrections decided recently | `Attendance correction ${approved\|rejected}` / `wd(date)` / `fmt(applied)` / `/attendance` |
-| `rules:{version}` | info | `canApplyLeave`, a rule version created recently with a change for my employment type or everyone | "Leave rules updated" / first two lines (`Good to know notes changed` or `${rule}, ${before} to ${after}`) joined ". " / `fmt(on)` / `/leaves` |
-| `time:{changeId}` | info | an office-time version created recently | "Office time updated" / `${shiftText(version)} ${starts > today ? 'Starts' : 'Started'} ${fmt(starts)}.` / `fmt(on)` / `/attendance` |
-| `lead:{changeId}` | info | I became a lead recently | `You now lead ${dept}` / `Assigned by ${by ?? 'System'}. Team leave requests come to you first.` / `fmt(on)` / `/dashboard` |
-| `emp:{changeId}` | info | my employment type changed recently | `You are now ${a full time employee\|an intern\|on probation}` / `Changed by ${by}. Your leave balance is updated.` / `fmt(on)` / `/leaves` |
-| `ev:{eventId}` | info | events starting today .. today+4 visible to me | `${title}` / `${wd(start)}, ${timeText}` / "Upcoming" / `/calendar?d=details&id=` |
-| `in:{userId}:{today}` / `out:{userId}:{today}` | info | every other active staff member who clocked in / out today (D11, no time) | `${fullName} clocked in` / `${fullName} clocked out`; text = department name; "Today"; `/dashboard` |
+| Key                                            | Kind   | When shown                                                                                        | Title / text / when / href / CTA                                                                                                                                                                                   |
+| ---------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `clock:{today}`                                | action | today is a working day, I have no clock-in and am not on full-day leave                           | "You have not clocked in" / `Clock in by ${clock(start)} to be on time.` / "Today" / `/dashboard` / "Go to dashboard"                                                                                              |
+| `q:{requestId}`                                | action | PENDING_MANAGER requests I can decide                                                             | "Team leave needs your approval" / `${firstName}, ${Name} leave, ${range}` / `fmt(applied)` / `/team/:id` / "Review"                                                                                               |
+| `p:{requestId}`                                | action | PENDING_FINAL requests I can decide                                                               | "Leave approval needed" / same / same / same / "Review"                                                                                                                                                            |
+| `v:{requestId}`                                | action | review requested and `above`                                                                      | "Review requested" / `${firstName} asked for a review of a rejected request.` / "Today" / `/team/:id` / "Review"                                                                                                   |
+| `c:{correctionId}`                             | action | corrections I can review                                                                          | "Attendance correction" / `${firstName}, ${wd(date)}, ${clock(in)} to ${out ? clock(out) : 'now'}` (exception: `${firstName}, ${wd(date)}, Exception`) / `fmt(applied)` / `/team-attendance` / "Open"              |
+| `e:{userId}:{trialEndsOn}`                     | action | `canManage`, trial ends within 14 days or ended (`people.js:10`), `above`                         | `${Period} decision needed` / `${name}, ${ended\|ends} ${fmt(ends)}` / "Today" / `/workforce/:id/edit` / "Decide"                                                                                                  |
+| `s:{requestId}`                                | info   | auto-approved, `to ≥ today`, not mine, requester below me or in my team                           | `${firstName} is on sick leave` / `${range}. No approval needed.` / `fmt(applied)` / `/team/:id`                                                                                                                   |
+| `m:{requestId}:{status}`                       | info   | my non-draft, non-withdrawn requests updated recently                                             | PENDING_MANAGER "Leave request sent to your line manager"; PENDING_FINAL `Leave request waiting for ${finalBy(me)}`; else `Leave request ${status lower}` / `${Name} leave, ${range}` / `fmt(applied)` / `/leaves` |
+| `cr:{correctionId}`                            | info   | my corrections decided recently                                                                   | `Attendance correction ${approved\|rejected}` / `wd(date)` / `fmt(applied)` / `/attendance`                                                                                                                        |
+| `rules:{version}`                              | info   | `canApplyLeave`, a rule version created recently with a change for my employment type or everyone | "Leave rules updated" / first two lines (`Good to know notes changed` or `${rule}, ${before} to ${after}`) joined ". " / `fmt(on)` / `/leaves`                                                                     |
+| `time:{changeId}`                              | info   | an office-time version created recently                                                           | "Office time updated" / `${shiftText(version)} ${starts > today ? 'Starts' : 'Started'} ${fmt(starts)}.` / `fmt(on)` / `/attendance`                                                                               |
+| `lead:{changeId}`                              | info   | I became a lead recently                                                                          | `You now lead ${dept}` / `Assigned by ${by ?? 'System'}. Team leave requests come to you first.` / `fmt(on)` / `/dashboard`                                                                                        |
+| `emp:{changeId}`                               | info   | my employment type changed recently                                                               | `You are now ${a full time employee\|an intern\|on probation}` / `Changed by ${by}. Your leave balance is updated.` / `fmt(on)` / `/leaves`                                                                        |
+| `ev:{eventId}`                                 | info   | events starting today .. today+4 visible to me                                                    | `${title}` / `${wd(start)}, ${timeText}` / "Upcoming" / `/calendar?d=details&id=`                                                                                                                                  |
+| `in:{userId}:{today}` / `out:{userId}:{today}` | info   | every other active staff member who clocked in / out today (D11, no time)                         | `${fullName} clocked in` / `${fullName} clocked out`; text = department name; "Today"; `/dashboard`                                                                                                                |
 
 `firstName` = first word of the full name after dropping a leading "Md " (`topbar.js:5`, `ui.js:105`). Panel (`topbar.js:26-29`): title "Notifications", "Mark all as read" (sends all current keys), tabs All / Action (count badge) / Information, empty "No notifications". Clicking an item marks it read.
 
@@ -1595,15 +2107,15 @@ Nav counts (`app.js:31`): `team` = lead (non-manage): PENDING_MANAGER I can deci
 
 ### 7.19 Who computes what
 
-| Value | Computed by | Web may preview |
-|---|---|---|
-| Day records, late steps, KPIs, scores, awards | server (domain fns) | live clock seconds, worked minutes ticking on a live day |
-| Office-time preview line | web (domain fn) | — (server validates on save) |
-| Leave preview strip, calls, auto-approval, summary | server `POST /leave/preview` | no |
-| Balances, policy cells, checks, statuses, availability | server | no |
-| Permission flags (`canDecide`, `canEdit`, …) | server, returned on DTOs | nav/menu visibility from domain policy fns with the session actor |
-| Notifications, nav counts | server | no |
-| Formatting (dates, clock, labels) | web (domain `format.ts`) | — |
+| Value                                                  | Computed by                  | Web may preview                                                   |
+| ------------------------------------------------------ | ---------------------------- | ----------------------------------------------------------------- |
+| Day records, late steps, KPIs, scores, awards          | server (domain fns)          | live clock seconds, worked minutes ticking on a live day          |
+| Office-time preview line                               | web (domain fn)              | — (server validates on save)                                      |
+| Leave preview strip, calls, auto-approval, summary     | server `POST /leave/preview` | no                                                                |
+| Balances, policy cells, checks, statuses, availability | server                       | no                                                                |
+| Permission flags (`canDecide`, `canEdit`, …)           | server, returned on DTOs     | nav/menu visibility from domain policy fns with the session actor |
+| Notifications, nav counts                              | server                       | no                                                                |
+| Formatting (dates, clock, labels)                      | web (domain `format.ts`)     | —                                                                 |
 
 ---
 
@@ -1631,24 +2143,24 @@ WP8 Data-migration rehearsal: starts after WP0 (migrations), finishes after WP2�
 1. You may create/modify/delete **only** files under the paths your WP owns (tables below). Everything else is read-only for you.
 2. Shared files have exactly one owner:
 
-| Shared file | Owner | Rule for others |
-|---|---|---|
-| `apps/api/src/app.module.ts` | WP0 | final after WP0 (already imports every V2 module); never edit |
-| `apps/api/src/database/entities/index.ts`, all entity files | WP0 | an extra column = a new migration + entity change requested in the hand-off; WP0's reviewer applies it |
-| `apps/api/src/database/migrations/*` existing files | WP0 | never edit; add a new file with a real timestamp if unavoidable, named `<ts>-<WP><Change>.ts` |
-| `apps/api/src/{common,config}/**`, `apps/api/src/modules/{core,auth,files,api-keys,audit,health,settings}/**`, `apps/api/test/support/**`, `apps/api/vitest*.config.mts` | WP0 | read-only |
-| `apps/api/test/<domain>/**` (integration tests) | the domain WP (`people`, `attendance`, `leave`, `calendar`, `notifications`); WP7 owns `apps/api/test/authz/**` | |
-| `packages/types/src/index.ts`, `common.ts`, `auth.ts`, `api-keys.ts`, `files.ts`, `integration.ts` | WP0 | read-only |
-| `packages/types/src/<domain>.ts` | the domain WP (§4.1) | additive changes only |
-| `packages/domain/src/index.ts` (barrel lists every domain file from day one), `time.ts`, `format.ts`, `policy.ts` | WP0 | read-only; a missing helper is added inside your own domain folder |
-| `packages/domain/src/attendance/**` | WP3 | |
-| `packages/domain/src/leave/**` | WP4 | |
-| `pnpm-workspace.yaml` catalog, every `package.json` | WP0 (adds all V2 deps up front); WP6 removes dead deps | others request in hand-off |
-| `apps/web/src/app/**` (router, routes, dialog host, shell, nav, tab bar), `apps/web/src/design/**`, `apps/web/src/styles/**`, `apps/web/src/lib/**`, `apps/web/src/features/auth/**` | WP1 | read-only |
-| page/dialog placeholder files listed in §6.1 | created empty by WP1 (default export rendering `null`), then owned by the domain WP named there | the domain WP replaces the placeholder content; never rename the file |
-| `.github/workflows/ci.yml` | WP0 (integration DB service); WP7 adds the `e2e` job | |
-| `.github/workflows/cd.yml`, `deploy/**`, `compose.yaml` | WP0 | |
-| `docs/v2/**` | the coordinator | WPs write hand-off notes to `docs/v2/handoff/<WP>.md` (own file only) |
+| Shared file                                                                                                                                                                          | Owner                                                                                                           | Rule for others                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `apps/api/src/app.module.ts`                                                                                                                                                         | WP0                                                                                                             | final after WP0 (already imports every V2 module); never edit                                          |
+| `apps/api/src/database/entities/index.ts`, all entity files                                                                                                                          | WP0                                                                                                             | an extra column = a new migration + entity change requested in the hand-off; WP0's reviewer applies it |
+| `apps/api/src/database/migrations/*` existing files                                                                                                                                  | WP0                                                                                                             | never edit; add a new file with a real timestamp if unavoidable, named `<ts>-<WP><Change>.ts`          |
+| `apps/api/src/{common,config}/**`, `apps/api/src/modules/{core,auth,files,api-keys,audit,health,settings}/**`, `apps/api/test/support/**`, `apps/api/vitest*.config.mts`             | WP0                                                                                                             | read-only                                                                                              |
+| `apps/api/test/<domain>/**` (integration tests)                                                                                                                                      | the domain WP (`people`, `attendance`, `leave`, `calendar`, `notifications`); WP7 owns `apps/api/test/authz/**` |                                                                                                        |
+| `packages/types/src/index.ts`, `common.ts`, `auth.ts`, `api-keys.ts`, `files.ts`, `integration.ts`                                                                                   | WP0                                                                                                             | read-only                                                                                              |
+| `packages/types/src/<domain>.ts`                                                                                                                                                     | the domain WP (§4.1)                                                                                            | additive changes only                                                                                  |
+| `packages/domain/src/index.ts` (barrel lists every domain file from day one), `time.ts`, `format.ts`, `policy.ts`                                                                    | WP0                                                                                                             | read-only; a missing helper is added inside your own domain folder                                     |
+| `packages/domain/src/attendance/**`                                                                                                                                                  | WP3                                                                                                             |                                                                                                        |
+| `packages/domain/src/leave/**`                                                                                                                                                       | WP4                                                                                                             |                                                                                                        |
+| `pnpm-workspace.yaml` catalog, every `package.json`                                                                                                                                  | WP0 (adds all V2 deps up front); WP6 removes dead deps                                                          | others request in hand-off                                                                             |
+| `apps/web/src/app/**` (router, routes, dialog host, shell, nav, tab bar), `apps/web/src/design/**`, `apps/web/src/styles/**`, `apps/web/src/lib/**`, `apps/web/src/features/auth/**` | WP1                                                                                                             | read-only                                                                                              |
+| page/dialog placeholder files listed in §6.1                                                                                                                                         | created empty by WP1 (default export rendering `null`), then owned by the domain WP named there                 | the domain WP replaces the placeholder content; never rename the file                                  |
+| `.github/workflows/ci.yml`                                                                                                                                                           | WP0 (integration DB service); WP7 adds the `e2e` job                                                            |                                                                                                        |
+| `.github/workflows/cd.yml`, `deploy/**`, `compose.yaml`                                                                                                                              | WP0                                                                                                             |                                                                                                        |
+| `docs/v2/**`                                                                                                                                                                         | the coordinator                                                                                                 | WPs write hand-off notes to `docs/v2/handoff/<WP>.md` (own file only)                                  |
 
 3. Cross-domain UI reuse goes through each feature's `index.ts` (its public surface). Import other features only via `features/<x>/index.ts`; never deep-import. Surfaces that must exist (stubbed by WP1, implemented by the owner):
    - `features/attendance/index.ts` (WP3): `ClockCard`, `DayResultChip`, `AttendanceHistoryCard`, `useTodayStatus`, `useAttendanceMonth`, `useWorkforce`, `useWorkforceClock`.
@@ -1739,7 +2251,7 @@ Release DoD (coordinator): all WPs merged; WP8 rehearsal report shows every §2.
 
 ## 10. Open risks and items not decided
 
-1. **Integration consumer fields.** The external client is assumed to read the frozen shape only. V2 changes the *meaning* of `score` (attendance: on-time percentage instead of 100 − penalties; leave: % of requests that followed policy, year-to-date) and sets all deductions/`pointsEach` to 0. If the consumer computes from `criteria`, its numbers change. `employee.employeeId` keeps returning the archived HR number so the consumer can still key on it. Confirm with the consumer before cut-over.
+1. **Integration consumer fields.** The external client is assumed to read the frozen shape only. V2 changes the _meaning_ of `score` (attendance: on-time percentage instead of 100 − penalties; leave: % of requests that followed policy, year-to-date) and sets all deductions/`pointsEach` to 0. If the consumer computes from `criteria`, its numbers change. `employee.employeeId` keeps returning the archived HR number so the consumer can still key on it. Confirm with the consumer before cut-over.
 2. **2026 opening balances (resolved).** V1 `calculateEntitlement` (`leave-entitlement.service.ts`) already grants the whole-year entitlement (eligibility start → 31 Dec), so freezing V1 figures at cut-over loses no accrual. No top-up needed.
 3. **Award names are swapped relative to the prototype (D3).** The decision text says "Time Champion = up to 2 allowed late arrivals"; this spec reads it as 1..L late (0 late = Perfect Attendant) and keeps the prototype's other disqualifiers (any arrival after the latest time, any missed working day). Confirm.
 4. **Event delete.** DECISIONS 17 says HR can delete events after confirming, but the prototype has no delete control and Round 2's rule says not to build it. This spec does not build it (DB-only via `cancelled_at`). Confirm.

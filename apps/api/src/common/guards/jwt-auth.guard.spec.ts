@@ -1,17 +1,13 @@
-import { type ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { type ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 
 import type { ApiKeyService } from '../../modules/api-keys/api-key.service';
 import type { TokenService } from '../../modules/auth/token.service';
+import type { DirectoryService } from '../../modules/core/directory.service';
 import type { RequestUser } from '../types/request-user';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
-/**
- * Only the branch that tells a key from a session is covered here. Session verification
- * itself is `TokenService`'s and has its own tests; what this guard adds is the decision of
- * which verifier a credential goes to, and that it never goes to both.
- */
 function buildContext(request: Partial<Request>): { context: ExecutionContext; request: Request } {
   const full = { headers: {}, cookies: {}, ...request } as Request;
 
@@ -30,7 +26,10 @@ function buildContext(request: Partial<Request>): { context: ExecutionContext; r
 
 function buildGuard(): {
   guard: JwtAuthGuard;
-  tokens: { verifyAccessToken: ReturnType<typeof vi.fn> };
+  tokens: {
+    verifyAccessToken: ReturnType<typeof vi.fn>;
+    loadLiveSessionForFamily: ReturnType<typeof vi.fn>;
+  };
   apiKeys: { authenticate: ReturnType<typeof vi.fn> };
 } {
   const reflector = new Reflector();
@@ -40,7 +39,7 @@ function buildGuard(): {
     verifyAccessToken: vi.fn(() => Promise.reject(new UnauthorizedException('bad jwt'))),
     loadLiveSessionForFamily: vi.fn(),
   };
-  const principal = { id: 'key', apiKeyId: 'key', permissions: [] } as unknown as RequestUser;
+  const principal: RequestUser = { kind: 'apiKey', id: 'key', apiKeyId: 'key', scopes: [] };
   const apiKeys = { authenticate: vi.fn(() => Promise.resolve(principal)) };
 
   return {
@@ -48,6 +47,9 @@ function buildGuard(): {
       reflector,
       tokens as unknown as TokenService,
       apiKeys as unknown as ApiKeyService,
+      {
+        departmentLedBy: vi.fn(() => Promise.resolve({ id: 'dept-1' })),
+      } as unknown as DirectoryService,
     ),
     tokens,
     apiKeys,
@@ -67,7 +69,7 @@ describe('JwtAuthGuard with API keys', () => {
       'hrms_ak_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG',
     );
     expect(tokens.verifyAccessToken).not.toHaveBeenCalled();
-    expect(request.user?.apiKeyId).toBe('key');
+    expect(request.user).toMatchObject({ kind: 'apiKey', apiKeyId: 'key' });
   });
 
   it('sends anything else to the JWT verifier', async () => {
@@ -95,6 +97,64 @@ describe('JwtAuthGuard with API keys', () => {
   it('still demands a credential', async () => {
     const { guard } = buildGuard();
     const { context } = buildContext({});
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
+
+describe('JwtAuthGuard with sessions', () => {
+  const user = {
+    id: 'user-1',
+    role: 'EMPLOYEE',
+    status: 'ACTIVE',
+    departmentId: 'dept-1',
+    employmentType: 'FULL_TIME',
+    isSystemAccount: false,
+    mustChangePassword: false,
+    passwordHash: 'hash',
+  };
+
+  function withSession(overrides: Record<string, unknown>) {
+    const built = buildGuard();
+    built.tokens.verifyAccessToken.mockResolvedValue({
+      sub: 'user-1',
+      sid: 'sess-1',
+      fid: 'fam-1',
+    });
+    built.tokens.loadLiveSessionForFamily.mockResolvedValue({ user: { ...user, ...overrides } });
+    return built;
+  }
+
+  it('builds the user principal from the row, including the department they lead', async () => {
+    const { guard } = withSession({});
+    const { context, request } = buildContext({ cookies: { hrms_access_token: 'jwt' } });
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(request.user).toEqual({
+      kind: 'user',
+      id: 'user-1',
+      role: 'EMPLOYEE',
+      departmentId: 'dept-1',
+      leadsDepartmentId: 'dept-1',
+      employmentType: 'FULL_TIME',
+      isSystemAccount: false,
+      mustChangePassword: false,
+      hasPassword: true,
+      sessionId: 'sess-1',
+    });
+  });
+
+  it('refuses a suspended account', async () => {
+    const { guard } = withSession({ status: 'SUSPENDED' });
+    const { context } = buildContext({ cookies: { hrms_access_token: 'jwt' } });
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('refuses a token whose session no longer exists', async () => {
+    const { guard, tokens } = withSession({});
+    tokens.loadLiveSessionForFamily.mockResolvedValue(null);
+    const { context } = buildContext({ cookies: { hrms_access_token: 'jwt' } });
 
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
   });

@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
+import type { Application } from 'express';
 import helmet from 'helmet';
 
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from './modules/auth/auth.constants';
@@ -13,6 +14,12 @@ import { validationExceptionFactory } from './common/validation/validation-excep
 export function configureApplication(app: INestApplication): void {
   const config = app.get(ConfigService<Environment, true>);
   const prefix = config.get('API_PREFIX', { infer: true });
+
+  // req.ip (throttling, sessions) must be the client, not the reverse proxy.
+  (app.getHttpAdapter().getInstance() as Application).set(
+    'trust proxy',
+    config.get('TRUST_PROXY_HOPS', { infer: true }),
+  );
 
   app.enableCors({
     // Credentials plus an explicit origin allowlist. Combined with SameSite cookies this

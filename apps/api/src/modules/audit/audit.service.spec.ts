@@ -1,4 +1,4 @@
-import { AuditAction, AuditService } from './audit.service';
+import { AuditService } from './audit.service';
 
 interface Saved {
   actorUserId: string | null;
@@ -47,7 +47,7 @@ describe('writing the audit trail', () => {
 
     await service.record({
       actorUserId: 'admin-1',
-      action: AuditAction.LEAVE_APPROVED,
+      action: 'LEAVE_APPROVED',
       entityType: 'leave_request',
       entityId: 'req-1',
       oldValues: { status: 'PENDING' },
@@ -73,8 +73,8 @@ describe('writing the audit trail', () => {
 
     await service.record({
       actorUserId: null,
-      action: AuditAction.ORGANIZATION_UPDATED,
-      entityType: 'organization_settings',
+      action: 'V2_CUTOVER',
+      entityType: 'system',
     });
 
     expect(loose[0]).toMatchObject({ entityId: null, oldValues: null, newValues: null });
@@ -88,7 +88,7 @@ describe('writing the audit trail', () => {
     const { service, loose, transactional, manager } = harnessFor();
 
     await service.record(
-      { actorUserId: 'hr-1', action: AuditAction.LEAVE_REJECTED, entityType: 'leave_request' },
+      { actorUserId: 'hr-1', action: 'LEAVE_REJECTED', entityType: 'leave_request' },
       manager as never,
     );
 
@@ -103,7 +103,7 @@ describe('writing the audit trail', () => {
     await expect(
       service.record({
         actorUserId: 'admin-1',
-        action: AuditAction.EMPLOYEE_UPDATED,
+        action: 'MEMBER_UPDATED',
         entityType: 'user',
       }),
     ).resolves.toBeUndefined();
@@ -120,7 +120,7 @@ describe('writing the audit trail', () => {
 
     await expect(
       service.record(
-        { actorUserId: 'admin-1', action: AuditAction.EMPLOYEE_DELETED, entityType: 'user' },
+        { actorUserId: 'admin-1', action: 'MEMBER_UPDATED', entityType: 'user' },
         manager as never,
       ),
     ).rejects.toThrow('audit table is gone');

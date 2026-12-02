@@ -2,14 +2,13 @@ import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
+import type { Role } from '@repo/types';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { IsNull, LessThan, MoreThan, Repository } from 'typeorm';
+import { IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
 
 import type { Environment } from '../../config/environment';
 import { SessionEntity } from '../../database/entities';
 import type { User } from '../../database/entities';
-import type { Role } from '../../database/enums';
-import { UserStatus } from '../../database/enums';
 import { AuthErrorCode } from './auth.constants';
 
 /** Claims carried by the access token. */
@@ -126,7 +125,7 @@ export class TokenService {
       });
     }
 
-    if (session.user.status !== UserStatus.ACTIVE) {
+    if (session.user.status !== 'ACTIVE') {
       await this.revokeAllForUser(session.userId);
       throw new UnauthorizedException({
         code: AuthErrorCode.ACCOUNT_SUSPENDED,
@@ -169,6 +168,17 @@ export class TokenService {
     return this.revokeWhere({ userId });
   }
 
+  /** Revokes every live session of a user except the family of `keepSessionId`. */
+  async revokeOthers(userId: string, keepSessionId: string): Promise<number> {
+    const keep = await this.sessions.findOne({ where: { id: keepSessionId, userId } });
+    const result = await this.sessions.update(
+      { userId, revokedAt: IsNull(), ...(keep ? { familyId: Not(keep.familyId) } : {}) },
+      { revokedAt: new Date() },
+    );
+
+    return result.affected ?? 0;
+  }
+
   /**
    * Loads the live session for an access token's family together with its user, in a
    * single indexed query.
@@ -180,19 +190,7 @@ export class TokenService {
     return this.sessions.findOne({
       where: { familyId, revokedAt: IsNull(), expiresAt: MoreThan(new Date()) },
       order: { createdAt: 'DESC' },
-      // The department and designation names appear beside the user on nearly every
-      // screen, so they are loaded with the principal rather than fetched per request. The
-      // permission overrides are what the guard resolves access from, and there are only
-      // ever a handful per person, so they ride along too -- as do the people who report to
-      // them, because managing anybody confers the capability to decide their leave.
-      relations: {
-        user: {
-          department: true,
-          designation: true,
-          permissionOverrides: true,
-          reports: true,
-        },
-      },
+      relations: { user: true },
     });
   }
 

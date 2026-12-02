@@ -2,17 +2,11 @@ import {
   Column,
   CreateDateColumn,
   Entity,
-  OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 
-import { UserEntity } from './user.entity';
-
-/**
- * Deactivated rather than deleted: historical attendance and leave records reference the
- * department a person belonged to, and removing the row would erase that meaning.
- */
+/** SPEC §1.2. V2 lists only active departments. */
 @Entity({ name: 'departments' })
 export class DepartmentEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -27,12 +21,13 @@ export class DepartmentEntity {
   @Column({ type: 'boolean', default: true })
   isActive!: boolean;
 
+  /** A person leads at most one department (`uq_departments_lead`). */
+  @Column({ type: 'uuid', nullable: true })
+  leadUserId!: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt!: Date;
-
-  @OneToMany(() => UserEntity, (user) => user.department)
-  users!: UserEntity[];
 }

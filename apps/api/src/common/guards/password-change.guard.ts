@@ -44,7 +44,7 @@ export class PasswordChangeGuard implements CanActivate {
 
     // No user means an unauthenticated route that is not marked public; `JwtAuthGuard` has
     // already dealt with that, so there is nothing for this guard to decide.
-    if (!user?.mustChangePassword) {
+    if (user?.kind !== 'user' || !user.mustChangePassword) {
       return true;
     }
 
