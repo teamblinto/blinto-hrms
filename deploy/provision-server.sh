@@ -125,7 +125,7 @@ echo "== CI key, pinned to a forced command =="
 # `restrict` drops port, agent and X11 forwarding and pty allocation. The forced
 # command means this key cannot run anything but the deploy entrypoint, whatever
 # the client asks for; the request arrives as $SSH_ORIGINAL_COMMAND and is
-# matched against a three-item allowlist.
+# matched against a four-item allowlist.
 {
   echo "# GitHub Actions CD. Forced command: this key can only invoke the deploy entrypoint."
   printf 'restrict,command="/usr/local/bin/blinto-hrms-deploy" %s\n' "$(cat "$CI_PUBKEY")"

@@ -28,6 +28,10 @@ export class ApiError extends Error {
   }
 }
 
+/** Toast text for a failed action: the API's message, else a generic retry line. */
+export const errorText = (cause: unknown): string =>
+  cause instanceof ApiError ? cause.message : 'Something went wrong. Try again.';
+
 export type QueryParams = Record<string, string | number | boolean | undefined>;
 
 export interface RequestOptions {

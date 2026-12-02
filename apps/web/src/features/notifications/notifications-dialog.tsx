@@ -10,13 +10,15 @@ import { DialogFrame } from '@/design/dialog';
 import { Empty } from '@/design/empty';
 import { Icon, type IconName } from '@/design/icons';
 import { UTabs } from '@/design/utabs';
-import { apiRequest } from '@/lib/api-client';
+import { useToast } from '@/design/toast-context';
+import { apiRequest, errorText } from '@/lib/api-client';
 
 type Tab = '' | 'action' | 'info';
 
 /** Marks keys read at once in the shared cache (the bell's dot follows), then saves them. */
 function useMarkRead() {
   const client = useQueryClient();
+  const toast = useToast();
 
   return useMutation({
     mutationFn: (keys: string[]) =>
@@ -31,6 +33,9 @@ function useMarkRead() {
         const items = old.items.map((n) => (read.has(n.key) ? { ...n, read: true } : n));
         return { ...old, items, unread: items.filter((n) => !n.read).length };
       });
+    },
+    onError: (cause) => {
+      toast(errorText(cause));
     },
     onSettled: () => client.invalidateQueries({ queryKey: NOTIFICATIONS_KEY }),
   });

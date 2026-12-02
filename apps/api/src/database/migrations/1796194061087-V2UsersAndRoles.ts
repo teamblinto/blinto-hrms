@@ -38,13 +38,38 @@ export class V2UsersAndRoles1796194061087 implements MigrationInterface {
         ADD COLUMN IF NOT EXISTS job_title varchar(150),
         ADD COLUMN IF NOT EXISTS avatar_file_id uuid`);
 
+    // Originals of the two in-place backfills below (4, 10), so down() can put them back
+    // exactly. Dropped by down(); harmless after go-live.
+    await queryRunner.query(`
+      CREATE TABLE IF NOT EXISTS migration_t1_users_original (
+        user_id uuid PRIMARY KEY,
+        joined_on_backfilled boolean NOT NULL,
+        email varchar NOT NULL)`);
+    await queryRunner.query(`
+      INSERT INTO migration_t1_users_original (user_id, joined_on_backfilled, email)
+      SELECT id, joined_on IS NULL, email FROM users WHERE joined_on IS NULL OR email <> lower(email)
+      ON CONFLICT (user_id) DO NOTHING`);
+
     // 4. joined_on.
     await queryRunner.query(
       `UPDATE users SET joined_on = (created_at AT TIME ZONE ${TZ})::date WHERE joined_on IS NULL`,
     );
     await queryRunner.query(`ALTER TABLE users ALTER COLUMN joined_on SET NOT NULL`);
 
-    // 5. employment_type from the V1 employee type name.
+    // 5. employment_type from the V1 employee type name (SPEC §2.3). A name outside the map
+    // needs a human decision, so it stops the migration instead of becoming FULL_TIME.
+    await queryRunner.query(`
+      DO $$
+      DECLARE unmapped text;
+      BEGIN
+        SELECT string_agg(DISTINCT et.name, ', ') INTO unmapped
+          FROM users u JOIN employee_types et ON et.id = u.employee_type_id
+         WHERE lower(regexp_replace(et.name, '[^a-z]', '', 'gi')) NOT IN
+               ('fulltime', 'probation', 'intern', 'internship', 'contractual', 'contract', 'parttime');
+        IF unmapped IS NOT NULL THEN
+          RAISE EXCEPTION 'V1 employee type(s) not in the SPEC 2.3 map: %', unmapped;
+        END IF;
+      END $$`);
     await queryRunner.query(`
       UPDATE users u SET employment_type = CASE lower(regexp_replace(et.name, '[^a-z]', '', 'gi'))
           WHEN 'probation' THEN 'PROBATION'
@@ -108,12 +133,21 @@ export class V2UsersAndRoles1796194061087 implements MigrationInterface {
     );
   }
 
-  /** Rehearsal only. Lossy: OWNER becomes ADMIN; lower-cased emails and backfilled values stay. */
+  /**
+   * Rehearsal only. Lossy: OWNER becomes ADMIN; backfilled employee codes stay. Backfilled
+   * joined_on values and lower-cased emails are put back from migration_t1_users_original.
+   */
   public async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`DROP INDEX IF EXISTS ix_users_active`);
     await queryRunner.query(`DROP INDEX IF EXISTS uq_users_email_lower`);
     await queryRunner.query(`ALTER TABLE users ALTER COLUMN employee_code DROP NOT NULL`);
     await queryRunner.query(`ALTER TABLE users ALTER COLUMN joined_on DROP NOT NULL`);
+    await queryRunner.query(`
+      UPDATE users u
+         SET joined_on = CASE WHEN o.joined_on_backfilled THEN NULL ELSE u.joined_on END,
+             email = o.email
+        FROM migration_t1_users_original o WHERE o.user_id = u.id`);
+    await queryRunner.query(`DROP TABLE IF EXISTS migration_t1_users_original`);
     await queryRunner.query(`
       ALTER TABLE users
         DROP CONSTRAINT IF EXISTS chk_users_trial_ends_on,

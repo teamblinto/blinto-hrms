@@ -1,6 +1,6 @@
 import type { LeaveRequestItem, OfficeTime, PersonRef, Role } from '@repo/types';
 
-import { buildNotifications, firstName, type NotificationInput } from './notification-items';
+import { buildNotifications, type NotificationInput } from './notification-items';
 
 const TODAY = '2026-12-02'; // a Wednesday
 
@@ -90,11 +90,6 @@ describe('buildNotifications (§7.14)', () => {
     expect(buildNotifications(input())).toEqual([]);
   });
 
-  it('drops a leading "Md " for first names', () => {
-    expect(firstName('Md Ana Rahman')).toBe('Ana');
-    expect(firstName('Ben Karim')).toBe('Ben');
-  });
-
   it('reminds me to clock in only when the service says so', () => {
     const [item] = buildNotifications(input({ clockInBy: 510 }));
 
@@ -130,7 +125,7 @@ describe('buildNotifications (§7.14)', () => {
       expect.objectContaining({
         key: 'q:r1',
         title: 'Team leave needs your approval',
-        text: 'Ana, Annual leave, Dec 10 to Dec 11, 2026',
+        text: 'Md Ana Rahman, Annual leave, Dec 10 to Dec 11, 2026',
         when: 'Dec 1, 2026',
         href: '/team/r1',
         cta: 'Review',
@@ -138,7 +133,7 @@ describe('buildNotifications (§7.14)', () => {
       expect.objectContaining({
         key: 'p:r2',
         title: 'Leave approval needed',
-        text: 'Ben, Leave without pay, Dec 3, 2026, AM',
+        text: 'Ben Karim, Leave without pay, Dec 3, 2026, AM',
       }),
     ]);
   });
@@ -189,9 +184,9 @@ describe('buildNotifications (§7.14)', () => {
     );
 
     expect(items.map((n) => [n.key, n.text])).toEqual([
-      ['v:r9', 'Ana asked for a review of a rejected request.'],
-      ['c:c1', 'Ben, Tue, Dec 1, 9:00 AM to now'],
-      ['c:c2', 'Ana, Mon, Nov 30, Exception'],
+      ['v:r9', 'Md Ana Rahman asked for a review of a rejected request.'],
+      ['c:c1', 'Ben Karim, Tue, Dec 1, 9:00 AM to now'],
+      ['c:c2', 'Md Ana Rahman, Mon, Nov 30, Exception'],
     ]);
   });
 
@@ -255,11 +250,26 @@ describe('buildNotifications (§7.14)', () => {
       expect.objectContaining({
         key: 's:s1',
         kind: 'info',
-        title: 'Ana is on sick leave',
+        title: 'Md Ana Rahman is on sick leave', // full name, topbar.js:5
         text: 'Dec 2, 2026. No approval needed.',
         cta: null,
       }),
     ]);
+  });
+
+  it('puts trial decisions after sick leave and my correction results (topbar.js:12-16)', () => {
+    const due = person('ana', 'Ana Rahman', 'EMPLOYEE', {
+      employmentType: 'PROBATION',
+      trialEndsOn: '2026-12-10',
+    });
+    expect(
+      keys({
+        trials: [due],
+        autoSick: [request('s1', ben, { type: 'SICK', to: TODAY, autoApproved: true })],
+        myCorrections: [{ id: 'x', date: '2026-12-01', status: 'APPROVED', appliedOn: TODAY }],
+        activeIds: new Set(['me', 'ana', 'ben']),
+      }),
+    ).toEqual(['s:s1', 'cr:x', 'e:ana:2026-12-10']);
   });
 
   it('tracks my own requests by status and skips drafts and withdrawals', () => {
@@ -398,9 +408,9 @@ describe('buildNotifications (§7.14)', () => {
 
     expect(items.map((n) => [n.key, n.title, n.text, n.when])).toEqual([
       ['ev:ev1', 'Town hall', 'Thu, Dec 3, All day', 'Upcoming'],
-      [`in:ana:${TODAY}`, 'Md Ana Rahman clocked in', 'Design', 'Today'],
-      [`in:ben:${TODAY}`, 'Ben Karim clocked in', 'Design', 'Today'],
-      [`out:ana:${TODAY}`, 'Md Ana Rahman clocked out', 'Design', 'Today'],
+      [`in:ana:${TODAY}`, 'Md Ana Rahman clocked in', '', 'Today'],
+      [`in:ben:${TODAY}`, 'Ben Karim clocked in', '', 'Today'],
+      [`out:ana:${TODAY}`, 'Md Ana Rahman clocked out', '', 'Today'],
     ]);
     expect(items.some((n) => /\d:\d\d/.test(n.text + n.title))).toBe(false);
   });

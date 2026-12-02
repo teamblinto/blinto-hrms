@@ -7,8 +7,8 @@ import {
   balance,
   canDecideLeave,
   canManage,
+  canOpenLeaveRequest,
   canSeeLeaveQueue,
-  canViewLeaveRequest,
   canViewPersonRecords,
   isLeadOf,
   isPendingStatus,
@@ -91,7 +91,10 @@ export class LeaveQueryService {
     const world = await this.worlds.load();
     const leadOnly = !canManage(actor);
     const staff = staffOn(world, world.today);
-    const people = leadOnly ? staff.filter((u) => isLeadOf(actor, subjectOf(u))) : staff;
+    // A lead's team includes people who have not joined yet (`myTeam`, data.js:53).
+    const people = leadOnly
+      ? [...world.users.values()].filter((u) => isActiveUser(u) && isLeadOf(actor, subjectOf(u)))
+      : staff;
     const ids = new Set(people.map((u) => u.id));
     const all = [...world.entities.values()].filter(
       (e) =>
@@ -136,7 +139,7 @@ export class LeaveQueryService {
     const world = await this.worlds.load();
     const e = world.entities.get(id);
     const user = e && world.users.get(e.userId);
-    if (!e || !user || !canViewLeaveRequest(actor, e, subjectOf(user))) {
+    if (!e || !user || !canOpenLeaveRequest(actor, subjectOf(user))) {
       throw new NotFoundException(NOT_FOUND);
     }
     return this.views.detail(world, actor, e);
@@ -172,7 +175,8 @@ export class LeaveQueryService {
     if (focus) {
       const e = world.entities.get(focus);
       const user = e && world.users.get(e.userId);
-      if (!e || !user || !canViewLeaveRequest(actor, e, subjectOf(user))) {
+      // Colleagues' leave types and statuses: never for someone who only applied (home.js:4).
+      if (!e || !user || !canOpenLeaveRequest(actor, subjectOf(user))) {
         throw new NotFoundException(NOT_FOUND);
       }
       m ??= e.startDate.slice(0, 7);

@@ -15,12 +15,17 @@ import {
   employmentLocked,
 } from '@repo/domain';
 import type { MemberDetail, MemberListItem, PersonRef } from '@repo/types';
-import { DataSource, type EntityManager, Repository } from 'typeorm';
+import { DataSource, type EntityManager, IsNull, Repository } from 'typeorm';
 
 import { FORBIDDEN, NOT_FOUND } from '../../common/actor';
 import { databaseErrorConstraint } from '../../database/database-error';
 import { nextEmployeeCode } from '../../database/employee-code';
-import { DepartmentEntity, EmploymentTypeChangeEntity, UserEntity } from '../../database/entities';
+import {
+  DepartmentEntity,
+  EmploymentTypeChangeEntity,
+  SessionEntity,
+  UserEntity,
+} from '../../database/entities';
 import { AuditService } from '../audit/audit.service';
 import { DirectoryService, fullNameOf, personRef, subjectOf } from '../core/directory.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
@@ -198,11 +203,24 @@ export class PeopleService {
         await this.assertDepartment(manager, dto.departmentId);
       }
 
-      if (dto.email !== user.email.toLowerCase()) {
+      const emailChanged = dto.email !== user.email.toLowerCase();
+      if (emailChanged) {
         await this.assertEmailFree(manager, dto.email, user.id);
       }
 
       const before = snapshot(user);
+      // ENGINEERING H1: a new address never inherits the old Google link, and when someone
+      // else changes it, the member's sessions end.
+      const unlinked = emailChanged && user.googleSub !== null;
+      if (emailChanged) user.googleSub = null;
+      const revoked =
+        emailChanged && actor.id !== user.id
+          ? ((
+              await manager
+                .getRepository(SessionEntity)
+                .update({ userId: user.id, revokedAt: IsNull() }, { revokedAt: new Date() })
+            ).affected ?? 0)
+          : 0;
       Object.assign(user, {
         ...splitFullName(dto.fullName),
         email: dto.email,
@@ -271,7 +289,10 @@ export class PeopleService {
             entityType: 'user',
             entityId: user.id,
             oldValues: changed.old,
-            newValues: changed.new,
+            newValues: {
+              ...changed.new,
+              ...(emailChanged ? { googleUnlinked: unlinked, sessionsRevoked: revoked } : {}),
+            },
           },
           manager,
         );

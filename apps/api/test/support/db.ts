@@ -26,9 +26,23 @@ export function serverUrl(): URL {
   return new URL(raw);
 }
 
-export async function withAdminClient<T>(fn: (client: Client) => Promise<T>): Promise<T> {
+/** Connects, retrying a reset or refused connection a few times (the server is busy cloning). */
+async function connectAdmin(attempt = 1): Promise<Client> {
   const client = new Client({ connectionString: serverUrl().toString() });
-  await client.connect();
+
+  try {
+    await client.connect();
+    return client;
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (attempt >= 5 || (code !== 'ECONNRESET' && code !== 'ECONNREFUSED')) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+    return connectAdmin(attempt + 1);
+  }
+}
+
+export async function withAdminClient<T>(fn: (client: Client) => Promise<T>): Promise<T> {
+  const client = await connectAdmin();
 
   try {
     return await fn(client);

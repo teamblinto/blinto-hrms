@@ -37,8 +37,12 @@ describe('Dialog (ui.js:127, app.js:106-115)', () => {
     expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
     await user.tab({ shift: true });
     expect(screen.getByRole('button', { name: 'Save event' })).toHaveFocus();
+    const shellEscape = vi.fn();
+    document.addEventListener('keydown', shellEscape);
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(shellEscape).not.toHaveBeenCalled(); // the shell's drawer/menu handler (app.js:108)
+    document.removeEventListener('keydown', shellEscape);
     document.getElementById('root')?.remove();
   });
 

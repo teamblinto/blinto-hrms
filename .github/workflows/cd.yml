@@ -2,6 +2,11 @@
 # Production delivery. Runs only for `main`: quality gate, then images, then a
 # deployment that verifies itself and rolls back on its own if it cannot.
 #
+# Schema migrations never run from here unattended: the server refuses a deploy
+# with pending migrations unless the operator named the newest one in the
+# server's .env (ALLOW_SCHEMA_MIGRATIONS), which this pipeline cannot write.
+# Deploys without migrations stay fully automatic. See deploy/README.md.
+#
 # The stages are deliberately separate jobs so that a red lint or a failing
 # test costs seconds and never reaches the registry, let alone the server.
 # ----------------------------------------------------------------------------
@@ -270,6 +275,7 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Deploy
+        id: deploy
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
@@ -293,12 +299,19 @@ jobs:
             -o UserKnownHostsFile=~/.ssh/known_hosts \
             -o ConnectTimeout=20 \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "deploy ${API_IMAGE} ${WEB_IMAGE} ${GITHUB_SHA}"
+            "deploy ${API_IMAGE} ${WEB_IMAGE} ${GITHUB_SHA}" | tee deploy.log
+          # An operator-held migration (HOLD_API_AFTER_MIGRATE) succeeds with the API
+          # deliberately stopped; the operator starts it after the cut-over.
+          if grep -q 'API HELD' deploy.log; then
+            echo "held=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=API held::Schema migrated; the API stays stopped until the operator runs 'start'."
+          fi
 
       # Independent confirmation from outside the server. The deploy script has
       # already checked from the inside; this proves DNS, TLS and the public
       # route work for a real client, and fails the run if they do not.
       - name: Verify public endpoint
+        if: steps.deploy.outputs.held != 'true'
         env:
           # Committed value wins. `vars.PUBLIC_ORIGIN` is still read, but only to notice that
           # it disagrees and say so -- a stale variable should be reported and cleaned up,

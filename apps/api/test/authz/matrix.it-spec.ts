@@ -397,7 +397,7 @@ const ROWS: Row[] = [
   {
     name: "GET /leave/requests/:id (emp's request)",
     call: (w) => get(`/api/v1/leave/requests/${w.empRequestId}`),
-    allow: ['emp', ...EMP_VIEWERS],
+    allow: EMP_VIEWERS, // C1: HR-family and the Design lead only
     deny: 404,
   },
   {
@@ -408,7 +408,7 @@ const ROWS: Row[] = [
   {
     name: "GET /leave/team-calendar?focus= (emp's request)",
     call: (w) => get(`/api/v1/leave/team-calendar?month=2027-03&focus=${w.empRequestId}`),
-    allow: ['emp', ...EMP_VIEWERS],
+    allow: EMP_VIEWERS, // C1: HR-family and the Design lead only
     deny: 404,
   },
   { name: 'GET /leave/draft', call: () => get('/api/v1/leave/draft'), allow: 'everyone' },

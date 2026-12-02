@@ -114,3 +114,28 @@ describe('V2 infrastructure settings', () => {
     expect(validateEnvironment(base({ TRUST_PROXY_HOPS: '2' })).TRUST_PROXY_HOPS).toBe(2);
   });
 });
+
+describe('GOOGLE_ALLOWED_DOMAINS', () => {
+  it('is empty (no restriction) when absent or blank', () => {
+    expect(validateEnvironment(base()).GOOGLE_ALLOWED_DOMAINS).toEqual([]);
+    expect(
+      validateEnvironment(base({ GOOGLE_ALLOWED_DOMAINS: ' ' })).GOOGLE_ALLOWED_DOMAINS,
+    ).toEqual([]);
+  });
+
+  it('splits, trims and lower-cases the list', () => {
+    expect(
+      validateEnvironment(base({ GOOGLE_ALLOWED_DOMAINS: ' Blinto.co, example.org ' }))
+        .GOOGLE_ALLOWED_DOMAINS,
+    ).toEqual(['blinto.co', 'example.org']);
+  });
+
+  it('refuses something that is not a domain', () => {
+    expect(() => validateEnvironment(base({ GOOGLE_ALLOWED_DOMAINS: 'blinto' }))).toThrow(
+      /GOOGLE_ALLOWED_DOMAINS/,
+    );
+    expect(() => validateEnvironment(base({ GOOGLE_ALLOWED_DOMAINS: '@blinto.co' }))).toThrow(
+      /GOOGLE_ALLOWED_DOMAINS/,
+    );
+  });
+});

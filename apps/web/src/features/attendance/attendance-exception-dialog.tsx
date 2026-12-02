@@ -10,7 +10,7 @@ import { Field, Textarea } from '@/design/field';
 import { FileField } from '@/design/file-field';
 import { MESSAGES } from '@/design/messages';
 import { useToast } from '@/design/toast-context';
-import { ApiError } from '@/lib/api-client';
+import { ApiError, errorText } from '@/lib/api-client';
 
 import { useAttendanceMonth, useMarkException } from './api';
 import { inText } from './format';
@@ -30,7 +30,8 @@ export default function AttendanceExceptionDialog({
   const [error, setError] = useState('');
 
   if (!month || !day?.canMarkException) return null;
-  const label = RESULT_LABEL[day.result];
+  // The record's own label (`a.label`, attendance.js:145), before the month's count turns it into "Late".
+  const label = RESULT_LABEL[day.result === 'LATE' ? 'LATE_ALLOWANCE' : day.result];
 
   const submit = async () => {
     if (!reason.trim()) return setError(MESSAGES.required);
@@ -47,7 +48,7 @@ export default function AttendanceExceptionDialog({
       const field = err instanceof ApiError ? err.fieldError('reason') : undefined;
       if (field) setError(field);
       else {
-        toast(err instanceof ApiError ? err.message : 'Something went wrong. Try again.');
+        toast(errorText(err));
         onClose();
       }
     }
@@ -107,7 +108,7 @@ export default function AttendanceExceptionDialog({
           />
         </Field>
         <p className="small">
-          Exceptions are for a verified HRMS fault, approved leave or WFH, off-site work, or a real
+          Exceptions are for a verified HRMS fault, approved leave, off-site work, or a real
           emergency.
         </p>
       </div>

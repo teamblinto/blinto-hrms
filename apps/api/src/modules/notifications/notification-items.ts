@@ -74,10 +74,6 @@ export interface NotificationInput {
   clockEvents: { person: PersonRef; inAt: Minutes | null; outAt: Minutes | null }[];
 }
 
-/** topbar.js:5, ui.js:105 */
-export const firstName = (fullName: string): string =>
-  fullName.replace(/^Md /, '').split(' ')[0] ?? fullName;
-
 /** time.js:10 */
 export const shiftText = (t: OfficeTime): string =>
   `Shift ${clock(t.start)} to ${clock(t.end)}. Late after ${clock(t.start + t.graceMinutes)}.`;
@@ -111,7 +107,7 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
     list.filter((x) => activeIds.has(x.person.id) && x.person.id !== me.id);
   const applied = (r: { appliedOn: IsoDate | null }) => (r.appliedOn ? fmt(r.appliedOn) : 'Today');
   const leaveText = (r: LeaveRequestItem) =>
-    `${firstName(r.person.fullName)}, ${typeLabel(r.type)}, ${range(r)}`;
+    `${r.person.fullName}, ${typeLabel(r.type)}, ${range(r)}`;
 
   if (input.clockInBy !== null) {
     add(
@@ -157,7 +153,7 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
       'action',
       'calendar',
       'Review requested',
-      `${firstName(r.person.fullName)} asked for a review of a rejected request.`,
+      `${r.person.fullName} asked for a review of a rejected request.`,
       'Today',
       `/team/${r.id}`,
       'Review',
@@ -173,29 +169,11 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
       'action',
       'timesheet',
       'Attendance correction',
-      `${firstName(c.person.fullName)}, ${wd(c.date)}, ${time}`,
+      `${c.person.fullName}, ${wd(c.date)}, ${time}`,
       fmt(c.appliedOn),
       '/team-attendance',
       'Open',
     );
-  }
-
-  if (canManage(me)) {
-    const due = addDays(today, TRIAL_NOTICE_DAYS);
-    for (const p of input.trials) {
-      if (p.employmentType === 'FULL_TIME' || !p.trialEndsOn || p.trialEndsOn > due) continue;
-      if (!activeIds.has(p.id) || !above(me, p)) continue;
-      add(
-        `e:${p.id}:${p.trialEndsOn}`,
-        'action',
-        'team',
-        `${Period(p.employmentType)} decision needed`,
-        `${p.fullName}, ${p.trialEndsOn < today ? 'ended' : 'ends'} ${fmt(p.trialEndsOn)}`,
-        'Today',
-        `/workforce/${p.id}/edit`,
-        'Decide',
-      );
-    }
   }
 
   for (const r of active(input.autoSick).filter((x) => x.to >= today)) {
@@ -203,7 +181,7 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
       `s:${r.id}`,
       'info',
       'calendar',
-      `${firstName(r.person.fullName)} is on sick leave`,
+      `${r.person.fullName} is on sick leave`,
       `${range(r)}. No approval needed.`,
       applied(r),
       `/team/${r.id}`,
@@ -239,6 +217,25 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
       fmt(c.appliedOn),
       '/attendance',
     );
+  }
+
+  // topbar.js:15: trial decisions come after the person's own correction results.
+  if (canManage(me)) {
+    const due = addDays(today, TRIAL_NOTICE_DAYS);
+    for (const p of input.trials) {
+      if (p.employmentType === 'FULL_TIME' || !p.trialEndsOn || p.trialEndsOn > due) continue;
+      if (!activeIds.has(p.id) || !above(me, p)) continue;
+      add(
+        `e:${p.id}:${p.trialEndsOn}`,
+        'action',
+        'team',
+        `${Period(p.employmentType)} decision needed`,
+        `${p.fullName}, ${p.trialEndsOn < today ? 'ended' : 'ends'} ${fmt(p.trialEndsOn)}`,
+        'Today',
+        `/workforce/${p.id}/edit`,
+        'Decide',
+      );
+    }
   }
 
   if (canApplyLeave(me)) {
@@ -325,7 +322,7 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
       'info',
       'clock',
       `${c.person.fullName} clocked in`,
-      c.person.departmentName ?? '',
+      '', // Round 3 item 7: the title only
       'Today',
       '/dashboard',
     );
@@ -336,7 +333,7 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
       'info',
       'clock',
       `${c.person.fullName} clocked out`,
-      c.person.departmentName ?? '',
+      '',
       'Today',
       '/dashboard',
     );

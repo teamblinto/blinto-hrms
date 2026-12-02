@@ -58,8 +58,9 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  *   telegram_team_invites      FK_97782f2e5c71346ef280596088f FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
  *   telegram_team_invites      FK_98b27c53c3dd65f1367c2f6884c FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL
  *
- * down() moves the tables back, restores the token and re-adds the saved keys `NOT VALID`
- * (live rows deleted while archived may have left dangling references; run
+ * down() moves the tables back, restores the token, re-adds the saved keys `NOT VALID` and drops
+ * `archive_v1` only if nothing else (e.g. the cut-over's `users_employee_id`) lives there. Keys
+ * come back NOT VALID because live rows deleted while archived may have left dangling references (run
  * `ALTER TABLE … VALIDATE CONSTRAINT …` after cleaning them if needed). Production rollback is
  * still the pre-migrate dump (SPEC §2.1).
  */
@@ -179,6 +180,13 @@ export class ArchiveV1Tables1796199745831 implements MigrationInterface {
       );
     }
     await queryRunner.query(`DROP TABLE archive_v1.dropped_foreign_keys`);
-    await queryRunner.query(`DROP SCHEMA archive_v1`);
+    // Only what up() created: the cut-over keeps its own tables here (archive_v1.users_employee_id),
+    // so the schema goes only when nothing else is left in it.
+    await queryRunner.query(`
+      DO $$ BEGIN
+        DROP SCHEMA archive_v1; -- RESTRICT
+      EXCEPTION WHEN dependent_objects_still_exist THEN
+        RAISE NOTICE 'archive_v1 kept: it holds objects this migration did not create';
+      END $$`);
   }
 }

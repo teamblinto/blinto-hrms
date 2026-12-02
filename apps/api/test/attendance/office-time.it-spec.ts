@@ -66,7 +66,7 @@ describe('attendance: office time (integration)', () => {
     });
   });
 
-  it('keeps one pending change: save, replace, remove (log lines cascade)', async () => {
+  it('keeps one pending change: save, replace (lines kept), remove (lines cascade)', async () => {
     const first = await put({ graceMinutes: 10, startsOn: '2026-12-14' }).expect(200);
     expect((first.body as OfficeTimeView).upcoming).toMatchObject({
       effectiveFrom: '2026-12-14',
@@ -92,10 +92,12 @@ describe('attendance: office time (integration)', () => {
     }).expect(200);
     const view = moved.body as OfficeTimeView;
     expect(view.upcoming).toMatchObject({ effectiveFrom: '2026-12-21', monthlyLateLimit: 3 });
+    // Replacing keeps the earlier lines (time.js:62-64); only "Remove change" drops them.
     expect(view.changes.map((c) => [c.setting, c.before, c.after])).toEqual([
       ['Allowed late arrivals each month', '2', '3'],
+      ['Grace period in minutes', '15 minutes', '10 minutes'],
     ]);
-    expect(await t.dataSource.getRepository(OfficeTimeChangeEntity).count()).toBe(1);
+    expect(await t.dataSource.getRepository(OfficeTimeChangeEntity).count()).toBe(2);
 
     const removed = await hr.delete('/api/v1/attendance/office-time/upcoming').expect(200);
     expect(removed.body).toMatchObject({ upcoming: null, changes: [] });

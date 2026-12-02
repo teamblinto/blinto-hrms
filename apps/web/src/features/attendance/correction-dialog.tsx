@@ -1,7 +1,6 @@
 import {
   clock,
   finalBy,
-  notEligibleMessage,
   parseTime,
   recordedText,
   toMinutes,
@@ -21,7 +20,7 @@ import { MESSAGES } from '@/design/messages';
 import { TimePicker } from '@/design/time-picker';
 import { useToast } from '@/design/toast-context';
 import { useSession } from '@/features/auth';
-import { ApiError } from '@/lib/api-client';
+import { ApiError, errorText } from '@/lib/api-client';
 import { useNowMinutes, useToday } from '@/lib/clock';
 
 import { useAttendanceMonth, useCreateCorrection, useTodayStatus } from './api';
@@ -98,10 +97,9 @@ export default function CorrectionDialog({
       if (err instanceof ApiError && err.details) {
         setErrors(Object.fromEntries(Object.entries(err.details).map(([f, m]) => [f, m[0]])));
       } else {
-        toast(
-          err instanceof ApiError && err.status === 409 ? err.message : notEligibleMessage(false),
-        );
-        onClose();
+        // The server's own reason; only a 409 (window passed, already requested) ends the dialog.
+        toast(errorText(err));
+        if (err instanceof ApiError && err.status === 409) onClose();
       }
     }
   };
@@ -166,7 +164,7 @@ export default function CorrectionDialog({
         </div>
         <div className="full" hidden={!exc}>
           <p className="small">
-            For a verified HRMS fault, approved leave or WFH, off-site work, or a real emergency. If
+            For a verified HRMS fault, approved leave, off-site work, or a real emergency. If
             approved, the day counts as on time.
           </p>
           <FileField

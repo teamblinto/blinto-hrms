@@ -27,7 +27,7 @@ import { MESSAGES } from '@/design/messages';
 import { Table } from '@/design/table';
 import { TimePicker } from '@/design/time-picker';
 import { useToast } from '@/design/toast-context';
-import { ApiError } from '@/lib/api-client';
+import { ApiError, errorText } from '@/lib/api-client';
 import { useToday } from '@/lib/clock';
 
 import { useOfficeTime, useRemoveOfficeTimeChange, useSaveOfficeTime } from './api';
@@ -116,7 +116,7 @@ function OfficeTimeForm({
     } catch (err) {
       if (err instanceof ApiError && err.details) {
         setErrors(Object.fromEntries(Object.entries(err.details).map(([f, m]) => [f, m[0]])));
-      } else toast(err instanceof ApiError ? err.message : 'Something went wrong. Try again.');
+      } else toast(errorText(err));
     }
   };
 
@@ -127,7 +127,12 @@ function OfficeTimeForm({
       yes: 'Remove change',
     });
     if (!ok) return;
-    await remove.mutateAsync();
+    try {
+      await remove.mutateAsync();
+    } catch (err) {
+      toast(errorText(err));
+      return;
+    }
     setV(initial(view.current, today));
     toast('New office time removed');
   };

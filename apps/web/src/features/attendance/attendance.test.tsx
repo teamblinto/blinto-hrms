@@ -157,6 +157,32 @@ describe('My Attendance (attendance.js:128-130)', () => {
     expect(screen.getAllByRole('link', { name: /Request a correction for/ })).toHaveLength(2);
   });
 
+  it('says "Exception approved" when HR approved a time correction as an exception', async () => {
+    stubApi({
+      '/attendance/today': today(),
+      '/attendance/users/me/month': month({
+        days: [
+          day({
+            date: '2026-12-09',
+            clockIn: 540,
+            correction: {
+              id: 'c1',
+              kind: 'TIME',
+              status: 'APPROVED',
+              requestedIn: 505,
+              requestedOut: 1020,
+              decisionNote: null,
+              approvedAsException: true,
+            },
+          }),
+        ],
+      }),
+    });
+    renderWithApp(<MyAttendancePage />);
+    expect(await screen.findByText('Exception approved')).toBeInTheDocument(); // attendance.js:82
+    expect(screen.queryByText('Corrected')).not.toBeInTheDocument();
+  });
+
   it('shows the miss tile when there is no award', async () => {
     stubApi({
       '/attendance/today': today(),
@@ -267,6 +293,22 @@ describe('dialogs', () => {
       evidenceFileId: null,
     });
     expect(screen.getByText('Correction sent to HR')).toBeInTheDocument();
+  });
+
+  it('correct: shows the server error and stays open when it is not about the window', async () => {
+    const onClose = vi.fn();
+    stubApi({ '/attendance/today': today(), '/attendance/users/me/month': month() }); // POST → 404
+    renderWithApp(
+      <CorrectionDialog d="correct" params={params({ id: '2026-12-09' })} onClose={onClose} />,
+    );
+    const out = await screen.findByLabelText(/Correct clock out/);
+    await userEvent.clear(out);
+    await userEvent.type(out, '5:10 PM');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Reason' }), 'Scanner was down.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send to HR' }));
+    expect(await screen.findByText('Not found.')).toBeInTheDocument();
+    expect(screen.queryByText(/latest 2 working days/)).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('fixyes: approves as an exception', async () => {

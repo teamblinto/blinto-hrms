@@ -125,7 +125,7 @@ describe('notifications (integration)', () => {
 
     expect(items.map((n) => [n.key, n.title, n.text, n.when])).toEqual([
       [`in:${hr.id}:${TODAY}`, 'Hana Resource clocked in', '', 'Today'],
-      [`in:${lead.id}:${TODAY}`, 'Lee Lead clocked in', 'Design', 'Today'],
+      [`in:${lead.id}:${TODAY}`, 'Lee Lead clocked in', '', 'Today'],
       [`out:${hr.id}:${TODAY}`, 'Hana Resource clocked out', '', 'Today'],
     ]);
   });
@@ -161,7 +161,7 @@ describe('notifications (integration)', () => {
       expect.objectContaining({
         key: `p:${pending.id}`,
         title: 'Leave approval needed',
-        text: 'Emma, Casual leave, Dec 8, 2026',
+        text: 'Emma Ployee, Casual leave, Dec 8, 2026',
         href: `/team/${pending.id}`,
       }),
     ]);

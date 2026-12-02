@@ -196,6 +196,25 @@ describe('TokenService', () => {
     expect([...store.rows.values()].every((row) => row.revokedAt !== null)).toBe(true);
   });
 
+  it('lets only one of two concurrent refreshes with the same token win (M1)', async () => {
+    const { service, store } = buildService();
+
+    const first = await service.issueForUser(USER, {});
+    // Both calls read the session while it is still live, then race to replace it.
+    const results = await Promise.allSettled([
+      service.rotate(first.refreshToken, {}),
+      service.rotate(first.refreshToken, {}),
+    ]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const [lost] = results.filter((r) => r.status === 'rejected');
+    expect((lost?.reason as UnauthorizedException).getResponse()).toMatchObject({
+      code: 'REFRESH_TOKEN_REUSED',
+    });
+    // The loser is treated as reuse, so no session of the family is left live.
+    expect([...store.rows.values()].filter((row) => row.revokedAt === null)).toHaveLength(0);
+  });
+
   it('rejects a token whose secret does not match the stored digest', async () => {
     const { service } = buildService();
 

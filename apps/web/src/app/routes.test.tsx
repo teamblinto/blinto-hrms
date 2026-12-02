@@ -22,6 +22,7 @@ describe('route access (SPEC §6.1)', () => {
     ['/team/rules'],
     ['/team-attendance'],
     ['/team'],
+    ['/team/3f1c2d4e-0000-4000-8000-000000000001'], // C1: no request details for employees (app.js:26-27)
     ['/nowhere'],
   ])('sends an employee from %s to the dashboard', async (path) => {
     renderWithApp(<AppRoutes />, { path });

@@ -86,7 +86,9 @@ export function DialogFrame({
       }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
+          // Only the dialog closes; the drawer and account menu stay (app.js:108).
           e.preventDefault();
+          e.stopPropagation();
           onClose();
           return;
         }

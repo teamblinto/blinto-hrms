@@ -218,6 +218,69 @@ describe('My Leave (leave.js:71-83)', () => {
     expect(put?.body).not.toHaveProperty('attachment');
   });
 
+  it('saves a partly filled form as a draft (app.js:75)', async () => {
+    const calls = routes({
+      'PUT /leave/draft': (b: unknown) => ({
+        id: 'd1',
+        attachment: null,
+        certificate: null,
+        ...(b as object),
+      }),
+    });
+    renderWithApp(<MyLeavePage />, { path: '/leaves' });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Reason / description'), 'Only a reason');
+    await user.click(screen.getByRole('button', { name: 'Save as draft' }));
+    expect(await screen.findByText('Draft saved')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({
+      type: null,
+      from: null,
+      to: null,
+      reason: 'Only a reason',
+    });
+    expect(screen.queryByText('This field is required.')).not.toBeInTheDocument();
+  });
+
+  it('asks for a review again after a reopen, and says why when it fails', async () => {
+    const conflict = new Response(
+      JSON.stringify({
+        code: 'LEAVE_STATE_CHANGED',
+        message: 'This request has changed. Refresh and try again.',
+      }),
+      { status: 409 },
+    );
+    routes({
+      '/leave/requests': [
+        item({
+          id: 'r2',
+          status: 'REJECTED',
+          statusText: 'Rejected',
+          finalNote: 'Still busy.',
+          reviewState: 'REOPENED',
+        }),
+      ],
+      'POST /leave/requests/r2/review': conflict,
+    });
+    renderWithApp(<MyLeavePage />, { path: '/leaves' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Ask for review' }));
+    expect(
+      await screen.findByText('This request has changed. Refresh and try again.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the API message when a withdraw fails', async () => {
+    routes(); // no withdraw route: 404 "Not found."
+    renderWithApp(<MyLeavePage />, { path: '/leaves' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Withdraw request' }));
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw request' }),
+    );
+    expect(await screen.findByText('Not found.')).toBeInTheDocument();
+    expect(screen.queryByText('Request withdrawn')).not.toBeInTheDocument();
+  });
+
   it('trial staff get Casual only with Emergency/Sickness and day length', async () => {
     routes();
     renderWithApp(<MyLeavePage applying />, {
@@ -381,6 +444,23 @@ describe('Leave request details (leave.js:110-126)', () => {
     expect(screen.getByText('Approver note')).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Reopen request' }));
     expect(await screen.findByText('Request reopened for a decision')).toBeInTheDocument();
+  });
+
+  it('shows the API message when Keep rejected fails', async () => {
+    mockApi({
+      '/leave/requests/r1': detail({
+        canDecide: false,
+        status: 'REJECTED',
+        statusText: 'Rejected',
+        reviewState: 'REQUESTED',
+        canKeepOrReopen: true,
+      }),
+      '/leave/team-calendar': [],
+    });
+    page();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Keep rejected' }));
+    expect(await screen.findByText('Not found.')).toBeInTheDocument();
+    expect(screen.queryByText('Decision kept, review closed')).not.toBeInTheDocument();
   });
 
   it('says "Request not found" for a 404', async () => {

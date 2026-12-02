@@ -158,6 +158,9 @@ async function counts(db: DataSource): Promise<Record<string, number>> {
   return result;
 }
 
+// L1: down() must put back the joined_on and email values T1 backfilled.
+const USERS_BACKFILLED = `SELECT id, email, joined_on::text AS joined FROM users ORDER BY id`;
+
 const LEAVE_CHECKSUM = `
   SELECT md5(string_agg(id::text || start_date || end_date || requested_days, ',' ORDER BY id)) AS sum
     FROM leave_requests`;
@@ -167,6 +170,7 @@ describe('V2 migrations on a V1-shaped database', () => {
   let db: DataSource;
   let before: Record<string, number>;
   let checksumBefore: string;
+  let usersBefore: unknown[];
 
   beforeAll(async () => {
     database = await createV1Database(V1_FIXTURE);
@@ -174,6 +178,7 @@ describe('V2 migrations on a V1-shaped database', () => {
     await db.initialize();
     before = await counts(db);
     checksumBefore = (await db.query<{ sum: string }[]>(LEAVE_CHECKSUM))[0]?.sum ?? '';
+    usersBefore = await db.query(USERS_BACKFILLED);
     await db.runMigrations({ transaction: 'each' });
   });
 
@@ -392,10 +397,30 @@ describe('V2 migrations on a V1-shaped database', () => {
       { s: 'REJECTED', n: 1 },
     ]);
     expect(await counts(db)).toEqual(before);
+    expect(await db.query(USERS_BACKFILLED)).toEqual(usersBefore);
+    expect(
+      await db.query(`SELECT to_regclass('migration_t1_users_original') IS NULL AS gone`),
+    ).toEqual([{ gone: true }]);
   });
 });
 
 describe('V2 migrations refuse data that needs a human decision', () => {
+  it('throws on a V1 employee type outside the SPEC 2.3 map', async () => {
+    const database = await createV1Database(
+      `${V1_FIXTURE}
+       UPDATE employee_types SET name = 'Probationary' WHERE id = '${T.probation}';`,
+    );
+    const db = migrationDataSource(database, await migrationClasses());
+    await db.initialize();
+
+    try {
+      await expect(db.runMigrations({ transaction: 'each' })).rejects.toThrow(/Probationary/);
+    } finally {
+      await db.destroy();
+      await dropDatabase(database);
+    }
+  });
+
   it('throws when V1 attendance absences exist (DECISIONS 10)', async () => {
     const database = await createV1Database(
       `${V1_FIXTURE}

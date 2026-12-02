@@ -16,7 +16,8 @@ import { DayResultChip, MonthPicks } from './parts';
 
 /** The Correction column chip (attendance.js:82). */
 function CorrectionNote({ c }: { c: CorrectionSummary }): React.JSX.Element {
-  const ex = c.kind === 'EXCEPTION';
+  // HR's "Mark as exception instead" turns a time correction into an exception (attendance.js:169).
+  const ex = c.kind === 'EXCEPTION' || c.approvedAsException;
   const text =
     c.status === 'PENDING'
       ? ex

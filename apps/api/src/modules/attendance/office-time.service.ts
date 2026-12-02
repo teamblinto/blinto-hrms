@@ -12,7 +12,7 @@ import {
   validateOfficeTime,
 } from '@repo/domain';
 import type { IsoDate, OfficeTime, OfficeTimeView, SaveOfficeTimeRequest } from '@repo/types';
-import { DataSource, IsNull, MoreThan, MoreThanOrEqual, Not, Repository } from 'typeorm';
+import { DataSource, In, IsNull, MoreThan, MoreThanOrEqual, Not, Repository } from 'typeorm';
 
 import { FORBIDDEN } from '../../common/actor';
 import { JOB_LOCK } from '../../common/jobs';
@@ -127,15 +127,14 @@ export class OfficeTimeService {
         throw new BadRequestException({ code: 'NOTHING_CHANGED', message: 'Nothing has changed' });
       }
 
-      await manager
-        .createQueryBuilder()
-        .delete()
-        .from(OfficeTimeVersionEntity)
-        .where('effective_from > :today OR effective_from = :startsOn', {
-          today,
-          startsOn: input.startsOn,
-        })
-        .execute();
+      const replaced = rows
+        .filter((r) => r.effectiveFrom > today || r.effectiveFrom === input.startsOn)
+        .map((r) => r.id);
+      // Their log lines stay in "Changes"; only "Remove change" drops them (time.js:62-64).
+      const kept = replaced.length
+        ? await manager.find(OfficeTimeChangeEntity, { where: { versionId: In(replaced) } })
+        : [];
+      if (replaced.length) await manager.delete(OfficeTimeVersionEntity, replaced);
 
       const version = await manager.save(
         manager.create(OfficeTimeVersionEntity, {
@@ -150,6 +149,13 @@ export class OfficeTimeService {
           createdById: actor.id,
         }),
       );
+
+      if (kept.length) {
+        await manager.insert(
+          OfficeTimeChangeEntity,
+          kept.map((line) => ({ ...line, versionId: version.id })),
+        );
+      }
 
       await manager.save(
         diff.map((line) =>

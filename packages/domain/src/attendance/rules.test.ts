@@ -82,7 +82,7 @@ function month(ins: Record<string, number | 'L' | ''>, over: Partial<DayInput> =
 describe('late steps', () => {
   it('within the allowance: warn "Allowance used", bad D12 text', () => {
     expect(lateStepText(1, 'warn', OT)).toBe('Allowance used');
-    expect(lateStepText(2, 'bad', OT)).toBe('After 9:30 AM, HR review');
+    expect(lateStepText(2, 'bad', OT)).toBe('After 9:30, HR review');
   });
 
   it('past the allowance: the four steps, capped', () => {

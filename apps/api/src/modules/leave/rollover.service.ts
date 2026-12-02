@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { carryOf, yearOf } from '@repo/domain';
 import type { EntityManager } from 'typeorm';
 
+import { JOB_LOCK } from '../../common/jobs';
 import { LeaveYearBalanceEntity } from '../../database/entities';
 import { AuditService } from '../audit/audit.service';
 import { isActiveUser, WorldService } from './world.service';
@@ -73,6 +74,9 @@ export class RolloverService {
    * year's carried days (SPEC §5.5 hook). Call inside the deciding transaction, after the update.
    */
   async recompute(manager: EntityManager, userId: string, leaveYear: number): Promise<void> {
+    // The job's lock (ENGINEERING M2): wait for a running rollover to commit its rows, or keep
+    // it out until this decision commits, so carried days never miss a late decision.
+    await manager.query('SELECT pg_advisory_xact_lock($1)', [JOB_LOCK.LEAVE_ROLLOVER]);
     const repo = manager.getRepository(LeaveYearBalanceEntity);
     const row = await repo.findOne({
       where: { userId, leaveYear: leaveYear + 1, leaveType: 'ANNUAL', source: 'ROLLOVER' },

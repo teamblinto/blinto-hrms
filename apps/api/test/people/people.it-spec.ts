@@ -1,6 +1,6 @@
 import request from 'supertest';
 import type TestAgent from 'supertest/lib/agent';
-import type { EntityManager } from 'typeorm';
+import { type EntityManager, IsNull } from 'typeorm';
 
 import {
   AuditLogEntity,
@@ -8,9 +8,11 @@ import {
   EmploymentTypeChangeEntity,
   FileEntity,
   LeaveRequestEntity,
+  SessionEntity,
   UserEntity,
   type DepartmentEntity,
 } from '../../src/database/entities';
+import { GoogleAuthService } from '../../src/modules/auth/google-auth.service';
 import {
   addDepartment,
   AdminError,
@@ -349,6 +351,59 @@ describe('people (integration)', () => {
         .patch(`/api/v1/people/${lead.id}`)
         .send(edit(lead, { employmentType: 'PROBATION', trialEndsOn: '2027-03-01' }))
         .expect(400);
+    });
+
+    it('an email change by someone else drops the Google link and sessions (ENGINEERING H1)', async () => {
+      const users = t.dataSource.getRepository(UserEntity);
+      const elsewhere = await makeDepartment(t.dataSource, { name: 'Takeover IT' });
+      const victim = await makeUser(t.dataSource, {
+        departmentId: elsewhere.id,
+        firstName: 'Vic',
+        lastName: 'Tim',
+      });
+      await users.update({ id: victim.id }, { googleSub: 'g-victim' });
+      const session = await login(t.app, victim);
+      await session.get('/api/v1/auth/me').expect(200);
+
+      const changed = 'attacker@example.test';
+      await as.hr
+        .patch(`/api/v1/people/${victim.id}`)
+        .send(edit(victim, { email: changed }))
+        .expect(200);
+      expect((await users.findOneByOrFail({ id: victim.id })).googleSub).toBeNull();
+      expect(
+        await t.dataSource
+          .getRepository(SessionEntity)
+          .countBy({ userId: victim.id, revokedAt: IsNull() }),
+      ).toBe(0);
+      await session.post('/api/v1/auth/refresh').expect(401);
+      const [audit] = await t.dataSource
+        .getRepository(AuditLogEntity)
+        .findBy({ action: 'MEMBER_UPDATED', entityId: victim.id });
+      expect(audit?.newValues).toMatchObject({
+        email: changed,
+        googleUnlinked: true,
+        sessionsRevoked: 1,
+      });
+
+      // Whoever holds the new address cannot link a Google identity by it...
+      const google = vi.spyOn(t.app.get(GoogleAuthService), 'verify').mockResolvedValue({
+        sub: 'g-new',
+        email: changed,
+        firstName: 'A',
+        lastName: 'B',
+        avatarUrl: null,
+      });
+      const anon = request(t.app.getHttpServer() as Parameters<typeof request>[0]);
+      const refused = await anon.post('/api/v1/auth/google').send({ credential: 'x' }).expect(403);
+      expect(refused.body).toMatchObject({ code: 'NOT_A_MEMBER' });
+      expect((await users.findOneByOrFail({ id: victim.id })).googleSub).toBeNull();
+
+      // ...until the member signs in with the new address and their password.
+      await login(t.app, { email: changed });
+      await anon.post('/api/v1/auth/google').send({ credential: 'x' }).expect(200);
+      expect((await users.findOneByOrFail({ id: victim.id })).googleSub).toBe('g-new');
+      google.mockRestore();
     });
 
     it('refuses an email another member uses', async () => {

@@ -84,6 +84,14 @@ describe('phone tab bar per role (mobile.js:38-41)', () => {
       'My Leave:/leaves',
       'Calendar:/calendar',
     ]);
+    // A system account cannot apply: no Apply or My Leave tab that would bounce to the dashboard.
+    expect(tabs({ ...actor('ADMIN'), isSystemAccount: true })).toEqual([
+      'Dashboard:/dashboard',
+      'Attendance:/attendance',
+      'Requests:/team',
+      'Calendar:/calendar',
+      'Team:/workforce',
+    ]);
   });
 });
 
@@ -106,11 +114,12 @@ describe('page titles and own-action screens', () => {
     expect(titleFor('/profile', actor('HR'))).toBe('Profile');
   });
 
-  it('hides the tab bar on the apply and member form screens', () => {
+  it('hides the tab bar on the apply screen and every workforce/<sub> page (mobile.js:44)', () => {
     expect(ownActionsPath('/leaves/apply')).toBe(true);
     expect(ownActionsPath('/workforce/new')).toBe(true);
     expect(ownActionsPath('/workforce/abc/edit')).toBe(true);
-    expect(ownActionsPath('/workforce/abc')).toBe(false);
+    expect(ownActionsPath('/workforce/abc')).toBe(true);
+    expect(ownActionsPath('/workforce')).toBe(false);
     expect(ownActionsPath('/leaves')).toBe(false);
   });
 });

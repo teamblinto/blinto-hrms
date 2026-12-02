@@ -13,7 +13,7 @@ import { Card } from '@/design/card';
 import { Chip } from '@/design/chip';
 import { useToast } from '@/design/toast-context';
 import { useSession } from '@/features/auth';
-import { fileUrl } from '@/lib/api-client';
+import { errorText, fileUrl } from '@/lib/api-client';
 
 import { useLeaveRequest, useRequestAction } from './api';
 import { decisionNoteStore } from './form-store';
@@ -144,9 +144,14 @@ function Review({ r }: { r: LeaveRequestDetail }): React.JSX.Element | null {
         <div className="two">
           <Button
             onClick={() => {
-              void keep.mutateAsync(r.id).then(() => {
-                toast('Decision kept, review closed');
-              });
+              keep.mutateAsync(r.id).then(
+                () => {
+                  toast('Decision kept, review closed');
+                },
+                (cause: unknown) => {
+                  toast(errorText(cause));
+                },
+              );
             }}
           >
             Keep rejected
@@ -154,9 +159,14 @@ function Review({ r }: { r: LeaveRequestDetail }): React.JSX.Element | null {
           <Button
             cls="pri"
             onClick={() => {
-              void reopen.mutateAsync(r.id).then(() => {
-                toast('Request reopened for a decision');
-              });
+              reopen.mutateAsync(r.id).then(
+                () => {
+                  toast('Request reopened for a decision');
+                },
+                (cause: unknown) => {
+                  toast(errorText(cause));
+                },
+              );
             }}
           >
             Reopen request

@@ -126,7 +126,7 @@ function ProfileCard({ user }: { user: SessionUser }): React.JSX.Element {
         <Field label="Full name" error={errors.fullName?.message}>
           <Input required {...register('fullName')} />
         </Field>
-        <Field label="Email">
+        <Field label="Email" help="Managed by HR.">
           <Input type="email" value={user.email} readOnly />
         </Field>
         <Field label="Phone number" optional>

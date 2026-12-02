@@ -122,7 +122,14 @@ export function AppRoutes(): React.JSX.Element {
             </Allow>
           }
         />
-        <Route path="team/:requestId" element={<LeaveRequestPage />} />
+        <Route
+          path="team/:requestId"
+          element={
+            <Allow when={canSeeLeaveQueue}>
+              <LeaveRequestPage />
+            </Allow>
+          }
+        />
         <Route
           path="workforce"
           element={

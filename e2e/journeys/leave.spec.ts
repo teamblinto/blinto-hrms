@@ -112,6 +112,20 @@ test.describe('leave (SPEC §9.3 #4, #6, #7)', () => {
     await expect(page.getByRole('textbox', { name: 'Reason / description' })).toHaveValue('');
   });
 
+  test('a partly filled form saves as a draft (PARITY H2, app.js:75)', async ({ page }) => {
+    const me = await person({ first: 'Pia' });
+    await signIn(page, me);
+    await page.goto('/leaves/apply');
+    await page.getByRole('textbox', { name: 'Reason / description' }).fill('Only a reason.');
+    await page.getByRole('button', { name: 'Save as draft' }).click();
+    await toast(page, 'Draft saved');
+    await expect(page.getByText('This field is required.')).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: 'Reason / description' })).toHaveValue(
+      'Only a reason.',
+    );
+  });
+
   test('rejected → ask for review → HR reopens → approves (SPEC §9.3 #6)', async ({ page, as }) => {
     const t = await team();
     const hr = await person({ first: 'Hiro', role: 'HR' });
@@ -131,9 +145,23 @@ test.describe('leave (SPEC §9.3 #4, #6, #7)', () => {
     ).toBeVisible();
     await hrPage.getByRole('button', { name: 'Reopen request' }).click();
     await toast(hrPage, 'Request reopened for a decision');
+
+    // PARITY H1: rejected again, a second review can be asked for (leave.js:76, app.js:86).
+    await decide(hrPage, id, 'reject', 'Still launch week.', 'Leave rejected');
+    await page.reload();
+    await page.getByRole('button', { name: 'Ask for review' }).click();
+    await toast(page, 'Review requested from HR');
+    await expect(page.getByText('Review requested', { exact: true })).toBeVisible();
+    await hrPage.goto(`/team/${id}`);
+    await hrPage.getByRole('button', { name: 'Reopen request' }).click();
+    await toast(hrPage, 'Request reopened for a decision');
     await decide(hrPage, id, 'approve', null, 'Leave approved');
 
-    await page.reload();
+    // PARITY C1: the requester has no details page (app.js:26-27).
+    await page.goto(`/team/${id}`);
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    await page.goto('/leaves');
     await expect(page.getByRole('row', { name: /Annual leave/ }).first()).toContainText('Approved');
   });
 

@@ -178,7 +178,7 @@ describe('attendance: clock, day records, corrections, exceptions (integration)'
       expect(month.days.map((d) => [d.date, d.result, d.lateNo, d.lateStep])).toEqual([
         ['2026-12-02', 'GRACE', null, null],
         ['2026-12-03', 'LATE_ALLOWANCE', 1, 'Allowance used'],
-        ['2026-12-04', 'LATE_REVIEW', 2, 'After 9:30 AM, HR review'],
+        ['2026-12-04', 'LATE_REVIEW', 2, 'After 9:30, HR review'],
         ['2026-12-07', 'LATE', 3, 'Reminder sent'],
         ['2026-12-08', 'ON_LEAVE', null, null],
         ['2026-12-09', 'HALF_DAY_LEAVE', null, null],

@@ -11,9 +11,17 @@
 # Subcommands
 #   deploy <api-image-ref> <web-image-ref> [git-sha]
 #       Pull both images, restart the stack, wait for health, and roll back to
-#       the previous refs automatically if health is not reached.
+#       the previous refs automatically if health is not reached. A deploy that
+#       would apply schema migrations is refused unless the operator allowed it
+#       in .env (ALLOW_SCHEMA_MIGRATIONS); see "Schema migrations" in README.md.
+#       After a schema change it never rolls the image back: it stops the API
+#       and points at the pre-migration dump instead.
+#   start
+#       Start the deployed refs after a held migration (HOLD_API_AFTER_MIGRATE),
+#       once the operator has finished the cut-over. No rollback on failure.
 #   rollback
-#       Manually return to the previous refs.
+#       Manually return to the previous refs. Refused when the database holds
+#       migrations the previous image does not know (restore the dump instead).
 #   status
 #       Print stack and router state. Read-only.
 #
@@ -36,6 +44,11 @@ readonly LOG_FILE=/var/log/blinto-hrms-deploy.log
 # change is "restore the dump", not "redeploy the previous image" alone.
 readonly BACKUP_DIR=/var/backups/blinto-hrms
 readonly BACKUPS_KEPT=14
+# Present while a migration is held (HOLD_API_AFTER_MIGRATE): no deploy may start
+# the API until the operator runs `start`.
+readonly HOLD_MARKER="${STATE_DIR}/migration-held"
+# Path of the dump taken by this run, for the operator instructions.
+LAST_DUMP=''
 
 # How long to wait for every service to report healthy before giving up and
 # rolling back. Generous enough for a cold start plus migrations.
@@ -76,6 +89,59 @@ public_origin() {
 
 public_host() {
   sed -n 's/^PUBLIC_HOST=//p' "$SECRET_ENV" | tail -1
+}
+
+env_value() {
+  sed -n "s/^${1}=//p" "$SECRET_ENV" | tail -1
+}
+
+# ---------------------------------------------------------------- schema ------
+db_running() {
+  compose ps --status running --services 2>/dev/null | grep -qx db
+}
+
+# One read-only query in the db container; the credentials never leave it.
+db_query() {
+  # shellcheck disable=SC2016 # expanded by the container's shell, on purpose
+  compose exec -T db sh -c 'psql -XAtq -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$0"' "$1"
+}
+
+# "<rows>:<newest migration>" of the migrations table, "0:" on an empty database.
+schema_state() {
+  local exists
+  exists=$(db_query "SELECT to_regclass('public.migrations') IS NOT NULL") || return 1
+  [[ "$exists" == 't' ]] || { echo '0:'; return 0; }
+  db_query "SELECT count(*) || ':' || COALESCE((SELECT name FROM migrations ORDER BY timestamp DESC, id DESC LIMIT 1), '') FROM migrations"
+}
+
+# Asks the API image that images.env points at which of its migrations the
+# database lacks ("pending <name>", oldest first) and which applied migrations it
+# does not know ("unknown <name>": an image older than the schema). Read-only.
+readonly MIGRATION_PLAN_JS='
+const { dataSource: d } = require("./dist/database/data-source.js");
+const ts = (n) => Number(/(\d{13})$/.exec(n)?.[1] ?? 0);
+d.initialize().then(async () => {
+  const [{ t }] = await d.query("SELECT to_regclass(\x27public.migrations\x27) IS NOT NULL AS t");
+  const done = t ? (await d.query("SELECT name FROM migrations")).map((r) => r.name) : [];
+  const known = d.migrations.map((m) => m.name ?? m.constructor.name);
+  for (const n of known.filter((n) => !done.includes(n)).sort((a, b) => ts(a) - ts(b))) console.log("pending " + n);
+  for (const n of done.filter((n) => !known.includes(n))) console.log("unknown " + n);
+  await d.destroy();
+}).catch((e) => { console.error(e.message); process.exit(1); });'
+
+migration_plan() {
+  compose run --rm --no-deps -T migrate node -e "$MIGRATION_PLAN_JS"
+}
+
+# Called instead of an image rollback once the schema has moved on: the previous
+# image would boot on a schema it does not understand and write data the new
+# constraints reject. Stop the API and hand over to the operator.
+refuse_image_rollback() {
+  log "REFUSING the image rollback: $1"
+  log "The previous image cannot run on this schema. Stopping the API; the database is left as it is."
+  compose stop api || true
+  log "Pre-migration dump: ${LAST_DUMP:-the newest ${BACKUP_DIR}/pre-migrate-*.dump}"
+  log "Restore it with deploy/README.md, 'Restoring the pre-migration dump', then run 'rollback'."
 }
 
 # ---------------------------------------------------------------- health ------
@@ -202,13 +268,11 @@ require_configuration() {
 
 # ---------------------------------------------------------------- backup ------
 # Dumps the live database before `up` runs the migrate service, keeps the newest
-# BACKUPS_KEPT dumps, and fails (aborting the deploy) if the dump cannot be made.
-# A host whose database is not running yet has nothing to dump.
+# BACKUPS_KEPT dumps, and fails (aborting the deploy) if the dump cannot be made
+# or read back. A database that is not running is a failure too: `up` would start
+# it and migrate with no dump. (A brand-new host starts `db` by hand once.)
 backup_database() {
-  if ! compose ps --status running --services 2>/dev/null | grep -qx db; then
-    log "database is not running; nothing to back up before migrating"
-    return 0
-  fi
+  db_running || { log "the db service is not running; refusing to migrate without a dump"; return 1; }
 
   [[ -d "$BACKUP_DIR" && -w "$BACKUP_DIR" ]] || { log "cannot write ${BACKUP_DIR}"; return 1; }
 
@@ -225,8 +289,15 @@ backup_database() {
     log "pg_dump failed"
     return 1
   fi
+  # The archive must at least be readable as a whole by pg_restore.
+  if ! compose exec -T db pg_restore -l < "$partial" > /dev/null; then
+    rm -f "$partial"
+    log "the dump is not a readable pg_restore archive"
+    return 1
+  fi
   mv -f "$partial" "$target"
-  log "database dump written ($(du -h "$target" | cut -f1))"
+  LAST_DUMP="$target"
+  log "database dump written and listed ($(du -h "$target" | cut -f1)); copy it off this host"
 
   # Retention: newest first, delete everything after the first BACKUPS_KEPT.
   find "$BACKUP_DIR" -maxdepth 1 -name 'pre-migrate-*.dump' -printf '%T@ %p\n' \
@@ -255,6 +326,8 @@ do_deploy() {
   # Before the registry login and the pull: a deploy that cannot possibly work
   # should cost nothing and say why.
   require_configuration
+  [[ ! -f "$HOLD_MARKER" ]] \
+    || die "a held migration is waiting for 'start' ($(cat "$HOLD_MARKER")); nothing was changed"
 
   log "deploy requested for ${git_sha}"
   log "  api: ${api_image}"
@@ -297,33 +370,62 @@ EOF
   log "pulling images"
   compose pull --quiet api web || { restore_previous; die "image pull failed"; }
 
+  # Everything from here to the dump only reads, so any refusal leaves the
+  # running revision serving exactly as before.
+  db_running \
+    || { restore_previous; die "the db service is not running; start it first (README.md). Nothing was changed"; }
+
+  local plan pending unknown line last
+  plan=$(migration_plan) \
+    || { restore_previous; die "could not read the migration state with the new image; nothing was changed"; }
+  pending=$(sed -n 's/^pending //p' <<< "$plan")
+  unknown=$(sed -n 's/^unknown //p' <<< "$plan")
+
+  if [[ -n "$unknown" ]]; then
+    restore_previous
+    log "the database has migrations this image does not know:"
+    while IFS= read -r line; do log "  ${line}"; done <<< "$unknown"
+    die "refusing to run an image older than the schema; nothing was changed"
+  fi
+
+  # Schema changes are never applied unattended: the operator names the newest
+  # migration they expect in .env, which CI can neither read nor write.
+  if [[ -n "$pending" ]]; then
+    last=$(tail -1 <<< "$pending")
+    log "$(wc -l <<< "$pending" | tr -d ' ') pending migration(s):"
+    while IFS= read -r line; do log "  ${line}"; done <<< "$pending"
+    if [[ "$(env_value ALLOW_SCHEMA_MIGRATIONS)" != "$last" ]]; then
+      restore_previous
+      log "Schema migrations need an operator. When ready (README.md, 'Schema migrations'), set"
+      log "  ALLOW_SCHEMA_MIGRATIONS=${last}"
+      log "in ${SECRET_ENV} and deploy again."
+      die "schema migrations are not allowed for this deploy; nothing was changed"
+    fi
+    log "ALLOW_SCHEMA_MIGRATIONS names ${last}: migrating"
+  fi
+
   # `up` runs the migrate service, so the dump has to exist before it.
   backup_database || { restore_previous; die "pre-migration backup failed; nothing was changed"; }
 
+  local schema_before
+  schema_before=$(schema_state) \
+    || { restore_previous; die "could not read the migrations table; nothing was changed"; }
+
+  if [[ -n "$pending" && "$(env_value HOLD_API_AFTER_MIGRATE)" == 'true' ]]; then
+    hold_after_migrate "$git_sha" "$schema_before"
+    return 0
+  fi
+
   log "starting stack"
-  # --remove-orphans cleans up a service removed from the compose file.
-  if ! compose up -d --remove-orphans; then
-    log "compose up failed"
-    # Before the rollback recreates the containers and takes their logs with it. A crash
-    # on boot surfaces here rather than in wait_for_health, because `depends_on` reports
-    # the dead dependency as unhealthy and `up` gives up on the spot.
-    log "--- api logs (tail) ---"; compose logs --tail 60 api || true
-    log "--- migrate logs (tail) ---"; compose logs --tail 60 migrate || true
-    rollback_to_previous
-    die "deployment aborted"
-  fi
+  # --remove-orphans cleans up a service removed from the compose file. A crash on
+  # boot surfaces here rather than in wait_for_health, because `depends_on` reports
+  # the dead dependency as unhealthy and `up` gives up on the spot.
+  compose up -d --remove-orphans || fail_deploy "$schema_before" "deployment aborted: compose up failed"
 
-  if ! wait_for_health; then
-    log "--- api logs (tail) ---"; compose logs --tail 60 api || true
-    log "--- migrate logs (tail) ---"; compose logs --tail 60 migrate || true
-    rollback_to_previous
-    die "deployment aborted: unhealthy"
-  fi
+  wait_for_health || fail_deploy "$schema_before" "deployment aborted: unhealthy"
 
-  if ! verify_public_endpoint; then
-    rollback_to_previous
-    die "deployment aborted: not reachable through the proxy"
-  fi
+  verify_public_endpoint \
+    || fail_deploy "$schema_before" "deployment aborted: not reachable through the proxy"
 
   # Keep the previous revision's images on disk for a fast rollback, but stop
   # the disk filling up with every revision ever shipped.
@@ -333,29 +435,98 @@ EOF
   compose ps
 }
 
+# Migrates with api and web stopped and leaves them stopped, for a release that
+# needs work between the migration and the first request (the V2 cut-over).
+hold_after_migrate() {
+  local git_sha="$1" schema_before="$2"
+  log "HOLD_API_AFTER_MIGRATE=true: stopping api and web, migrating only"
+  compose stop api web || true
+  if ! compose run --rm -T migrate; then
+    # The migrations run in one transaction, so a failure applied nothing.
+    rollback_to_previous "$schema_before" || true
+    die "deployment aborted: migration failed"
+  fi
+  printf 'revision %s migrated at %s; dump %s\n' "$git_sha" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$LAST_DUMP" \
+    > "$HOLD_MARKER"
+  log "API HELD: schema migrated ($(schema_state)); api and web stay stopped."
+  log "Pre-migration dump: ${LAST_DUMP}"
+  log "Next: finish the runbook (cut-over script, verify), then: ssh deploy@<host> start"
+}
+
+fail_deploy() {
+  log "--- api logs (tail) ---"; compose logs --tail 60 api || true
+  log "--- migrate logs (tail) ---"; compose logs --tail 60 migrate || true
+  rollback_to_previous "$1" || true
+  die "$2"
+}
+
 restore_previous() {
   [[ -f "$PREVIOUS_ENV" ]] || return 0
   cp -f "$PREVIOUS_ENV" "$IMAGE_ENV"
 }
 
+# Returns non-zero when an image rollback would put the previous image on a schema
+# it does not know. With $1 (the schema state before this deploy's migrate step)
+# that is decided by comparing states; without it (manual rollback) the previous
+# image itself is asked which applied migrations it does not know.
 rollback_to_previous() {
+  local schema_before="${1:-}" now plan='' current
   if [[ ! -f "$PREVIOUS_ENV" ]]; then
     log "no previous revision recorded; leaving the stack as it is for inspection"
     return 0
   fi
+
+  if [[ -n "$schema_before" ]]; then
+    now=$(schema_state) || now='unreadable'
+    if [[ "$now" != "$schema_before" ]]; then
+      refuse_image_rollback "this deploy migrated the schema (${schema_before} -> ${now})"
+      return 1
+    fi
+  else
+    current=$(mktemp)
+    cp -f "$IMAGE_ENV" "$current"
+    restore_previous
+    if ! plan=$(migration_plan) || grep -q '^unknown ' <<< "$plan"; then
+      cp -f "$current" "$IMAGE_ENV"
+      rm -f "$current"
+      refuse_image_rollback "the previous image does not know every applied migration (or they could not be read): $(sed -n 's/^unknown //p' <<< "$plan" | tr '\n' ' ')"
+      return 1
+    fi
+    rm -f "$current"
+  fi
+
   log "rolling back to the previous revision"
   restore_previous
   if compose up -d --remove-orphans && wait_for_health; then
     log "rollback succeeded; the previous revision is serving again"
   else
     log "ROLLBACK FAILED -- the stack needs manual attention"
+    return 1
   fi
 }
 
 do_rollback() {
   [[ -f "$PREVIOUS_ENV" ]] || die "no previous revision recorded"
-  rollback_to_previous
+  db_running || die "the db service is not running"
+  rollback_to_previous || die "rollback refused or failed; see above"
+  rm -f "$HOLD_MARKER"
   verify_public_endpoint || die "rollback is not reachable through the proxy"
+}
+
+# Starts the deployed refs after a held migration. The image and the schema must
+# agree; there is no automatic rollback, because the operator is at the console.
+do_start() {
+  [[ -f "$IMAGE_ENV" ]] || die "nothing has been deployed yet"
+  db_running || die "the db service is not running"
+  local plan
+  plan=$(migration_plan) || die "could not read the migration state"
+  [[ -z "$plan" ]] || die "the image and the schema disagree: $(tr '\n' ' ' <<< "$plan")"
+  log "starting the deployed revision"
+  compose up -d --remove-orphans || die "compose up failed"
+  wait_for_health || die "unhealthy; left running for inspection"
+  verify_public_endpoint || die "not reachable through the proxy; left running for inspection"
+  rm -f "$HOLD_MARKER"
+  log "started; the held migration is complete"
 }
 
 do_status() {
@@ -380,7 +551,8 @@ fi
 
 case "${1:-}" in
   deploy)   shift; do_deploy "$@" ;;
+  start)    do_start ;;
   rollback) do_rollback ;;
   status)   do_status ;;
-  *)        die "unknown command: '${1:-}' (expected deploy, rollback or status)" ;;
+  *)        die "unknown command: '${1:-}' (expected deploy, start, rollback or status)" ;;
 esac

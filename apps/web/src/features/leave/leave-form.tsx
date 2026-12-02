@@ -27,7 +27,7 @@ import { Radio } from '@/design/radio';
 import { Segmented } from '@/design/segmented';
 import { Select } from '@/design/select';
 import { useToast } from '@/design/toast-context';
-import { ApiError } from '@/lib/api-client';
+import { ApiError, errorText } from '@/lib/api-client';
 import { useToday } from '@/lib/clock';
 import { useHolidays } from '@/lib/holidays';
 import { cn } from '@/lib/cn';
@@ -284,7 +284,12 @@ export function LeaveForm({
   };
 
   const onDiscard = async () => {
-    await discard.mutateAsync();
+    try {
+      await discard.mutateAsync();
+    } catch (cause) {
+      toast(errorText(cause));
+      return;
+    }
     toast('Draft discarded');
     leaveFormStore.clear();
   };

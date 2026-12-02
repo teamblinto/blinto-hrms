@@ -237,7 +237,7 @@ async function seedDemo(manager: EntityManager, password: string): Promise<void>
     }),
     leave('probation', 'WITHDRAWN', 35, { leaveType: 'CASUAL', withdrawnAt: new Date() }),
     leave('intern', 'APPROVED', -5, {
-      leaveType: 'SICK',
+      leaveType: 'CASUAL', // interns take Casual only; sickness is Casual + SICKNESS (leave.js:8)
       urgency: 'SICKNESS',
       autoApproved: true,
       reason: 'Fever',

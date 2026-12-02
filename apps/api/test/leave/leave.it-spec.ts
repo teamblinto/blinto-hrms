@@ -147,7 +147,9 @@ describe('leave (integration)', () => {
       'LEAVE_APPROVED',
     ]);
 
-    const detail = await as.emp.get(`/api/v1/leave/requests/${row.id}`).expect(200);
+    // C1: the requester has no details page; it shows colleagues' leave (app.js:26-27).
+    await as.emp.get(`/api/v1/leave/requests/${row.id}`).expect(404);
+    const detail = await as.lead.get(`/api/v1/leave/requests/${row.id}`).expect(200);
     expect(detail.body.approvals).toMatchObject({
       auto: false,
       manager: {
@@ -265,8 +267,10 @@ describe('leave (integration)', () => {
       .post(`/api/v1/leave/requests/${short.request.id}/excuse`)
       .send({ reason: 'Again.' })
       .expect(409);
-    const own = await as.solo.get(`/api/v1/leave/requests/${short.request.id}`).expect(200);
-    expect(own.body.policy).toMatchObject({
+    const own = (
+      (await as.solo.get('/api/v1/leave/requests').expect(200)).body as LeaveRequestItem[]
+    ).find((i) => i.id === short.request.id);
+    expect(own?.policy).toMatchObject({
       state: 'EXCEPTION',
       exceptionNote: 'Allowed by HR.',
       exceptionEvidence: null,
@@ -300,18 +304,30 @@ describe('leave (integration)', () => {
       .expect(200);
     await as.solo.post(`/api/v1/leave/requests/${b.request.id}/review`).expect(200);
     const reopened = await as.hr.post(`/api/v1/leave/requests/${b.request.id}/reopen`).expect(200);
+    // The earlier decision and note stay visible after a reopen (app.js:95).
     expect(reopened.body).toMatchObject({
       status: 'PENDING_FINAL',
       reviewState: 'REOPENED',
-      finalNote: null,
+      finalNote: 'Year-end freeze.',
       canDecide: true,
     });
+    // H1: rejected again, the employee can ask for a review a second time (leave.js:76).
+    await as.hr
+      .post(`/api/v1/leave/requests/${b.request.id}/reject`)
+      .send({ reason: 'Still frozen.' })
+      .expect(200);
+    const second = await as.solo.post(`/api/v1/leave/requests/${b.request.id}/review`).expect(200);
+    expect(second.body).toMatchObject({ reviewState: 'REQUESTED', canAskReview: false });
+    await as.hr.post(`/api/v1/leave/requests/${b.request.id}/reopen`).expect(200);
     await as.hr
       .post(`/api/v1/leave/requests/${b.request.id}/approve`)
       .send({ note: null })
       .expect(200);
     expect((await audits(b.request.id)).map((x) => x.action)).toEqual([
       'LEAVE_SUBMITTED',
+      'LEAVE_REJECTED',
+      'LEAVE_REVIEW_REQUESTED',
+      'LEAVE_REOPENED',
       'LEAVE_REJECTED',
       'LEAVE_REVIEW_REQUESTED',
       'LEAVE_REOPENED',
@@ -326,7 +342,7 @@ describe('leave (integration)', () => {
       .send({ reason: 'Launch week.' })
       .expect(200);
     expect(rejected.body).toMatchObject({ status: 'REJECTED', managerNote: 'Launch week.' });
-    const detail = await as.emp2.get(`/api/v1/leave/requests/${r.request.id}`).expect(200);
+    const detail = await as.hr.get(`/api/v1/leave/requests/${r.request.id}`).expect(200);
     expect(detail.body.approvals).toMatchObject({
       byManager: true,
       manager: { chip: 'Rejected' },
@@ -469,14 +485,24 @@ describe('leave (integration)', () => {
     await as.emp2.delete('/api/v1/leave/draft').expect(200, { ok: true });
     expect((await as.emp2.get('/api/v1/leave/draft').expect(200)).body).toEqual({});
 
-    const missing = await as.emp2
+    // H2: a partly filled form saves as typed (app.js:75) and reloads with the blanks.
+    const partial = await as.emp2
       .put('/api/v1/leave/draft')
-      .send(form({ type: null, from: null }))
-      .expect(400);
-    expect(missing.body.details).toEqual({
-      type: ['This field is required.'],
-      from: ['This field is required.'],
+      .send(form({ type: null, from: null, to: null, reason: 'Only a reason.' }))
+      .expect(200);
+    expect(partial.body).toMatchObject({ type: null, half: null, from: null, to: null });
+    expect((await as.emp2.get('/api/v1/leave/draft').expect(200)).body).toMatchObject({
+      type: null,
+      from: null,
+      to: null,
+      reason: 'Only a reason.',
     });
+    const onlyStart = await as.emp2
+      .put('/api/v1/leave/draft')
+      .send(form({ type: null, from: '2027-02-03', to: null, reason: '' }))
+      .expect(200);
+    expect(onlyStart.body).toMatchObject({ type: null, from: '2027-02-03', to: null, reason: '' });
+    await as.emp2.get('/api/v1/leave/queue').expect(403); // drafts never reach anyone's lists
 
     const plan = await as.emp2
       .post('/api/v1/files')
@@ -584,12 +610,15 @@ describe('leave (integration)', () => {
       pending.request.id,
     );
     await as.emp.get('/api/v1/leave/team-calendar').expect(403);
-    const focus = await as.emp
+    const focus = await as.lead
       .get(`/api/v1/leave/team-calendar?focus=${pending.request.id}`)
       .expect(200);
     expect((focus.body as { id: string }[]).map((e: { id: string }) => e.id)).toContain(
       pending.request.id,
     );
+    // C1: not even the requester sees the colleagues' leave types and statuses (home.js:4).
+    await as.emp.get(`/api/v1/leave/team-calendar?focus=${pending.request.id}`).expect(404);
+    await as.emp.get(`/api/v1/leave/requests/${pending.request.id}`).expect(404);
   });
 
   it('overview uses the 2026 opening figures', async () => {
@@ -702,6 +731,47 @@ describe('leave (integration)', () => {
     expect((await balances.findOneByOrFail({ id: row.id })).carriedDays).toBe(10);
     const overview = await as.solo.get('/api/v1/leave/overview/me').expect(200);
     expect(overview.body.balances[0]).toMatchObject({ type: 'ANNUAL', total: 24 });
+  });
+
+  it('a late decision racing the rollover job still corrects the carried days (ENGINEERING M2)', async () => {
+    const dept = await makeDepartment(t.dataSource, { name: 'Racing' });
+    const racer = await makeUser(t.dataSource, {
+      role: 'EMPLOYEE',
+      departmentId: dept.id,
+      firstName: 'Racer',
+      lastName: 'Example',
+    });
+    const late = await makeLeaveRequest(t.dataSource, {
+      userId: racer.id,
+      startDate: '2026-12-30',
+      endDate: '2026-12-31',
+      requestedDays: 2,
+      status: 'PENDING_FINAL',
+      appliedOn: '2026-12-01',
+    });
+    freezeToday(t.app, '2027-01-02');
+    const balances = t.dataSource.getRepository(LeaveYearBalanceEntity);
+
+    // The job: holds its lock and has computed the carry before the approval commits.
+    const job = t.dataSource.createQueryRunner();
+    await job.connect();
+    await job.startTransaction();
+    await job.query('SELECT pg_advisory_xact_lock($1)', [7002]);
+    await t.app.get(RolloverService).run(job.manager);
+    const approving = Promise.resolve(
+      as.hr.post(`/api/v1/leave/requests/${late.id}/approve`).send({ note: null }),
+    );
+    await new Promise((r) => setTimeout(r, 400));
+    await job.commitTransaction();
+    await job.release();
+
+    expect((await approving).status).toBe(200);
+    const row = await balances.findOneByOrFail({
+      userId: racer.id,
+      leaveYear: 2027,
+      leaveType: 'ANNUAL',
+    });
+    expect(row.carriedDays).toBe(12); // 14 − the 2 days approved in the race
   });
 
   it('two approvers at once: one wins, the other gets 409', async () => {

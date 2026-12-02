@@ -19,7 +19,9 @@ export function lateStepText(
   const L = t.monthlyLateLimit;
 
   if (n <= L)
-    return status === 'warn' ? 'Allowance used' : `After ${clock(t.latestArrival)}, HR review`;
+    return status === 'warn'
+      ? 'Allowance used'
+      : `After ${clock(t.latestArrival).replace(/ [AP]M$/, '')}, HR review`; // "After 9:30" (attendance.js:68)
 
   return LATE_STEPS[Math.min(n - L - 1, LATE_STEPS.length - 1)] ?? LATE_STEPS[3];
 }

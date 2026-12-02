@@ -11,7 +11,7 @@ import { Repository } from 'typeorm';
 
 import type { UserPrincipal } from '../../common/types/request-user';
 import type { Environment } from '../../config/environment';
-import { UserEntity } from '../../database/entities';
+import { AuditLogEntity, UserEntity } from '../../database/entities';
 import { AuditService } from '../audit/audit.service';
 import { DirectoryService, personRef } from '../core/directory.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
@@ -106,10 +106,37 @@ export class AuthService {
     }
 
     if (user.googleSub === null) {
+      // ENGINEERING H1: an address someone else set since the last sign-in proves nothing
+      // about who owns the account, so it never links an identity by itself.
+      if (await this.emailChangedByOthers(user)) {
+        throw new ForbiddenException({
+          code: AuthErrorCode.NOT_A_MEMBER,
+          message:
+            'Your email was changed. Sign in with your email and password once, then Google sign-in works.',
+        });
+      }
       await this.users.update({ id: user.id }, { googleSub: identity.sub });
     }
 
     return this.signIn(user, context);
+  }
+
+  /**
+   * A MEMBER_UPDATED email change by another person since the member last signed in. An
+   * account nobody has signed in to yet is still being set up by HR (who could equally have
+   * created it with that address), so it links as before (D16).
+   */
+  private async emailChangedByOthers(user: UserEntity): Promise<boolean> {
+    if (!user.lastLoginAt) return false;
+
+    return this.users.manager
+      .getRepository(AuditLogEntity)
+      .createQueryBuilder('a')
+      .where("a.entityType = 'user' AND a.entityId = :id", { id: user.id })
+      .andWhere("a.action = 'MEMBER_UPDATED' AND a.newValues ? 'email'")
+      .andWhere('a.actorUserId IS DISTINCT FROM a.entityId')
+      .andWhere('a.createdAt > :since', { since: user.lastLoginAt })
+      .getExists();
   }
 
   async refresh(rawRefreshToken: string | undefined, context: SessionContext): Promise<AuthResult> {

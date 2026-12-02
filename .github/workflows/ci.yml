@@ -96,6 +96,10 @@ jobs:
       - name: Test
         run: pnpm test
 
+      # Fakes docker/curl; checks the deploy script's migration gate and rollback refusals.
+      - name: Deploy script control flow
+        run: sudo bash deploy/test/deploy-script.test.sh
+
       - name: Integration tests (Postgres)
         run: pnpm test:it
         env:

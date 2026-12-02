@@ -86,7 +86,9 @@ export function tabsFor(a: Actor): TabItem[] {
   const mine = tab('leaves', 'My Leave', 'calendar');
   const cal = tab('calendar', 'Calendar', 'event');
   const requests = tab('team', 'Requests', 'managed');
-  if (a.role === 'OWNER') return [home, att, requests, cal, tab('workforce', 'Team', 'team')];
+  // The Owner, and system accounts that cannot apply, get no Apply or My Leave (app.js:27).
+  if (a.role === 'OWNER' || !canApplyLeave(a))
+    return [home, att, requests, cal, tab('workforce', 'Team', 'team')];
   if (canManage(a)) return [home, att, APPLY, requests, mine];
   if (isLead(a)) return [home, att, APPLY, tab('team', 'Team leave', 'managed'), mine];
 
@@ -124,4 +126,4 @@ export function titleFor(pathname: string, a: Actor): string {
 
 /** Screens with their own bottom action bar hide the tab bar (`ownActions`, mobile.js:44). */
 export const ownActionsPath = (pathname: string): boolean =>
-  /^\/(leaves\/apply|workforce\/new|workforce\/[^/]+\/edit)\/?$/.test(pathname);
+  /^\/(leaves\/apply\/?|workforce\/.+)$/.test(pathname); // every workforce/<sub>

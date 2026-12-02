@@ -13,6 +13,7 @@ import {
   canKeepOrReopen,
   canManage,
   canManageEvents,
+  canOpenLeaveRequest,
   canMarkAttendanceException,
   canReadFile,
   canReviewCorrection,
@@ -119,6 +120,11 @@ describe('records visibility', () => {
     );
   });
 
+  it("request details (colleagues' leave) are for HR-family and the department's lead", () => {
+    expectOnly((a) => canOpenLeaveRequest(a, emp), ['lead', 'hr', 'admin', 'owner']);
+    expectOnly((a) => canOpenLeaveRequest(a, lead), ['lead', 'hr', 'admin', 'owner']);
+  });
+
   it('calendar leave details are for managers and the owner of the leave', () => {
     expectOnly((a) => canSeeLeaveDetailsOnCalendar(a, emp.id), ['emp', 'hr', 'admin', 'owner']);
   });
@@ -164,6 +170,9 @@ describe('leave state machine', () => {
     const rejected = { userId: emp.id, status: 'REJECTED' as const, reviewState: null };
     expectOnly((a) => canAskReview(a, rejected), ['emp']);
     expect(canAskReview(emp, { ...rejected, reviewState: 'KEPT' })).toBe(false);
+    expect(canAskReview(emp, { ...rejected, reviewState: 'REQUESTED' })).toBe(false);
+    // Reopened, then rejected again: a second review (leave.js:76).
+    expect(canAskReview(emp, { ...rejected, reviewState: 'REOPENED' })).toBe(true);
   });
 
   it('keep/reopen needs a requested review and someone above', () => {

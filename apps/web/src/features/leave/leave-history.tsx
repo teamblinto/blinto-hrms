@@ -8,6 +8,7 @@ import { Chip } from '@/design/chip';
 import { useConfirm } from '@/design/confirm-context';
 import { Table } from '@/design/table';
 import { useToast } from '@/design/toast-context';
+import { errorText } from '@/lib/api-client';
 
 import { useLeaveHistory, useLeaveOverview, useRequestAction } from './api';
 import { FilterSelect, SearchBox } from './filters';
@@ -49,9 +50,14 @@ function Note({ r, own }: { r: LeaveRequestItem; own: boolean }): React.JSX.Elem
             type="button"
             className="link"
             onClick={() => {
-              void review.mutateAsync(r.id).then(() => {
-                toast(`Review requested from ${finalBy(r.person)}`);
-              });
+              review.mutateAsync(r.id).then(
+                () => {
+                  toast(`Review requested from ${finalBy(r.person)}`);
+                },
+                (cause: unknown) => {
+                  toast(errorText(cause));
+                },
+              );
             }}
           >
             Ask for review
@@ -71,8 +77,12 @@ function Note({ r, own }: { r: LeaveRequestItem; own: boolean }): React.JSX.Elem
             yes: 'Withdraw request',
           }).then(async (yes) => {
             if (!yes) return;
-            await withdraw.mutateAsync(r.id);
-            toast('Request withdrawn');
+            try {
+              await withdraw.mutateAsync(r.id);
+              toast('Request withdrawn');
+            } catch (cause) {
+              toast(errorText(cause));
+            }
           });
         }}
       >

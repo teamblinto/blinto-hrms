@@ -86,7 +86,10 @@ export const canWithdrawLeave = (a: Actor, r: { userId: string; status: LeaveSta
 export const canAskReview = (
   a: Actor,
   r: { userId: string; status: LeaveStatus; reviewState: ReviewState | null },
-): boolean => r.userId === a.id && r.status === 'REJECTED' && r.reviewState === null;
+): boolean =>
+  r.userId === a.id &&
+  r.status === 'REJECTED' &&
+  (r.reviewState === null || r.reviewState === 'REOPENED'); // leave.js:76: again after a reopen
 
 export const canKeepOrReopen = (
   a: Actor,
@@ -104,6 +107,14 @@ export const canExcuseLeave = (
 
 export const canViewLeaveRequest = (a: Actor, r: { userId: string }, requester: Subject): boolean =>
   r.userId === a.id || canManage(a) || isLeadOf(a, requester);
+
+/**
+ * The request details page and its team availability (`team/<id>`): HR-family, or the lead of
+ * the requester's department. Employees have no team page (app.js:26-27) and see colleagues'
+ * whereabouts only, never their leave (home.js:4).
+ */
+export const canOpenLeaveRequest = (a: Actor, requester: Subject): boolean =>
+  canManage(a) || (a.leadsDepartmentId !== null && a.leadsDepartmentId === requester.departmentId);
 
 /** canReview */
 export const canReviewCorrection = (

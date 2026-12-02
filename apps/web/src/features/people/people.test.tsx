@@ -163,6 +163,8 @@ describe('Team members', () => {
     expect(
       await screen.findByText(/2 leave requests are waiting for the line manager\./),
     ).toBeInTheDocument();
+    // The dialog names the department it changes (people.js:52, `sub: d`).
+    expect(within(screen.getByRole('dialog')).getByText('Design')).toBeInTheDocument();
     expect(screen.getByText('Lena Lead')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Assign lead' }));
     expect(screen.getByText('This field is required.')).toBeInTheDocument();

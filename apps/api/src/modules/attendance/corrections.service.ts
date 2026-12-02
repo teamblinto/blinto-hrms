@@ -280,8 +280,19 @@ export class CorrectionsService {
         person: personRef(user),
         date: c.attendanceDate,
         kind: c.kind,
-        recordedIn: c.recordedInAt ? await this.settings.minutesOf(c.recordedInAt) : null,
-        recordedOut: c.recordedOutAt ? await this.settings.minutesOf(c.recordedOutAt) : null,
+        // A pending request shows the live record (attendance.js:110); a decided one its snapshot.
+        recordedIn:
+          c.status === 'PENDING' && day
+            ? day.clockIn
+            : c.recordedInAt
+              ? await this.settings.minutesOf(c.recordedInAt)
+              : null,
+        recordedOut:
+          c.status === 'PENDING' && day
+            ? day.clockOut
+            : c.recordedOutAt
+              ? await this.settings.minutesOf(c.recordedOutAt)
+              : null,
         requestedIn: c.requestedInMinute,
         requestedOut: c.requestedOutMinute,
         evidence: evidence ? toFileRef(evidence) : null,
@@ -302,8 +313,8 @@ export class CorrectionsService {
       .createQueryBuilder('c')
       .innerJoin('c.user', 'u', "u.status = 'ACTIVE' AND u.is_system_account = false")
       .where("c.status = 'PENDING'")
-      .orderBy('c.attendance_date', 'ASC')
-      .addOrderBy('c.created_at', 'ASC')
+      .orderBy('c.created_at', 'ASC') // request order (attendance.js:7)
+      .addOrderBy('c.id', 'ASC')
       .getMany();
   }
 

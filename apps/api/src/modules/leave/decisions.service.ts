@@ -150,7 +150,7 @@ export class DecisionsService {
     });
   }
 
-  /** "Reopen request": back to the final decision; the old decision stays in the audit log. */
+  /** "Reopen request": back to the final decision; the earlier decision and note stay (app.js:95). */
   reopen(actor: Actor, id: string): Promise<LeaveRequestItem> {
     return this.act(actor, id, async ({ manager, e, requester }) => {
       this.reviewable(actor, e, requester);
@@ -160,9 +160,6 @@ export class DecisionsService {
         {
           status: 'PENDING_FINAL',
           reviewState: 'REOPENED',
-          finalById: null,
-          finalAt: null,
-          finalNote: null,
           rulesVersionId: null,
         },
       );

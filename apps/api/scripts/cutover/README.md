@@ -17,22 +17,29 @@ Keep every output file outside the repo (it lists employee codes).
 
 ## Production run order
 
-Pick a window outside office hours (ideally a weekend evening) so nobody is clocked in.
+Pick a window outside office hours (ideally a weekend evening) so nobody is clocked in. The deploy
+script will not migrate unless the operator allows it (`deploy/README.md`, "Schema migrations").
 
-1. **Freeze.** Announce the window and block users at the proxy (maintenance page), keeping the
-   V1 `api` service up for step 2 only.
-2. **Oracle.** For every active user call V1 `GET /api/v1/leave/balances/:userId` (2026) with an
-   admin session and save
-   `[{userId, employeeCode, leaveTypeCode, allocated, carriedForward, adjustments, openingUsed, remaining}]`
-   as `v1-balances-2026.json` in the operator workspace. Then stop the V1 `api` service (the
-   `db` service stays up).
+1. **Freeze.** Announce the window and block users at **Cloudflare** (WAF rule allowing only the
+   operator's IP; not at Traefik, so the server's pinned checks still work). V1 keeps serving the
+   operator for step 2 only.
+2. **Oracle (V1's own figures).** With a V1 admin session (the `Authorization: Bearer …` value
+   from the browser), run the kit's exporter against V1's API:
+   `TOKEN=… node oracle.mjs export https://hrms.blinto.co 2026 > v1-balances-2026.json`. It calls
+   `GET /api/v1/users?status=ACTIVE` and `GET /api/v1/leave/balances/:userId?leaveYear=2026` and
+   saves `{userId, employeeCode, leaveTypeCode, allocated, carriedForward, adjustments, openingUsed,
+used, remaining}` per user × Annual/Casual/Sick. Keep it in the operator workspace. Then stop the
+   V1 `api` service (the `db` service stays up).
 3. **Verify before.** `verify.sql` → `verify-before.txt`.
-4. **Backup.** `pg_dump -Fc` → `/var/backups/blinto-hrms/pre-migrate-<ts>.dump` (the deploy script
-   does this and aborts if it fails). Copy it off the server. **Restore-test it** into a scratch
-   database (`createdb x && pg_restore --no-owner --exit-on-error -d x <dump>`; exit 0 and
-   `verify.sql` on `x` equals `verify-before.txt` apart from the `sessions` row).
-5. **Migrate.** Deploy V2; the `migrate` service runs `migration:run` only (no seed). Expect 11
-   new migrations (49 rows in `migrations`).
+4. **Allow the migration.** In `/opt/blinto-hrms/.env`:
+   `ALLOW_SCHEMA_MIGRATIONS=V2CalendarAndNotifications1796194071087` and
+   `HOLD_API_AFTER_MIGRATE=true`.
+5. **Backup + migrate.** Merge to `main` (or run CD via `workflow_dispatch`). The deploy takes
+   `pg_dump -Fc` → `/var/backups/blinto-hrms/pre-migrate-<ts>.dump` (aborts if it cannot), runs
+   `migration:run` only (11 migrations, 49 rows in `migrations`, one transaction), leaves `api`
+   and `web` stopped and prints "API HELD" and the dump path. Copy the dump off the server and
+   **restore-test** it (`deploy/README.md`, "Restoring the pre-migration dump", steps 2–3 with a
+   scratch name): `verify.sql` on the copy must equal `verify-before.txt`.
 6. **Verify after migrate.** `verify.sql` → `verify-after-migrate.txt`; `diff` against before
    (expectations below).
 7. **Cut-over script** (operator workspace, one transaction, idempotent):
@@ -40,8 +47,13 @@ Pick a window outside office hours (ideally a weekend evening) so nobody is cloc
    assertion rolls everything back; fix the config and re-run.
 8. **Verify after cut-over.** `verify.sql` → `verify-after-cutover.txt`; `diff` against
    after-migrate.
-9. **Start the API** and run the smoke checks.
-10. **Go / no-go** (below). No-go → rollback.
+9. **Start the API** (`ssh deploy@<host> start`; users are still blocked at Cloudflare) and run the
+   smoke checks, including the **oracle comparison against V2's own figures**:
+   `TOKEN=<V2 owner session> node oracle.mjs compare https://hrms.blinto.co v1-balances-2026.json`.
+   It reads `GET /api/v1/leave/overview/:userId` for every exported user and compares V2's
+   `left − over` (= total − used − booked, V2's balance code) with V1's `remaining`; it exits 1 on
+   any full-time row differing by more than 0.01.
+10. **Go / no-go** (below). Go: remove the Cloudflare rule and both `.env` keys. No-go → rollback.
 
 ### Expected diffs
 
@@ -58,8 +70,8 @@ before → after migrate:
   whose V1 row still had a clock-out).
 - V2-only block: V-U2 = 0, V-D1 = 0, V-O1 `unresolved_days` = 0, V-A3 `mismatches` = 0,
   V-A4 all `V1`, V-L6 `no_applied_on` = 0.
-- V-B1 `diff` is **not** expected to be 0 yet: the migration's opening backfill is not V1's
-  figure for granted types (see the rehearsal report); the cut-over script replaces it.
+- V-B1 `diff` is 0.00 on every row on the 2026-12-02 copy (the T10 backfill already matches V1);
+  the cut-over script rewrites the opening rows from V1's figures either way.
 
 after migrate → after cut-over (all explained by the cut-over config):
 
@@ -89,24 +101,31 @@ criteria, outOfPolicyRequestCount, missingHandoverCount, unapprovedLeaveCount, a
 Go only if every line holds:
 
 - [ ] Pre-migrate dump exists off-server and its restore-test passed.
+- [ ] The deploy reported "API HELD"; nothing served V2 before step 9.
 - [ ] `migration:run` finished; 49 rows in `migrations`.
 - [ ] V-H1: no V1 history table checksum changed by the migration.
 - [ ] V-C1, V-H2, V-U1, V-U4, V-K1, V-L1–L3, LEDGER, V-A1, V-X1 equal before/after migrate.
 - [ ] V-U2 = 0, V-D1 = 0, V-O1 unresolved = 0, V-A3 mismatches = 0.
 - [ ] Cut-over script committed; a second run reports 0 changes for every step.
 - [ ] Exactly one OWNER; system account flagged; V-B1 diff = 0 for every active FULL_TIME row (oracle check inside the script passed).
+- [ ] `oracle.mjs compare` against the V2 API: 0 mismatches (V2's own balances equal V1's exported `remaining`).
 - [ ] Integration endpoints 200 with the existing key, legacy shape.
 - [ ] Role smoke sign-ins pass; queue and Team members as expected.
 - [ ] Owner sign-off.
 
 ## Rollback
 
-There is no in-place rollback after step 5 (V1 code cannot run on the V2 schema):
+There is no in-place rollback after step 5 (V1 code cannot run on the V2 schema; the deploy script
+refuses to start the previous image on it). Follow `deploy/README.md`, "Restoring the pre-migration
+dump":
 
-1. Stop `api`.
-2. `dropdb`/`createdb` the database (or restore into a new one and repoint), then
-   `pg_restore --no-owner --exit-on-error -d <db> pre-migrate-<ts>.dump`.
-3. Redeploy the previous V1 image.
-4. Run `verify.sql` and diff against `verify-before.txt` (expect equality).
+1. Stop `api` and `web`.
+2. Restore the dump into a **new** database (`--no-owner --exit-on-error`); never
+   `pg_restore --clean` into the migrated one (V2 tables and foreign keys survive it).
+3. `verify.sql` on the restored copy; it must equal `verify-before.txt`.
+4. Swap the names (the migrated database is kept as `<db>_failed_<ts>`; nothing is dropped).
+5. `ssh deploy@<host> rollback` starts the previous V1 image, which the script now accepts.
 
-Anything written between step 1 and the rollback is lost; that is why the window is frozen.
+Anything written between the dump and the rollback is lost (it stays in the `_failed_` database);
+that is why the window is frozen. Rehearsed on the 2026-12-02 copy: after migrate + cut-over the
+restored database's `verify.sql` output was identical to the original's.

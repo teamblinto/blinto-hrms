@@ -34,6 +34,7 @@ export default function LeadDialog({
   return (
     <Dialog
       title="Change department lead"
+      sub={d.name}
       onClose={onClose}
       onSubmit={() => {
         const p = d.leadCandidates.find((x) => x.id === lead);

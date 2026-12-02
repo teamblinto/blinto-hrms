@@ -201,7 +201,7 @@ describe('dayRecords: late numbering and steps', () => {
     expect(recs[0]).toMatchObject({
       result: 'LATE_REVIEW',
       lateNo: 1,
-      lateStep: 'After 10:00 AM, HR review',
+      lateStep: 'After 10:00, HR review',
     });
   });
 

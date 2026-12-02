@@ -11,12 +11,19 @@ const ACTIVE = {
   googleSub: null as string | null,
   status: 'ACTIVE',
   lockedUntil: null as Date | null,
+  lastLoginAt: null as Date | null,
 };
 
-function build(user: Partial<typeof ACTIVE> | null) {
+function build(user: Partial<typeof ACTIVE> | null, emailChangedByOthers = false) {
   const row = user && { ...ACTIVE, ...user };
   const query = { where: vi.fn().mockReturnThis(), getOne: vi.fn().mockResolvedValue(row) };
+  const auditQuery = {
+    where: vi.fn().mockReturnThis(),
+    andWhere: vi.fn().mockReturnThis(),
+    getExists: vi.fn().mockResolvedValue(emailChangedByOthers),
+  };
   const users = {
+    manager: { getRepository: () => ({ createQueryBuilder: () => auditQuery }) },
     createQueryBuilder: vi.fn(() => query),
     findOne: vi.fn().mockResolvedValue(null),
     findOneOrFail: vi.fn().mockResolvedValue({ ...row, department: null }),
@@ -155,5 +162,16 @@ describe('AuthService.googleSignIn (D16)', () => {
     await service.googleSignIn('credential', context);
 
     expect(users.update).toHaveBeenCalledWith({ id: 'user-1' }, { googleSub: 'g-1' });
+  });
+
+  it('does not link by email when someone else changed the email since the last sign-in', async () => {
+    const { service, google, users } = build({ lastLoginAt: new Date('2026-11-01') }, true);
+    google.verify.mockResolvedValue({ sub: 'g-1', email: ACTIVE.email });
+
+    const result = await failure(service.googleSignIn('credential', context));
+
+    expect(result.status).toBe(403);
+    expect(result.body).toMatchObject({ code: 'NOT_A_MEMBER' });
+    expect(users.update).not.toHaveBeenCalled();
   });
 });

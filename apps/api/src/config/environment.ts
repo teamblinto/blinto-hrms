@@ -93,6 +93,29 @@ export const environmentSchema = z
         value === undefined || value.length === 0 ? DEFAULT_GOOGLE_CLIENT_ID : value,
       ),
 
+    // Comma-separated company domains (e.g. `blinto.co`). When set, Google sign-in accepts
+    // only Workspace accounts whose hosted domain (`hd`) and verified email domain are listed,
+    // so a personal Gmail can never sign in as a member. Blank or absent: no restriction.
+    GOOGLE_ALLOWED_DOMAINS: z
+      .string()
+      .optional()
+      .transform((value) =>
+        (value ?? '')
+          .split(',')
+          .map((d) => d.trim().toLowerCase())
+          .filter(Boolean),
+      )
+      .pipe(
+        z.array(
+          z
+            .string()
+            .regex(
+              /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/,
+              'must be comma-separated domains, for example blinto.co',
+            ),
+        ),
+      ),
+
     // Access tokens
     JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
     JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().positive().max(3_600).default(900),

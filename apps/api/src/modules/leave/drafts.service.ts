@@ -12,7 +12,15 @@ import { FilesService, toFileRef } from '../files/files.service';
 import { HolidaysService } from '../core/holidays.service';
 import type { LeaveDraftDto } from './dto/leave.dto';
 import { normalizeForm } from './form';
-import { invalid, REQUIRED } from './leave-tx';
+import { invalid } from './leave-tx';
+
+/**
+ * A draft keeps whatever was typed (app.js:75), but leave_requests needs a type and dates
+ * (§1.14). shortcut: blank fields are stored as placeholders and listed (JSON) in final_note,
+ * which a DRAFT never uses; upgrade to nullable draft columns if drafts grow.
+ */
+const DRAFT_FIELDS = ['type', 'from', 'to'] as const;
+const today = (): string => new Date().toISOString().slice(0, 10);
 
 /** One draft per person (SPEC §7.11 "Draft"). */
 @Injectable()
@@ -38,15 +46,12 @@ export class DraftsService {
       await lockPerson(manager, actor.id);
       const user = await manager.getRepository(UserEntity).findOneByOrFail({ id: actor.id });
       const d = normalizeForm(user, input);
-      // leave_requests needs a type and dates even for a draft (§1.14).
-      if (!d.type || !d.from || !d.to) {
-        throw invalid({
-          ...(d.type ? {} : { type: REQUIRED }),
-          ...(d.from ? {} : { from: REQUIRED }),
-          ...(d.to || !d.from ? {} : { to: REQUIRED }),
-        });
+      if (d.from && d.to && d.to < d.from) {
+        throw invalid({ to: 'End date must be on or after the start date.' });
       }
-      if (d.to < d.from) throw invalid({ to: 'End date must be on or after the start date.' });
+      const blank = DRAFT_FIELDS.filter((k) => !d[k]);
+      const from = d.from ?? d.to ?? today();
+      const to = d.to ?? from;
       const existing = await this.find(manager, actor.id);
       const attachmentFileId = await this.link(
         manager,
@@ -66,15 +71,15 @@ export class DraftsService {
       );
       const values: Partial<LeaveRequestEntity> = {
         userId: actor.id,
-        leaveType: d.type,
-        leaveYear: Number(d.from.slice(0, 4)),
-        startDate: d.from,
-        endDate: d.to,
-        half: d.half,
-        requestedDays: reqDays(
-          { from: d.from, to: d.to, half: d.half },
-          await this.holidays.lookup(d.from, d.to),
-        ),
+        leaveType: d.type ?? 'UNPAID',
+        leaveYear: Number(from.slice(0, 4)),
+        startDate: from,
+        endDate: to,
+        half: d.type ? d.half : null,
+        requestedDays: blank.length
+          ? 0
+          : reqDays({ from, to, half: d.half }, await this.holidays.lookup(from, to)),
+        finalNote: blank.length ? JSON.stringify(blank) : null,
         urgency: d.urgency,
         reason: d.reason,
         handover: d.handover || null,
@@ -165,12 +170,14 @@ export class DraftsService {
       this.files.findLive(e.certificateFileId),
     ]);
 
+    const blank = new Set(e.finalNote ? (JSON.parse(e.finalNote) as string[]) : []);
+
     return {
       id: e.id,
-      type: e.leaveType,
-      half: e.half,
-      from: e.startDate,
-      to: e.endDate,
+      type: blank.has('type') ? null : e.leaveType,
+      half: blank.has('type') ? null : e.half,
+      from: blank.has('from') ? null : e.startDate,
+      to: blank.has('to') ? null : e.endDate,
       urgency: e.urgency,
       reason: e.reason,
       handover: e.handover ?? '',

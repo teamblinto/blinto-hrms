@@ -8,6 +8,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import {
   type Actor,
   canApplyLeave,
+  canAskReview,
   canViewLeaveRequest,
   canViewPersonRecords,
   formRequest,
@@ -197,14 +198,13 @@ export class RequestsService {
     });
   }
 
-  /** "Ask for review" on an own rejected request (once). */
+  /** "Ask for review" on an own rejected request: once, and again after a reopen (leave.js:76). */
   askReview(actor: Actor, id: string): Promise<LeaveRequestItem> {
     return this.own(actor, id, async (manager, e) => {
-      if (e.status !== 'REJECTED' || e.reviewState !== null)
-        throw new ConflictException(LEAVE_STATE_CHANGED);
+      if (!canAskReview(actor, e)) throw new ConflictException(LEAVE_STATE_CHANGED);
       await transition(
         manager,
-        { id, status: 'REJECTED', reviewState: IsNull() },
+        { id, status: 'REJECTED', reviewState: e.reviewState ?? IsNull() },
         { reviewState: 'REQUESTED' },
       );
       await this.audit.record(

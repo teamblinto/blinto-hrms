@@ -85,4 +85,22 @@ describe('ArchiveV1Tables (contract release)', () => {
       { telegram_bot_token: '123:secret' },
     ]);
   });
+
+  it('down() keeps archive_v1 when the cut-over put its own table there (M3)', async () => {
+    await ds.query(`CREATE SCHEMA IF NOT EXISTS archive_v1`);
+    await ds.query(`CREATE TABLE archive_v1.users_employee_id (user_id uuid PRIMARY KEY)`);
+    const runner = ds.createQueryRunner();
+    const migration = new ArchiveV1Tables1796199745831();
+
+    await runner.startTransaction();
+    await migration.up(runner);
+    await migration.down(runner);
+    await runner.commitTransaction();
+    await runner.release();
+
+    expect(await ds.query(IN_SCHEMA, ['public', DEAD_TABLES])).toEqual([{ n: DEAD_TABLES.length }]);
+    expect(
+      await ds.query(`SELECT tablename FROM pg_tables WHERE schemaname = 'archive_v1'`),
+    ).toEqual([{ tablename: 'users_employee_id' }]);
+  });
 });

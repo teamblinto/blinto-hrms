@@ -176,7 +176,10 @@ function RosterCard({
               label="Department"
               options={[
                 { value: '', label: 'All departments' },
-                ...departments.map((d) => ({ value: d.id, label: d.name })),
+                // Only departments people belong to (attendance.js:117).
+                ...departments
+                  .filter((d) => d.memberCount > 0 || d.lead)
+                  .map((d) => ({ value: d.id, label: d.name })),
               ]}
               value={dept}
               onChange={setDept}
