@@ -148,5 +148,5 @@ su -s /bin/bash -c "test -w ${STACK_DIR}" deploy \
 echo
 echo "provisioning complete. Remaining steps live in GitHub:"
 echo "  secrets:   DEPLOY_SSH_PRIVATE_KEY, DEPLOY_SSH_KNOWN_HOSTS"
-echo "  variables: DEPLOY_HOST, DEPLOY_USER, PUBLIC_ORIGIN, VITE_APP_NAME"
+echo "  variables: DEPLOY_HOST, DEPLOY_USER, PUBLIC_ORIGIN"
 echo "  known hosts: ssh-keyscan -t ed25519,rsa <host>"

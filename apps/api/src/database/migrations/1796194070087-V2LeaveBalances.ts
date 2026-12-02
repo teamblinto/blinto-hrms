@@ -27,16 +27,26 @@ export class V2LeaveBalances1796194070087 implements MigrationInterface {
     await queryRunner.query(`
       INSERT INTO leave_year_balances (user_id, leave_year, leave_type, entitled_days,
                                        opening_used_days, carried_days, source, computed_at)
-      SELECT b.user_id, 2026, upper(t.code),
-             COALESCE(b.manual_allocated_days, b.allocated_days) + b.carried_forward_days
-               + COALESCE(adj.total, 0),
-             b.opening_used_days, 0, 'V1_OPENING', now()
-        FROM leave_balances b
-        JOIN leave_types t ON t.id = b.leave_type_id
+      SELECT u.id, 2026, upper(t.code),
+             -- V1 composeBalance: manual wins; an earned type uses the accrual; a granted type
+             -- uses default_days, or probation_default_days while the employee type restricts leave.
+             COALESCE(b.manual_allocated_days,
+                      CASE WHEN COALESCE(t.accrual_working_days, 0) > 0 THEN COALESCE(b.allocated_days, 0)
+                           WHEN t.probation_default_days IS NOT NULL AND EXISTS (
+                                  SELECT 1 FROM employee_type_leave_types x
+                                   WHERE x.employee_type_id = u.employee_type_id)
+                             THEN t.probation_default_days
+                           ELSE t.default_days END)
+               + COALESCE(b.carried_forward_days, 0) + COALESCE(adj.total, 0),
+             COALESCE(b.opening_used_days, 0), 0, 'V1_OPENING', now()
+        FROM users u
+        CROSS JOIN leave_types t
+        LEFT JOIN leave_balances b
+               ON b.user_id = u.id AND b.leave_type_id = t.id AND b.leave_year = 2026
         LEFT JOIN LATERAL (SELECT sum(x.amount) AS total FROM leave_balance_transactions x
-                            WHERE x.user_id = b.user_id AND x.leave_type_id = b.leave_type_id
-                              AND x.leave_year = b.leave_year AND x.transaction_type = 'ADJUSTMENT') adj ON true
-       WHERE b.leave_year = 2026 AND upper(t.code) IN ('ANNUAL','CASUAL','SICK')
+                            WHERE x.user_id = u.id AND x.leave_type_id = t.id
+                              AND x.leave_year = 2026 AND x.transaction_type = 'ADJUSTMENT') adj ON true
+       WHERE upper(t.code) IN ('ANNUAL','CASUAL','SICK') AND u.deleted_at IS NULL
       ON CONFLICT (user_id, leave_year, leave_type) DO NOTHING`);
   }
 

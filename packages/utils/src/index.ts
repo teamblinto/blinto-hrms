@@ -4,7 +4,3 @@ export function joinUrl(baseUrl: string, path: string): string {
 
   return `${normalizedBase}${normalizedPath}`;
 }
-
-export function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
-}

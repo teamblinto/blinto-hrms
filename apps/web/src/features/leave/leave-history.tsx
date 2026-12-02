@@ -1,0 +1,195 @@
+import { dayLabel, finalBy, fmt, leaveTypeName, range, typeLabel } from '@repo/domain';
+import type { LeaveRequestItem, PersonRef } from '@repo/types';
+import { useState } from 'react';
+
+import { useDialog } from '@/app/dialog-url';
+import { Card } from '@/design/card';
+import { Chip } from '@/design/chip';
+import { useConfirm } from '@/design/confirm-context';
+import { Table } from '@/design/table';
+import { useToast } from '@/design/toast-context';
+
+import { useLeaveHistory, useLeaveOverview, useRequestAction } from './api';
+import { FilterSelect, SearchBox } from './filters';
+import { BalanceRows, PolicyCellView, StatusChip } from './parts';
+import { decisionOf, lengthOf } from './text';
+
+const TYPES = [
+  'Annual',
+  'Casual',
+  'Sick',
+  'Maternity',
+  'Paternity',
+  'Bereavement',
+  'Wedding',
+  'Leave without pay',
+];
+
+/** Note column (leave.js:76). */
+function Note({ r, own }: { r: LeaveRequestItem; own: boolean }): React.JSX.Element | string {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const review = useRequestAction('review');
+  const withdraw = useRequestAction('withdraw');
+  const pending = r.status === 'PENDING_MANAGER' || r.status === 'PENDING_FINAL';
+
+  if (!own) return !pending ? (r.autoApproved ? 'No approval needed' : decisionOf(r)) : '';
+  if (r.status === 'REJECTED')
+    return (
+      <>
+        {decisionOf(r)}{' '}
+        {r.reviewState && r.reviewState !== 'REOPENED' ? (
+          r.reviewState === 'KEPT' ? (
+            <Chip kind="neutral">Review closed, still rejected</Chip>
+          ) : (
+            <Chip kind="info">Review requested</Chip>
+          )
+        ) : (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              void review.mutateAsync(r.id).then(() => {
+                toast(`Review requested from ${finalBy(r.person)}`);
+              });
+            }}
+          >
+            Ask for review
+          </button>
+        )}
+      </>
+    );
+  if (pending)
+    return (
+      <button
+        type="button"
+        className="link"
+        onClick={() => {
+          void confirm({
+            title: 'Withdraw leave request?',
+            text: 'It leaves the approval queue and no balance is deducted.',
+            yes: 'Withdraw request',
+          }).then(async (yes) => {
+            if (!yes) return;
+            await withdraw.mutateAsync(r.id);
+            toast('Request withdrawn');
+          });
+        }}
+      >
+        Withdraw request
+      </button>
+    );
+  return r.autoApproved ? 'No approval needed' : decisionOf(r);
+}
+
+/** "My leave history" / "{name}, leave history" (leave.js:73-83). */
+export function LeaveHistory({
+  me,
+  team,
+}: {
+  me: PersonRef;
+  /** People whose leave the viewer may read (employee picker); empty hides it. */
+  team: readonly PersonRef[];
+}): React.JSX.Element {
+  const { href } = useDialog();
+  const [lemp, setLemp] = useState('');
+  const [st, setSt] = useState('');
+  const [lt, setLt] = useState('');
+  const [ly, setLy] = useState('');
+  const [q, setQ] = useState('');
+  const p = team.find((x) => x.id === lemp) ?? me;
+  const own = p.id === me.id;
+  const history = useLeaveHistory(p.id);
+  const overview = useLeaveOverview(own ? 'me' : p.id);
+  const types = p.employmentType === 'FULL_TIME' ? TYPES : ['Casual'];
+  const all = history.data ?? [];
+  const years = [...new Set(all.map((r) => r.from.slice(0, 4)))].sort().reverse();
+  const list = all.filter(
+    (r) =>
+      (!ly || r.from.startsWith(ly)) &&
+      (!lt || leaveTypeName(r.type) === lt) &&
+      (!st || r.statusText === st) &&
+      (!q ||
+        `${leaveTypeName(r.type)} ${r.reason} ${range(r)}`.toLowerCase().includes(q.toLowerCase())),
+  );
+
+  return (
+    <Card
+      title={own ? 'My leave history' : `${p.fullName}, leave history`}
+      className="hist"
+      right={
+        <>
+          {team.length ? (
+            <FilterSelect
+              label="Employee"
+              empty="My leave"
+              dataFilter="lemp"
+              options={team.map((x) => ({ value: x.id, label: x.fullName }))}
+              value={own ? '' : p.id}
+              onChange={(x) => {
+                setLemp(x);
+                if (x && !team.find((y) => y.id === x && y.employmentType === 'FULL_TIME'))
+                  setLt('');
+              }}
+            />
+          ) : null}
+          <FilterSelect
+            label="All statuses"
+            options={[
+              'Pending manager',
+              `Pending ${finalBy(p)} approval`,
+              'Approved',
+              'Rejected',
+              'Withdrawn',
+            ]}
+            value={st}
+            onChange={setSt}
+          />
+          {types.length > 1 ? (
+            <FilterSelect label="All leave types" options={types} value={lt} onChange={setLt} />
+          ) : null}
+          {years.length > 1 ? (
+            <FilterSelect label="All years" options={years} value={ly} onChange={setLy} />
+          ) : null}
+          <SearchBox placeholder="Search leave" value={q} onChange={setQ} />
+        </>
+      }
+    >
+      {own ? null : (
+        <div className="body lbal lbal-row">
+          <BalanceRows rows={overview.data?.balances ?? []} />
+        </div>
+      )}
+      <Table
+        columns={[
+          { label: 'Leave type' },
+          { label: 'Date' },
+          { label: 'Duration' },
+          { label: 'Length' },
+          { label: 'Status' },
+          { label: 'Policy', className: 'wrap' },
+          { label: 'Note', className: 'wrap' },
+        ]}
+        rows={list.map((r) => ({
+          key: r.id,
+          cells: [
+            <>
+              <strong>{typeLabel(r.type)}</strong>
+              <small>Applied {r.appliedOn ? fmt(r.appliedOn) : ''}</small>
+            </>,
+            range(r),
+            dayLabel(r.days),
+            lengthOf(r),
+            <StatusChip key="s" status={r.status} text={r.statusText} />,
+            <PolicyCellView key="p" policy={r.policy} excuseHref={href('excuse', { id: r.id })} />,
+            <Note key="n" r={r} own={own} />,
+          ],
+        }))}
+        empty={all.length ? 'No matching requests' : 'No leave requests yet'}
+      />
+      <div className="foot">
+        Showing {list.length} of {all.length} requests
+      </div>
+    </Card>
+  );
+}

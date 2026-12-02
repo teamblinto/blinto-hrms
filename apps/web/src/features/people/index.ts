@@ -1,13 +1,22 @@
-/**
- * Public surface of this feature (SPEC §8.2 rule 3). Stubs created by WP1 so other features
- * compile against the names; WP2 replaces them. Stub hooks never fetch (`skipToken`).
- */
+/** Public surface of the people feature (SPEC §8.2 rule 3). */
 import type { DepartmentRow, PersonRef } from '@repo/types';
-import { skipToken, useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
+import { apiRequest } from '@/lib/api-client';
 import { queryKeys } from '@/lib/query-keys';
 
+/** Active departments with leads (`GET /departments`). */
 export const useDepartments = (): UseQueryResult<DepartmentRow[]> =>
-  useQuery<DepartmentRow[]>({ queryKey: queryKeys.departments, queryFn: skipToken });
+  useQuery<DepartmentRow[]>({
+    queryKey: queryKeys.departments,
+    queryFn: ({ signal }) => apiRequest<DepartmentRow[]>('/departments', { signal }),
+  });
+
+/** `reportPeople` (attendance.js:94): the people the caller may pick (`GET /people/reports`). */
 export const useReports = (): UseQueryResult<PersonRef[]> =>
-  useQuery<PersonRef[]>({ queryKey: [...queryKeys.people, 'reports'], queryFn: skipToken });
+  useQuery<PersonRef[]>({
+    queryKey: [...queryKeys.people, 'reports'],
+    queryFn: ({ signal }) => apiRequest<PersonRef[]>('/people/reports', { signal }),
+  });
+
+export { TYPE_LABEL, trialNote } from './people-text';

@@ -46,7 +46,7 @@ so port 80 has to stay open and unredirected at the edge.
 Both `api` and `web` sit on `proxy-network` so Traefik can reach them, and on
 `backend_net` so they can reach the database. `backend_net` is marked
 `internal: true`, so the database has no route off the host at all; the API
-still reaches Resend and Google because it is also on `proxy-network`.
+still reaches Cloudflare R2 and Google because it is also on `proxy-network`.
 
 The router priorities (1000 / 900) matter only relative to each other here: the
 API rule has to be tried before the catch-all, or `/api` would be served the
@@ -153,7 +153,6 @@ No long-lived registry credential exists anywhere.
 | `DEPLOY_HOST`           | `209.126.83.109`                                                                                                                      |
 | `DEPLOY_USER`           | `deploy`                                                                                                                              |
 | `PUBLIC_ORIGIN`         | unset — the public host is committed in `cd.yml`                                                                                      |
-| `VITE_APP_NAME`         | `Blinto HRMS`                                                                                                                         |
 | `VITE_API_URL`          | unset — empty means "same origin", which is correct here                                                                              |
 | `VITE_GOOGLE_CLIENT_ID` | `133864967467-…apps.googleusercontent.com` — must equal the API's `DEFAULT_GOOGLE_CLIENT_ID`; `cd.yml` fails the build if it does not |
 

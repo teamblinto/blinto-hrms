@@ -21,6 +21,8 @@ export interface SelectProps {
   label?: string;
   /** Filter variant (`selsm`): smaller, and the empty option can be picked. */
   filter?: boolean;
+  /** The prototype's `data-filter` key on the native select (tasky.css targets `lemp`). */
+  dataFilter?: string;
   name?: string;
   disabled?: boolean;
   required?: boolean;
@@ -44,6 +46,7 @@ export function Select({
   placeholder,
   label,
   filter = false,
+  dataFilter,
   name,
   disabled,
   required,
@@ -157,6 +160,7 @@ export function Select({
         aria-hidden="true"
         id={field?.id}
         name={name}
+        data-filter={dataFilter}
         value={value}
         disabled={disabled}
         required={required}

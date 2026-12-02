@@ -1,4 +1,57 @@
-/** Placeholder created by WP1; WP5 replaces the body (SPEC §6.1). Keep the file name and default export. */
-export default function DashboardPage(): React.JSX.Element | null {
-  return null;
+import { canManage, isLead } from '@repo/domain';
+import { Link } from 'react-router-dom';
+
+import { Card } from '@/design/card';
+import { useActor } from '@/features/auth';
+import { UpcomingCard } from '@/features/calendar';
+import { TeamLeaveTable } from '@/features/leave';
+
+import { Hero } from './hero';
+import { ScoresRow } from './score-cards';
+import { ClockTableCard, ColleaguesCard } from './workforce-cards';
+
+/** "Team leave waiting for you" for leads (home.js:69-73). */
+function ManagerCard(): React.JSX.Element {
+  return (
+    <Card
+      title="Team leave waiting for you"
+      right={
+        <Link className="link" to="/team">
+          All team requests
+        </Link>
+      }
+    >
+      <TeamLeaveTable />
+    </Card>
+  );
+}
+
+/** Dashboard (screens.js:31-35, home.js:49-73, §7.18). */
+export default function DashboardPage(): React.JSX.Element {
+  const actor = useActor();
+  const top = (
+    <div className="toprow">
+      <Hero />
+    </div>
+  );
+
+  if (canManage(actor))
+    return (
+      <>
+        {top}
+        <div className="grid">
+          <ClockTableCard />
+          {actor.role === 'ADMIN' ? null : <UpcomingCard />}
+        </div>
+      </>
+    );
+
+  return (
+    <div className="home">
+      {top}
+      {isLead(actor) ? <ManagerCard /> : null}
+      <ScoresRow />
+      <ColleaguesCard />
+    </div>
+  );
 }

@@ -3,8 +3,6 @@ dist
 .turbo
 .vite
 pnpm-lock.yaml
-apps/api/src/generated
-apps/api/prisma/migrations
 
 # Prototype CSS copied verbatim (WP1); app.css stays formatted.
 apps/web/src/styles/styles.css

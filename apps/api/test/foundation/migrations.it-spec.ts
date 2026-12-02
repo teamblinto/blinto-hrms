@@ -56,8 +56,9 @@ const V1_FIXTURE = `
   INSERT INTO teams (id, name, lead_user_id) VALUES ('${ID(51)}', 'Alpha', '${U.admin}');
   UPDATE users SET team_id = '${ID(51)}', manager_user_id = '${U.admin}' WHERE id = '${U.suspended}';
 
-  INSERT INTO leave_types (id, code, name) VALUES
-    ('${L.annual}', 'ANNUAL', 'Annual'), ('${L.casual}', 'CASUAL', 'Casual'), ('${L.sick}', 'SICK', 'Sick');
+  INSERT INTO leave_types (id, code, name, default_days, accrual_working_days, probation_default_days) VALUES
+    ('${L.annual}', 'ANNUAL', 'Annual', 0, 18, NULL), ('${L.casual}', 'CASUAL', 'Casual', 10, NULL, NULL),
+    ('${L.sick}', 'SICK', 'Sick', 5, NULL, 3);
   INSERT INTO leave_requests (id, user_id, leave_type_id, charged_leave_type_id, leave_year, start_date,
       end_date, requested_days, reason, status, urgency, applied_at, reviewed_by_id, reviewed_at,
       review_comment, cancelled_at, policy_exempt, duration_type, half_day_period, created_at, updated_at) VALUES
@@ -323,7 +324,7 @@ describe('V2 migrations on a V1-shaped database', () => {
     ).rejects.toThrow(); // one draft per person
   });
 
-  it('T10: 2026 opening balances from V1 (allocation + carried + adjustments)', async () => {
+  it('T10: 2026 opening balances follow V1 composeBalance for every user and type', async () => {
     const rows = await db.query<Record<string, unknown>[]>(
       `SELECT leave_type, entitled_days::float AS entitled, opening_used_days::float AS used,
               carried_days::float AS carried, source FROM leave_year_balances
@@ -334,9 +335,14 @@ describe('V2 migrations on a V1-shaped database', () => {
     expect(rows).toEqual([
       { leave_type: 'ANNUAL', entitled: 17, used: 1, carried: 0, source: 'V1_OPENING' },
       { leave_type: 'CASUAL', entitled: 8, used: 0, carried: 0, source: 'V1_OPENING' },
+      { leave_type: 'SICK', entitled: 5, used: 0, carried: 0, source: 'V1_OPENING' },
     ]);
+    // No V1 balance row: a granted type still opens at its default (V1 never stored those rows).
+    const users = await one<{ n: number }>(
+      `SELECT count(*)::int AS n FROM users WHERE deleted_at IS NULL`,
+    );
     expect((await one<{ n: number }>(`SELECT count(*)::int AS n FROM leave_year_balances`)).n).toBe(
-      2,
+      users.n * 3,
     );
   });
 

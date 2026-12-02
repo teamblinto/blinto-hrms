@@ -7,9 +7,6 @@ dist/
 .vite/
 *.tsbuildinfo
 
-# Generated Prisma client (recreated by `pnpm db:generate`)
-apps/api/src/generated/
-
 # Environment files (examples remain committed)
 .env
 .env.*

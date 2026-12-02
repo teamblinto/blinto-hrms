@@ -218,7 +218,6 @@ jobs:
           # to the server. Empty VITE_API_URL means "same origin".
           build-args: |
             VITE_API_URL=${{ vars.VITE_API_URL }}
-            VITE_APP_NAME=${{ vars.VITE_APP_NAME || 'Blinto HRMS' }}
             VITE_GOOGLE_CLIENT_ID=${{ vars.VITE_GOOGLE_CLIENT_ID }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web

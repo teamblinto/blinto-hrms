@@ -4,7 +4,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "env": ["NODE_ENV", "VITE_API_URL", "VITE_APP_NAME"],
+      "env": ["NODE_ENV", "VITE_API_URL", "VITE_GOOGLE_CLIENT_ID"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**", "!.vite/**"]
     },
@@ -49,8 +49,7 @@
         "THROTTLE_LIMIT",
         "THROTTLE_TTL_MS",
         "TRUST_PROXY_HOPS",
-        "VITE_API_URL",
-        "VITE_APP_NAME"
+        "VITE_API_URL"
       ],
       "persistent": true
     },

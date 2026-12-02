@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -34,7 +34,9 @@ describe('the login page (screens.js:107-109)', () => {
     await user.type(screen.getByLabelText('Password'), 'Secret-password-1');
     await user.click(screen.getByRole('button', { name: 'Log in' }));
     expect(signIn).toHaveBeenCalledWith('person@example.test', 'Secret-password-1');
-    expect(screen.getByTestId('location')).toHaveTextContent('/dashboard');
+    await waitFor(() => {
+      expect(screen.getByTestId('location')).toHaveTextContent('/dashboard');
+    });
   });
 
   it('shows the API message when sign-in is refused', async () => {
