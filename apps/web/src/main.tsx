@@ -1,3 +1,9 @@
+import './styles/styles.css';
+import './styles/charts.css';
+import './styles/leave.css';
+import './styles/tasky.css';
+import './styles/app.css';
+
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 

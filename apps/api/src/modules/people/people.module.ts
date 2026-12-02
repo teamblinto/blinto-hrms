@@ -1,5 +1,22 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 
-/** Shell created by WP0 so `app.module.ts` is final; WP2 fills it (SPEC §5.1). */
-@Module({})
+import { DepartmentEntity, EmploymentTypeChangeEntity, UserEntity } from '../../database/entities';
+import { FilesModule } from '../files/files.module';
+import { DepartmentsController } from './departments.controller';
+import { DepartmentsService } from './departments.service';
+import { MeController } from './me.controller';
+import { PeopleController } from './people.controller';
+import { PeopleService } from './people.service';
+import { ProfileService } from './profile.service';
+
+/** Team members, department leads and the own profile (SPEC §4.9, §7.13). */
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([UserEntity, DepartmentEntity, EmploymentTypeChangeEntity]),
+    FilesModule,
+  ],
+  controllers: [PeopleController, DepartmentsController, MeController],
+  providers: [PeopleService, DepartmentsService, ProfileService],
+})
 export class PeopleModule {}

@@ -3,17 +3,17 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type PropsWithChildren, useCallback, useEffect, useMemo } from 'react';
 
 import { ApiError, apiRequest, setSessionExpiredHandler } from '@/lib/api-client';
+import { setClockBase } from '@/lib/clock';
+import { queryKeys } from '@/lib/query-keys';
 
-import { SessionContext, type SessionValue } from './session-context';
-
-const SESSION_QUERY_KEY = ['session'] as const;
+import { AuthContext, type AuthValue } from './session-context';
 
 /** The signed-in session, read from `/auth/me` (cookies are httpOnly). 401/403 = signed out. */
 export function SessionProvider({ children }: PropsWithChildren): React.JSX.Element {
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
-    queryKey: SESSION_QUERY_KEY,
+    queryKey: queryKeys.session,
     queryFn: async ({ signal }) => {
       try {
         return await apiRequest<SessionResponse>('/auth/me', { signal });
@@ -29,9 +29,13 @@ export function SessionProvider({ children }: PropsWithChildren): React.JSX.Elem
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+  useEffect(() => {
+    if (data) setClockBase(data.orgTimezone, data.serverNow);
+  }, [data]);
+
   const adopt = useCallback(
     (session: SessionResponse) => {
-      queryClient.setQueryData(SESSION_QUERY_KEY, session);
+      queryClient.setQueryData(queryKeys.session, session);
 
       return session.user;
     },
@@ -64,13 +68,13 @@ export function SessionProvider({ children }: PropsWithChildren): React.JSX.Elem
     try {
       await apiRequest<OkResponse>('/auth/logout', { method: 'POST' });
     } finally {
-      queryClient.setQueryData(SESSION_QUERY_KEY, null);
       queryClient.clear();
+      queryClient.setQueryData(queryKeys.session, null);
     }
   }, [queryClient]);
 
   const reload = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+    await queryClient.invalidateQueries({ queryKey: queryKeys.session });
   }, [queryClient]);
 
   const changePassword = useCallback(
@@ -86,7 +90,7 @@ export function SessionProvider({ children }: PropsWithChildren): React.JSX.Elem
 
   useEffect(() => {
     setSessionExpiredHandler(() => {
-      queryClient.setQueryData(SESSION_QUERY_KEY, null);
+      queryClient.setQueryData(queryKeys.session, null);
     });
 
     return () => {
@@ -94,10 +98,9 @@ export function SessionProvider({ children }: PropsWithChildren): React.JSX.Elem
     };
   }, [queryClient]);
 
-  const value = useMemo<SessionValue>(
+  const value = useMemo<AuthValue>(
     () => ({
       session: data ?? null,
-      user: data?.user ?? null,
       isLoading,
       signIn,
       signInWithGoogle,
@@ -108,5 +111,5 @@ export function SessionProvider({ children }: PropsWithChildren): React.JSX.Elem
     [changePassword, data, isLoading, reload, signIn, signInWithGoogle, signOut],
   );
 
-  return <SessionContext value={value}>{children}</SessionContext>;
+  return <AuthContext value={value}>{children}</AuthContext>;
 }

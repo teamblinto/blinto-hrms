@@ -1,10 +1,10 @@
-import type { SessionResponse, SessionUser } from '@repo/types';
-import { createContext, use } from 'react';
+import type { Actor } from '@repo/domain';
+import type { IsoDate, IsoDateTime, SessionResponse, SessionUser } from '@repo/types';
+import { createContext, use, useMemo } from 'react';
 
-export interface SessionValue {
+export interface AuthValue {
   session: SessionResponse | null;
-  user: SessionUser | null;
-  /** True while the initial `/auth/me` is in flight. */
+  /** True while the first `/auth/me` is in flight. */
   isLoading: boolean;
   signIn: (email: string, password: string) => Promise<SessionUser>;
   signInWithGoogle: (credential: string) => Promise<SessionUser>;
@@ -13,14 +13,46 @@ export interface SessionValue {
   reload: () => Promise<void>;
 }
 
-export const SessionContext = createContext<SessionValue | null>(null);
+export const AuthContext = createContext<AuthValue | null>(null);
 
-export function useSession(): SessionValue {
-  const value = use(SessionContext);
-
-  if (!value) {
-    throw new Error('useSession must be used inside <SessionProvider>');
-  }
+/** Sign-in state and actions; the session is null while signed out. */
+export function useAuth(): AuthValue {
+  const value = use(AuthContext);
+  if (!value) throw new Error('useAuth must be used inside <SessionProvider>');
 
   return value;
+}
+
+export interface Session {
+  user: SessionUser;
+  today: IsoDate;
+  orgTimezone: string;
+  serverNow: IsoDateTime;
+}
+
+/**
+ * The signed-in session, for anything inside the app shell (which only renders signed in).
+ * `today` is the business date the server sent; `useToday()` from `lib/clock` ticks over at
+ * midnight.
+ */
+export function useSession(): Session {
+  const { session } = useAuth();
+  if (!session) throw new Error('useSession must be used while signed in');
+
+  return session;
+}
+
+/** The signed-in person as the `@repo/domain` policy functions take them. */
+export function useActor(): Actor {
+  const { user } = useSession();
+
+  return useMemo(
+    () => ({
+      id: user.id,
+      role: user.role,
+      departmentId: user.departmentId,
+      leadsDepartmentId: user.leadsDepartmentId,
+    }),
+    [user.id, user.role, user.departmentId, user.leadsDepartmentId],
+  );
 }

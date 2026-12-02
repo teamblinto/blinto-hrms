@@ -1,5 +1,67 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 
-/** Shell created by WP0 so `app.module.ts` is final; WP3 fills it (SPEC §5.1). */
-@Module({})
+import {
+  AttendanceCorrectionEntity,
+  AttendanceExceptionEntity,
+  AttendanceRecordEntity,
+  MonthlyAwardEntity,
+  OfficeTimeChangeEntity,
+  OfficeTimeVersionEntity,
+  UserEntity,
+} from '../../database/entities';
+import { FilesModule } from '../files/files.module';
+import { AttendanceQueryService } from './attendance-query.service';
+import { AttendanceController } from './attendance.controller';
+import { AwardCloseJob } from './award-close.job';
+import { AwardsService } from './awards.service';
+import { ClockController } from './clock.controller';
+import { ClockService } from './clock.service';
+import { CorrectionsController } from './corrections.controller';
+import { CorrectionsService } from './corrections.service';
+import { DayRecordsService } from './day-records.service';
+import { ExceptionsService } from './exceptions.service';
+import { IntegrationController } from './integration.controller';
+import { MonthService } from './month.service';
+import { OfficeTimeController } from './office-time.controller';
+import { OfficeTimeService } from './office-time.service';
+import { ScoresService } from './scores.service';
+import { TeamService } from './team.service';
+
+/** Attendance (WP3, SPEC §7.2–7.7). Exports `AttendanceQueryService` for other modules (§5.2). */
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([
+      AttendanceRecordEntity,
+      AttendanceCorrectionEntity,
+      AttendanceExceptionEntity,
+      OfficeTimeVersionEntity,
+      OfficeTimeChangeEntity,
+      MonthlyAwardEntity,
+      UserEntity,
+    ]),
+    FilesModule,
+  ],
+  controllers: [
+    ClockController,
+    AttendanceController,
+    CorrectionsController,
+    OfficeTimeController,
+    IntegrationController,
+  ],
+  providers: [
+    OfficeTimeService,
+    DayRecordsService,
+    ClockService,
+    CorrectionsService,
+    ExceptionsService,
+    AwardsService,
+    AwardCloseJob,
+    MonthService,
+    TeamService,
+    ScoresService,
+    AttendanceQueryService,
+  ],
+  exports: [AttendanceQueryService],
+})
 export class AttendanceModule {}

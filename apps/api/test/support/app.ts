@@ -61,7 +61,7 @@ export async function login(
   return agent;
 }
 
-/** Freezes the business clock (`today`, `nowMinutes`) for the rest of the test file. */
+/** Freezes the business clock (`today`, `nowMinutes`) for the current test (restoreMocks undoes it; call in beforeEach). */
 export function freezeToday(
   app: INestApplication,
   today: IsoDate,

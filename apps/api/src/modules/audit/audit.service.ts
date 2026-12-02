@@ -51,6 +51,8 @@ export const AUDIT_ACTIONS = [
   // Not in SPEC §5.4; added so script-managed API keys leave a trail.
   'API_KEY_CREATED_BY_SCRIPT',
   'API_KEY_REVOKED_BY_SCRIPT',
+  // Not in SPEC §5.4; scripts/add-department.ts (WP2).
+  'DEPARTMENT_ADDED_BY_SCRIPT',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

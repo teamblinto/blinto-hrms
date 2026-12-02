@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { cn } from '@/lib/cn';
+import { GoogleMark } from '@/design/logo';
 
 import { fittedWidth } from './google-button-width';
 
@@ -73,11 +73,8 @@ export interface GoogleSignInButtonProps {
 }
 
 /**
- * Google's own rendered button.
- *
- * Google renders it into a container we provide rather than us styling our own: the mark,
- * the wording, and the sizing are all covered by their branding terms, and a hand-built
- * lookalike is the usual way an integration ends up non-compliant.
+ * "Continue with Google", signing in through Google Identity Services, followed by the
+ * "or log in with email" divider.
  *
  * Nothing renders when no client ID is configured. The build ships with the ID in it, so
  * an absent one means this deployment does not use Google -- and an inert button would be
@@ -113,8 +110,8 @@ export function GoogleSignInButton({
    * this was the only thing holding the page open.
    *
    * A ResizeObserver rather than a one-off read, because the column changes width on a
-   * rotation, on a desktop resize, and at the `lg` breakpoint where the brand panel appears
-   * and takes 38% of the page with it.
+   * rotation, on a desktop resize, and at the 767px breakpoint where the brand panel stacks
+   * above the form.
    */
   useEffect(() => {
     const node = container.current;
@@ -216,28 +213,30 @@ export function GoogleSignInButton({
 
   if (failed) {
     return (
-      <p role="alert" className="text-base text-danger-500">
+      <p role="alert" className="help">
         Google sign-in could not load. Check your connection, or sign in with a password.
       </p>
     );
   }
 
-  // `pointer-events-none` rather than unmounting: Google owns the markup inside, so
-  // removing it while a sign-in is in flight would tear out the iframe mid-request.
-  // `justify-start`, not centre. Google clamps its own button width and adds its own
-  // margins, so a centred iframe drifts a few pixels off the left edge of the fields and the
-  // helper text beneath it -- which is exactly the kind of near-miss that reads as sloppy.
-  // Anchoring the left edge makes the whole column share one rail.
+  /*
+   * The prototype's own "Continue with Google" button (screens.js:108), with Google's rendered
+   * button laid invisibly over it: Google Identity Services only signs in from its own button,
+   * and the page has to look like the prototype. Keyboard focus lands in Google's iframe, and
+   * the visible button shows the focus ring through `:focus-within` (styles/app.css).
+   */
   return (
-    <div
-      ref={container}
-      // `max-w-full` and the clipping are a guard rather than the fix: the width is measured
-      // above, and this makes certain that if it is ever wrong again the button is cropped
-      // instead of the page being scaled down to fit it.
-      className={cn(
-        'flex max-w-full justify-start overflow-hidden',
-        disabled && 'pointer-events-none opacity-60',
-      )}
-    />
+    <>
+      <div className="gsiw" aria-disabled={disabled || undefined}>
+        <span className="btn lg gbtn" aria-hidden="true">
+          <GoogleMark />
+          Continue with Google
+        </span>
+        <div ref={container} className="gsi" />
+      </div>
+      <div className="ordiv">
+        <span>or log in with email</span>
+      </div>
+    </>
   );
 }

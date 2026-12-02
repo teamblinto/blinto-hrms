@@ -1,0 +1,24 @@
+/*
+ * The only rules not copied from the prototype: the wrapper that lays Google's sign-in button
+ * invisibly over the prototype's "Continue with Google" button (features/auth).
+ */
+.gsiw {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.gsiw .gsi {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  opacity: 0.01;
+}
+.gsiw:focus-within .gbtn {
+  box-shadow: var(--focus-ring);
+}
+.gsiw[aria-disabled='true'] {
+  pointer-events: none;
+  opacity: 0.6;
+}
