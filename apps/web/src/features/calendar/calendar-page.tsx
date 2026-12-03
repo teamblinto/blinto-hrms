@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useDialog } from '@/app/dialog-url';
+import { Avatar } from '@/design/avatar';
 import { Button } from '@/design/button';
 import { monthWeeks } from '@/design/calendar-days';
 import { Icon } from '@/design/icons';
@@ -64,8 +65,15 @@ export default function CalendarPage(): React.JSX.Element {
               .filter((l) => covers(l, d))
               .map((l) => {
                 const { cls, text } = leaveCell(l);
+                // Photo instead of the name; the name stays in the tooltip and for screen readers.
                 return (
-                  <span key={l.id} className={`ev ${cls}`}>
+                  <span
+                    key={l.id}
+                    className={`ev evp ${cls}`}
+                    title={`${l.person.fullName}: ${text}`}
+                  >
+                    <Avatar person={l.person} size="xxs" />
+                    <span className="sr">{l.person.fullName}: </span>
                     {text}
                   </span>
                 );

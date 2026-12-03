@@ -228,20 +228,23 @@ describe('HR-family dashboard', () => {
     );
     expect(within(tiles).getByRole('link', { name: 'Your leave balance' })).toBeInTheDocument();
 
-    const table = screen
-      .getByRole('heading', { name: 'Workforce clock in today' })
-      .closest('section')!;
+    const table = screen.getByRole('heading', { name: 'Workforce Status' }).closest('section')!;
+    expect(within(table).queryByRole('link', { name: 'Open team attendance' })).toBeNull();
     expect(within(table).getByText('Showing 4 of 4 employees')).toBeInTheDocument();
     expect(within(table).getByText('Working')).toBeInTheDocument();
-    expect(within(table).getByText('1h 5m so far')).toBeInTheDocument();
+    expect(within(table).getByText('1h 5m so far')).toHaveClass('wk');
     expect(within(table).getByText('7h 5m')).toBeInTheDocument();
     expect(await screen.findByText('Nothing scheduled')).toBeInTheDocument();
   });
 
-  it('hides Coming up and the leave tile from the admin', () => {
-    renderWithApp(<DashboardPage />, { user: makeUser({ role: 'ADMIN' }) });
-    expect(screen.queryByRole('heading', { name: 'Coming up' })).not.toBeInTheDocument();
+  it('shows Coming up and the leave tile to the admin, not the leave tile to the owner', async () => {
+    const { unmount } = renderWithApp(<DashboardPage />, { user: makeUser({ role: 'ADMIN' }) });
+    expect(await screen.findByRole('heading', { name: 'Coming up' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Your leave balance' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Workforce Status' })).toBeInTheDocument();
+    unmount();
+
+    renderWithApp(<DashboardPage />, { user: makeUser({ role: 'OWNER' }) });
     expect(screen.queryByRole('link', { name: 'Your leave balance' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Workforce clock in today' })).toBeInTheDocument();
   });
 });

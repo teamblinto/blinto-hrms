@@ -1,4 +1,4 @@
-import { fmt } from '@repo/domain';
+import { range } from '@repo/domain';
 import { useSearchParams } from 'react-router-dom';
 
 import { type DialogRouteProps, useDialog } from '@/app/dialog-url';
@@ -40,11 +40,7 @@ export default function EventDetailsDialog({
         <dl className="kv">
           <div>
             <dt>Date</dt>
-            <dd>
-              {e.startDate === e.endDate
-                ? fmt(e.startDate)
-                : `${fmt(e.startDate)} to ${fmt(e.endDate)}`}
-            </dd>
+            <dd>{range({ from: e.startDate, to: e.endDate })}</dd>
           </div>
           <div>
             <dt>Time</dt>

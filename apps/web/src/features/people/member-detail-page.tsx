@@ -19,7 +19,7 @@ import { useToday } from '@/lib/clock';
 import { useLeaveHistory } from '@/features/leave';
 
 import { useMember } from './api';
-import { monthSpan, TYPE_LABEL } from './people-text';
+import { ACCESS_LABEL, monthSpan, TYPE_LABEL } from './people-text';
 
 const PENDING = new Set(['PENDING_MANAGER', 'PENDING_FINAL']);
 
@@ -55,6 +55,8 @@ function Detail({ p }: { p: MemberDetail }): React.JSX.Element {
     ['Department', p.departmentName ?? ''],
     ['Line manager', p.lineManager?.fullName ?? 'None'],
     ['Employment', p.role === 'OWNER' ? 'Owner' : TYPE_LABEL[p.employmentType]],
+    ['Employee ID', p.employeeCode],
+    ['Access', ACCESS_LABEL[p.role]],
     ['Joined', fmt(p.joinedOn)],
   ];
 

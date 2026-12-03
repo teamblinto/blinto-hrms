@@ -88,11 +88,11 @@ test.describe('calendar (SPEC §9.3 #12)', () => {
     const [date] = twoDays();
     await approvedLeave(away.id, date);
 
-    // Desktop grid: "First: On leave"; phone day list: "Full name … On leave".
+    // Desktop grid: a photo chip titled "Full name: On leave"; phone day list: "Full name … On leave".
     const line = (p: Page) =>
       phone
         ? p.getByRole('listitem').filter({ hasText: away.fullName })
-        : p.getByText(new RegExp(`^${away.first}: `));
+        : p.getByTitle(new RegExp(`^${away.fullName}: `));
 
     await signIn(page, colleague);
     await openDay(page, phone, date);

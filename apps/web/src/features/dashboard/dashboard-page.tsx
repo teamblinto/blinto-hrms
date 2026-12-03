@@ -41,7 +41,7 @@ export default function DashboardPage(): React.JSX.Element {
         {top}
         <div className="grid">
           <ClockTableCard />
-          {actor.role === 'ADMIN' ? null : <UpcomingCard />}
+          <UpcomingCard />
         </div>
       </>
     );

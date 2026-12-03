@@ -123,6 +123,33 @@ describe('NotificationsDialog', () => {
     release();
   });
 
+  it('lists newest first with Today and Upcoming on top, ties in server order', async () => {
+    stubApi({
+      '/notifications': {
+        items: [
+          item({ key: 'a', title: 'Older', when: 'Nov 28, 2026' }),
+          item({ key: 'b', title: 'Event one', when: 'Upcoming' }),
+          item({ key: 'c', title: 'Newer', when: 'Dec 1, 2026' }),
+          item({ key: 'd', title: 'Clocked in', when: 'Today' }),
+          item({ key: 'e', title: 'Event two', when: 'Upcoming' }),
+        ],
+        unread: 5,
+        actionCount: 0,
+      },
+    });
+    renderWithApp(
+      <NotificationsDialog d="notes" params={new URLSearchParams()} onClose={vi.fn()} />,
+    );
+    await screen.findByText('Older');
+    expect([...document.querySelectorAll('.nlist b')].map((b) => b.textContent)).toEqual([
+      'Event one',
+      'Clocked in',
+      'Event two',
+      'Newer',
+      'Older',
+    ]);
+  });
+
   it('says when there is nothing', async () => {
     stubApi({ '/notifications': { items: [], unread: 0, actionCount: 0 } });
     renderWithApp(

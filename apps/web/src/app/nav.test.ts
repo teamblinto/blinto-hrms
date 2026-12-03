@@ -66,25 +66,22 @@ describe('phone tab bar per role (mobile.js:38-41)', () => {
     expect(tabs(actor('HR'))).toEqual([
       'Dashboard:/dashboard',
       'Attendance:/attendance',
-      'Apply:/leaves/apply',
       'Requests:/team',
-      'My Leave:/leaves',
+      'Events:/calendar',
     ]);
     expect(tabs(actor('EMPLOYEE', 'd1'))).toEqual([
       'Dashboard:/dashboard',
       'Attendance:/attendance',
-      'Apply:/leaves/apply',
       'Team leave:/team',
       'My Leave:/leaves',
     ]);
     expect(tabs(actor('EMPLOYEE'))).toEqual([
       'Dashboard:/dashboard',
       'Attendance:/attendance',
-      'Apply:/leaves/apply',
       'My Leave:/leaves',
       'Calendar:/calendar',
     ]);
-    // A system account cannot apply: no Apply or My Leave tab that would bounce to the dashboard.
+    // A system account cannot apply: no My Leave tab that would bounce to the dashboard.
     expect(tabs({ ...actor('ADMIN'), isSystemAccount: true })).toEqual([
       'Dashboard:/dashboard',
       'Attendance:/attendance',

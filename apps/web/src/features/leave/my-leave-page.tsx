@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 
 import { useDialog } from '@/app/dialog-url';
 import { Breadcrumb } from '@/design/breadcrumb';
+import { Button } from '@/design/button';
 import { Card } from '@/design/card';
 import { Kpi } from '@/design/kpi';
 import { Meter } from '@/design/meter';
@@ -57,7 +58,7 @@ function LeaveKpis(): React.JSX.Element {
   );
 }
 
-/** My Leave (leave.js:71-83); `/leaves/apply` shows only the form on phones. */
+/** My Leave (leave.js:72-84); `/leaves/apply` shows only the form on phones. */
 export default function MyLeavePage({
   applying = false,
 }: {
@@ -106,6 +107,13 @@ export default function MyLeavePage({
             <BalanceRows rows={overview.data?.balances ?? []} />
           </div>
         </Card>
+        {applying ? null : (
+          <div className="ponly mapply">
+            <Button cls="pri" icon="plus" href="/leaves/apply">
+              Apply for leave
+            </Button>
+          </div>
+        )}
         {draft.isPending ? null : (
           <LeaveForm
             key={generation}

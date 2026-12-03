@@ -28,7 +28,7 @@ export function Avatar({
   size,
 }: {
   person: AvatarPerson;
-  size?: 'xs' | 'lg';
+  size?: 'xxs' | 'xs' | 'lg';
 }): React.JSX.Element {
   return (
     <span className={cn('av', `p${tintOf(person.id)}`, size)} aria-hidden="true">

@@ -1,4 +1,9 @@
-import type { MarkReadRequest, NotificationsResponse, OkResponse } from '@repo/types';
+import type {
+  MarkReadRequest,
+  NotificationItem,
+  NotificationsResponse,
+  OkResponse,
+} from '@repo/types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -41,6 +46,13 @@ function useMarkRead() {
   });
 }
 
+/** Newest first; "Today" and "Upcoming" on top. Ties keep the server's order (stable sort),
+ * which already lists upcoming events by date (topbar.js `notes()`). */
+const rank = (n: NotificationItem) =>
+  n.when === 'Today' || n.when === 'Upcoming' ? Infinity : Date.parse(n.when) || 0;
+const newestFirst = (items: NotificationItem[]): NotificationItem[] =>
+  [...items].sort((a, b) => rank(b) - rank(a) || 0);
+
 /** The notifications panel (topbar.js:26-29). */
 export default function NotificationsDialog({ onClose }: DialogRouteProps): React.JSX.Element {
   const titleId = useId();
@@ -51,7 +63,7 @@ export default function NotificationsDialog({ onClose }: DialogRouteProps): Reac
     retry: false,
   });
   const markRead = useMarkRead();
-  const all = data?.items ?? [];
+  const all = newestFirst(data?.items ?? []);
   const list = all.filter((n) => !tab || n.kind === tab);
   const act = all.filter((n) => n.kind === 'action').length;
   const read = (key: string) => () => {

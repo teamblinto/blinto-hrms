@@ -109,7 +109,7 @@ export default function LeaveQueuePage(): React.JSX.Element {
                   <Who key="w" person={r.person} sub={whoSub(r)} />,
                   <>
                     {typeLabel(r.type)}
-                    <ReasonChip urgency={r.urgency} />
+                    <ReasonChip r={r} />
                   </>,
                   dayLabel(r.days),
                   range(r),

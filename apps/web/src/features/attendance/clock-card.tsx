@@ -110,13 +110,18 @@ export function ClockCard(): React.JSX.Element | null {
       }
       return;
     }
-    const ok = await confirm({
-      title: 'Clock out?',
-      text: `Your day ends at ${clock(now)}.${a.canRequestCorrection ? ' To change it, request a correction.' : ''}`,
-      yes: 'Clock out',
-      cls: 'pri',
-    });
-    if (!ok) return;
+    // Clocking out before the shift ends asks first; on time or later it just clocks out (app.js:75-77).
+    const left = t.officeTime.end - now;
+    if (
+      left > 0 &&
+      !(await confirm({
+        title: 'Clock out early?',
+        text: `Your shift ends at ${clock(t.officeTime.end)}. You are leaving ${hm(left).replace(/^0h /, '')} early, at ${clock(now)}. You can't clock back in today.${a.canRequestCorrection ? ' If this is a mistake, request a correction.' : ''}`,
+        yes: 'Clock out early',
+        cls: 'pri',
+      }))
+    )
+      return;
     try {
       const r = await clockOut.mutateAsync();
       toast(`Clocked out at ${clock(r.day.clockOut ?? now)}`);

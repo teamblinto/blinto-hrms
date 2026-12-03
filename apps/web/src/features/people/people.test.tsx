@@ -127,17 +127,45 @@ describe('Team members', () => {
     expect(screen.getByText('No matching team members')).toBeInTheDocument();
   });
 
+  it('switches to the Departments tab, keeping focus on the pressed tab', async () => {
+    mockApi(routes);
+    renderWithApp(<TeamMembersPage />, { user: hr, path: '/workforce' });
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('Showing 4 of 4 team members')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add team member' })).toBeInTheDocument();
+    expect(screen.queryByText('Department leads')).not.toBeInTheDocument();
+    const tab = screen.getByRole('button', { name: 'Departments' });
+    await user.click(tab);
+
+    expect(await screen.findByText('Department leads')).toBeInTheDocument();
+    expect(tab).toHaveAttribute('aria-pressed', 'true');
+    expect(tab).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Team members' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(document.querySelector('.pills')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add team member' })).not.toBeInTheDocument();
+  });
+
   it('offers Change lead to Admin only; others see who assigns', async () => {
     mockApi(routes);
-    const { unmount } = renderWithApp(<TeamMembersPage />, { user: admin, path: '/workforce' });
+    const { unmount } = renderWithApp(<TeamMembersPage />, {
+      user: admin,
+      path: '/workforce?tab=depts',
+    });
     expect(await screen.findByRole('link', { name: 'Change lead for Design' })).toHaveAttribute(
       'href',
-      '/workforce?d=lead&id=d-design',
+      '/workforce?d=lead&id=d-design&tab=depts',
     );
     expect(screen.getByText('No other full time member')).toBeInTheDocument();
+    expect(screen.getByText('No lead yet')).toBeInTheDocument();
+    // The lead counts as a member of their department.
+    expect(screen.getByText('Lena Lead').closest('tr')).toHaveTextContent('3');
     unmount();
 
-    renderWithApp(<TeamMembersPage />, { user: hr, path: '/workforce' });
+    renderWithApp(<TeamMembersPage />, { user: hr, path: '/workforce?tab=depts' });
     expect(await screen.findByText('Assigned by Admin or the Owner')).toBeInTheDocument();
     expect(screen.queryByText('Change lead')).not.toBeInTheDocument();
   });
@@ -396,7 +424,7 @@ describe('Member detail', () => {
     expect(await screen.findByRole('heading', { name: 'Tess Trial' })).toBeInTheDocument();
     const facts = document.querySelector('.mfacts')!;
     expect(facts).toHaveTextContent(
-      'DepartmentDesignLine managerLena LeadEmploymentInternJoinedOct 1, 2026',
+      'DepartmentDesignLine managerLena LeadEmploymentInternEmployee IDBLT-0101AccessEmployeeJoinedOct 1, 2026',
     );
     const card = (await screen.findByRole('heading', { name: 'Leave in December' })).closest(
       'section',

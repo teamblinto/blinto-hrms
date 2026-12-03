@@ -24,22 +24,18 @@ export const monthKinds = (manage: boolean): [Kind, string][] => [
   ['holiday', 'Public holiday'],
 ];
 
-/** "Ana" from "Md Ana Rahman" (screens.js:76). */
-export const firstName = (fullName: string): string =>
-  fullName.replace(/^Md /, '').split(' ')[0] ?? fullName;
-
 export const covers = (x: { from: IsoDate; to: IsoDate }, d: IsoDate): boolean =>
   d >= x.from && d <= x.to;
 export const eventOn = (e: CalendarEvent, d: IsoDate): boolean =>
   d >= e.startDate && d <= e.endDate;
 
-/** The class and text of a leave line in a grid cell (screens.js:75-78). */
+/** The class and text of a leave chip (screens.js:79): first word of the type, or "On leave"
+ * when the API hides the type from this viewer. */
 export function leaveCell(l: CalendarLeaveEntry): { cls: string; text: string } {
-  const name = firstName(l.person.fullName);
-  if (!l.type) return { cls: 'leave', text: `${name}: On leave` };
-  const cls = ['ANNUAL', 'CASUAL', 'SICK'].includes(l.type) ? l.type.toLowerCase() : 'leave';
+  if (!l.type) return { cls: 'leave', text: 'On leave' };
+  const text = leaveTypeName(l.type);
 
-  return { cls, text: `${name}: ${leaveTypeName(l.type)}` };
+  return { cls: text.split(' ')[0]!.toLowerCase(), text };
 }
 
 /** `companyDay(d)` (mobile.js:28-32): the phone calendar's list for one day. */
@@ -59,7 +55,7 @@ export function companyDay(
     ...(isOff(d, holidays) ? [] : (data?.leave ?? []))
       .filter((l) => covers(l, d))
       .map((l) => ({
-        c: 'dt-lv',
+        c: l.type ? `dt-lv dt-${leaveCell(l).cls}` : 'dt-lv',
         t: l.person.fullName,
         person: l.person,
         s: l.type ? `${typeLabel(l.type)}${l.half ? `, ${l.half}` : ''}` : 'On leave',

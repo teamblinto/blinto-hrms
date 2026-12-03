@@ -46,7 +46,7 @@ test('Admin changes a department lead; the new lead leads Team leave (SPEC §9.3
   const t = await team();
   await signIn(page, admin);
 
-  await page.goto('/workforce');
+  await page.goto('/workforce?tab=depts');
   await page.getByRole('link', { name: `Change lead for ${t.name}` }).click();
   const dialog = page.getByRole('dialog', { name: 'Change department lead' });
   await expect(dialog).toContainText(`Current lead: ${t.lead.fullName}`);

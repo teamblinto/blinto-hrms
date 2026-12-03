@@ -1,4 +1,4 @@
-import { AWARD_LABEL, dayLabel, isLate, lateNote, MONTHS, wd } from '@repo/domain';
+import { AWARD_LABEL, dayLabel, lateNote, MONTHS, wd } from '@repo/domain';
 import type { AttendanceDay, AttendanceMonth, CorrectionSummary } from '@repo/types';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -80,7 +80,7 @@ export function ResultCell({
 }
 
 /**
- * `historyCard` (attendance.js:76-86). `bare` hides the pickers and shows "Attendance in
+ * `historyCard` (attendance.js:99-108). `bare` hides the pickers and shows "Attendance in
  * {Month}" (member detail); `extra` is put before the Month/Year picks (the employee picker).
  */
 export function AttendanceHistoryCard({
@@ -101,8 +101,6 @@ export function AttendanceHistoryCard({
   const y = data.month.slice(0, 4);
   const monthName = MONTHS[Number(data.month.slice(5)) - 1] ?? '';
   const days = data.days;
-  const cnt = (f: (d: AttendanceDay) => boolean) => days.filter(f).length;
-  const sum = ` ${String(cnt((d) => d.clockIn !== null && !isLate(d.status)))} on time, ${String(cnt((d) => isLate(d.status)))} late, ${String(cnt((d) => d.status === 'leave'))} on leave.`;
   const title = bare ? (
     `Attendance in ${monthName}`
   ) : own ? (
@@ -136,7 +134,7 @@ export function AttendanceHistoryCard({
           { label: 'Day' },
           { label: 'Clock in' },
           { label: 'Clock out' },
-          { label: 'Worked', className: 'num' },
+          { label: 'Worked' },
           { label: 'Result' },
           ...(fix ? [{ label: 'Correction' }] : []),
         ]}
@@ -146,7 +144,7 @@ export function AttendanceHistoryCard({
             <strong key="d">{wd(d.date)}</strong>,
             inText(d),
             outText(d),
-            workedText(d),
+            { content: workedText(d), className: 'wk' },
             <ResultCell
               key="r"
               day={d}
@@ -172,12 +170,6 @@ export function AttendanceHistoryCard({
           ],
         }))}
       />
-      <div className="foot">
-        {days.length} working days.{sum}
-        {fix && data.month === data.lastMonth
-          ? ' You can request a correction for the latest 2 working days.'
-          : ''}
-      </div>
     </Card>
   );
 }
