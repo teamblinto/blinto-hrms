@@ -171,13 +171,7 @@ export function Shell(): React.JSX.Element {
         </div>
         <nav className="tabbar" aria-label="Quick actions">
           {tabsFor(actor).map((t) => (
-            <Link
-              key={t.key}
-              to={t.to}
-              className={t.key === 'apply' ? 'apply' : undefined}
-              aria-current={t.key !== 'apply' && t.key === page ? 'page' : undefined}
-              aria-label={t.key === 'apply' ? 'Apply for leave' : undefined}
-            >
+            <Link key={t.key} to={t.to} aria-current={t.key === page ? 'page' : undefined}>
               <span>
                 <Icon name={t.icon} size={20} />
                 {count(t.key) ? <i>{count(t.key)}</i> : null}

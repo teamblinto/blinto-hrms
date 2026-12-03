@@ -1,7 +1,6 @@
 import { clock, hm } from '@repo/domain';
 import type { PersonRef, Whereabouts } from '@repo/types';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 
 import { Avatar } from '@/design/avatar';
 import { Card } from '@/design/card';
@@ -63,7 +62,7 @@ export function ColleaguesCard(): React.JSX.Element {
   );
 }
 
-/** "Workforce clock in today" for HR, Admin and Owner (attendance.js:120-126). */
+/** "Workforce Status" with clock times for HR, Admin and Owner (attendance.js:143-149). */
 export function ClockTableCard(): React.JSX.Element {
   const [who, setWho] = useState<Bucket>('');
   const all = clockOrder(useWorkforceClock().data ?? []);
@@ -71,20 +70,10 @@ export function ClockTableCard(): React.JSX.Element {
 
   return (
     <Card
-      title="Workforce clock in today"
+      title="Workforce Status"
       className="clockt"
       right={
-        <>
-          <Segmented
-            label="Show employees"
-            options={bucketTabs(all)}
-            value={who}
-            onChange={setWho}
-          />
-          <Link className="link" to="/team-attendance">
-            Open team attendance
-          </Link>
-        </>
+        <Segmented label="Show employees" options={bucketTabs(all)} value={who} onChange={setWho} />
       }
     >
       <Table
@@ -93,7 +82,7 @@ export function ClockTableCard(): React.JSX.Element {
           { label: 'Department' },
           { label: 'Clock in' },
           { label: 'Clock out' },
-          { label: 'Worked', className: 'num' },
+          { label: 'Worked' },
           { label: 'Status' },
         ]}
         rows={list.map(({ person, where, day }) => ({
@@ -103,7 +92,13 @@ export function ClockTableCard(): React.JSX.Element {
             person.departmentName ?? '',
             day.clockIn === null ? 'None' : clock(day.clockIn),
             day.live ? 'Working' : day.clockOut === null ? 'None' : clock(day.clockOut),
-            day.workedMinutes === null ? '' : hm(day.workedMinutes) + (day.live ? ' so far' : ''),
+            {
+              className: 'wk',
+              content:
+                day.workedMinutes === null
+                  ? ''
+                  : hm(day.workedMinutes) + (day.live ? ' so far' : ''),
+            },
             <WhereCell key="w" where={where} />,
           ],
         }))}

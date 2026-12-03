@@ -243,7 +243,7 @@ export default function LeaveRequestPage(): React.JSX.Element {
                 <dt>Leave type</dt>
                 <dd>
                   {typeLabel(r.type)}
-                  <ReasonChip urgency={r.urgency} />
+                  <ReasonChip r={r} />
                 </dd>
               </div>
               <div>

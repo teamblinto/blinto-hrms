@@ -1,15 +1,15 @@
 import { canAddMember, canAssignLeads, fmt } from '@repo/domain';
 import type { EmploymentType, MemberListItem } from '@repo/types';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { useDialog } from '@/app/dialog-url';
 import { Button } from '@/design/button';
 import { Card } from '@/design/card';
 import { Chip } from '@/design/chip';
 import { Icon } from '@/design/icons';
-import { PageHead } from '@/design/page-head';
 import { Pill } from '@/design/pill';
+import { Segmented } from '@/design/segmented';
 import { Select } from '@/design/select';
 import { Table } from '@/design/table';
 import { Who } from '@/design/who';
@@ -20,10 +20,12 @@ import { useMembers } from './api';
 import { useDepartments } from './index';
 import { filterMembers, type MemberFilters, TYPE_LABEL, TYPES, typeCount } from './people-text';
 
-/** Team members (people.js:22-31) with the Department leads card (people.js:45-48). */
+/** Team members (people.js:22-31) with a Departments tab holding the leads card (people.js:45-48). */
 export default function TeamMembersPage(): React.JSX.Element {
   const actor = useActor();
   const today = useToday();
+  const [search, setSearch] = useSearchParams();
+  const dep = search.get('tab') === 'depts';
   const { data: members = [] } = useMembers();
   const [f, setF] = useState<MemberFilters>({ q: '', dept: '', type: '' });
   const list = filterMembers(members, f);
@@ -94,18 +96,44 @@ export default function TeamMembersPage(): React.JSX.Element {
     </>
   );
 
+  // The tabs stay at the far right so they don't move when the button next to them changes.
+  const head = (
+    <div className="head wfhead">
+      <h1>Team members</h1>
+      <div className="right">
+        {!dep && canAddMember(actor) ? (
+          <Button cls="pri" icon="addperson" href="/workforce/new">
+            Add team member
+          </Button>
+        ) : null}
+        <Segmented
+          label="Team members view"
+          options={[
+            { value: '', label: 'Team members' },
+            { value: 'depts', label: 'Departments' },
+          ]}
+          value={dep ? 'depts' : ''}
+          onChange={(v) => {
+            setSearch(v ? { tab: v } : {});
+          }}
+        />
+      </div>
+    </div>
+  );
+
+  if (dep)
+    return (
+      <>
+        {head}
+        <div className="grid">
+          <LeadsCard />
+        </div>
+      </>
+    );
+
   return (
     <>
-      <PageHead
-        title="Team members"
-        right={
-          canAddMember(actor) ? (
-            <Button cls="pri" icon="addperson" href="/workforce/new">
-              Add team member
-            </Button>
-          ) : null
-        }
-      />
+      {head}
       <div className="pills">
         <Pill label="Total" value={members.length} />
         <Pill label="Full time" value={typeCount(members, 'FULL_TIME')} />
@@ -160,9 +188,6 @@ export default function TeamMembersPage(): React.JSX.Element {
           </div>
         </Card>
       </div>
-      <div className="grid">
-        <LeadsCard />
-      </div>
     </>
   );
 }
@@ -184,26 +209,34 @@ function LeadsCard(): React.JSX.Element {
         columns={[
           { label: 'Department' },
           { label: 'Lead' },
-          { label: 'Team members', className: 'num' },
+          { label: 'Team members' },
           ...(canLead ? [{ label: 'Action', className: 'num', hidden: true }] : []),
         ]}
         rows={departments.map((d) => ({
           key: d.id,
           cells: [
             <strong key="name">{d.name}</strong>,
-            d.lead ? <Who key="lead" person={d.lead} sub={d.lead.jobTitle} /> : 'None',
-            String(d.memberCount),
+            d.lead ? (
+              <Who key="lead" person={d.lead} sub={d.lead.jobTitle} />
+            ) : (
+              <Chip key="lead" kind="warn">
+                No lead yet
+              </Chip>
+            ),
+            // The API count leaves out the lead; the prototype counts everyone in the department.
+            String(d.memberCount + (d.lead?.departmentId === d.id ? 1 : 0)),
             ...(canLead
               ? [
                   d.leadCandidates.length ? (
-                    <Button
-                      key="change"
-                      cls="sm"
-                      href={dialog.href('lead', { id: d.id })}
-                      aria-label={`Change lead for ${d.name}`}
-                    >
-                      Change lead
-                    </Button>
+                    <span key="acts" className="acts">
+                      <Button
+                        cls="sm"
+                        href={dialog.href('lead', { id: d.id, tab: 'depts' })}
+                        aria-label={`${d.lead ? 'Change' : 'Assign'} lead for ${d.name}`}
+                      >
+                        {d.lead ? 'Change lead' : 'Assign lead'}
+                      </Button>
+                    </span>
                   ) : (
                     <span key="none" className="small">
                       No other full time member

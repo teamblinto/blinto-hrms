@@ -3,6 +3,7 @@ import type { LeaveRequestItem, PersonRef } from '@repo/types';
 import { useState } from 'react';
 
 import { useDialog } from '@/app/dialog-url';
+import { Button } from '@/design/button';
 import { Card } from '@/design/card';
 import { Chip } from '@/design/chip';
 import { useConfirm } from '@/design/confirm-context';
@@ -12,8 +13,8 @@ import { errorText } from '@/lib/api-client';
 
 import { useLeaveHistory, useLeaveOverview, useRequestAction } from './api';
 import { FilterSelect, SearchBox } from './filters';
-import { BalanceRows, PolicyCellView, StatusChip } from './parts';
-import { decisionOf, lengthOf } from './text';
+import { BalanceRows, PolicyCellView, SickTag, StatusChip } from './parts';
+import { decisionOf } from './text';
 
 const TYPES = [
   'Annual',
@@ -27,13 +28,8 @@ const TYPES = [
 ];
 
 /** Note column (leave.js:76). */
-function Note({ r, own }: { r: LeaveRequestItem; own: boolean }): React.JSX.Element | string {
-  const toast = useToast();
-  const confirm = useConfirm();
-  const review = useRequestAction('review');
-  const withdraw = useRequestAction('withdraw');
+function note(r: LeaveRequestItem, own: boolean): React.JSX.Element | string {
   const pending = r.status === 'PENDING_MANAGER' || r.status === 'PENDING_FINAL';
-
   if (!own) return !pending ? (r.autoApproved ? 'No approval needed' : decisionOf(r)) : '';
   if (r.status === 'REJECTED')
     return (
@@ -45,51 +41,75 @@ function Note({ r, own }: { r: LeaveRequestItem; own: boolean }): React.JSX.Elem
           ) : (
             <Chip kind="info">Review requested</Chip>
           )
-        ) : (
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              review.mutateAsync(r.id).then(
-                () => {
-                  toast(`Review requested from ${finalBy(r.person)}`);
-                },
-                (cause: unknown) => {
-                  toast(errorText(cause));
-                },
-              );
-            }}
-          >
-            Ask for review
-          </button>
-        )}
+        ) : null}
       </>
     );
-  if (pending)
+  if (pending) return '';
+  return r.autoApproved ? 'No approval needed' : decisionOf(r);
+}
+
+/** Which button the Action column shows (leave.js:78). */
+const actionOf = (r: LeaveRequestItem): 'review' | 'withdraw' | null =>
+  r.status === 'REJECTED' && !(r.reviewState && r.reviewState !== 'REOPENED')
+    ? 'review'
+    : r.status === 'PENDING_MANAGER' || r.status === 'PENDING_FINAL'
+      ? 'withdraw'
+      : null;
+
+/** Action column, own history only (leave.js:78): Ask for review or Withdraw. */
+function Action({
+  r,
+  kind,
+}: {
+  r: LeaveRequestItem;
+  kind: 'review' | 'withdraw';
+}): React.JSX.Element {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const review = useRequestAction('review');
+  const withdraw = useRequestAction('withdraw');
+
+  if (kind === 'review')
     return (
-      <button
-        type="button"
-        className="link"
+      <Button
+        cls="sm pri"
         onClick={() => {
-          void confirm({
-            title: 'Withdraw leave request?',
-            text: 'It leaves the approval queue and no balance is deducted.',
-            yes: 'Withdraw request',
-          }).then(async (yes) => {
-            if (!yes) return;
-            try {
-              await withdraw.mutateAsync(r.id);
-              toast('Request withdrawn');
-            } catch (cause) {
+          review.mutateAsync(r.id).then(
+            () => {
+              toast(`Review requested from ${finalBy(r.person)}`);
+            },
+            (cause: unknown) => {
               toast(errorText(cause));
-            }
-          });
+            },
+          );
         }}
       >
-        Withdraw request
-      </button>
+        Ask for review
+      </Button>
     );
-  return r.autoApproved ? 'No approval needed' : decisionOf(r);
+  return (
+    <Button
+      cls="sm pri"
+      onClick={() => {
+        // Pending-only copy (app.js:103); withdrawing approved leave is not live.
+        void confirm({
+          title: 'Withdraw leave request?',
+          text: 'It leaves the approval queue and no balance is deducted.',
+          yes: 'Withdraw',
+        }).then(async (yes) => {
+          if (!yes) return;
+          try {
+            await withdraw.mutateAsync(r.id);
+            toast('Request withdrawn');
+          } catch (cause) {
+            toast(errorText(cause));
+          }
+        });
+      }}
+    >
+      Withdraw
+    </Button>
+  );
 }
 
 /** "My leave history" / "{name}, leave history" (leave.js:73-83). */
@@ -175,26 +195,34 @@ export function LeaveHistory({
           { label: 'Leave type' },
           { label: 'Date' },
           { label: 'Duration' },
-          { label: 'Length' },
           { label: 'Status' },
           { label: 'Policy', className: 'wrap' },
           { label: 'Note', className: 'wrap' },
+          ...(own ? [{ label: 'Action', className: 'num' }] : []),
         ]}
-        rows={list.map((r) => ({
-          key: r.id,
-          cells: [
-            <>
-              <strong>{typeLabel(r.type)}</strong>
-              <small>Applied {r.appliedOn ? fmt(r.appliedOn) : ''}</small>
-            </>,
-            range(r),
-            dayLabel(r.days),
-            lengthOf(r),
-            <StatusChip key="s" status={r.status} text={r.statusText} />,
-            <PolicyCellView key="p" policy={r.policy} excuseHref={href('excuse', { id: r.id })} />,
-            <Note key="n" r={r} own={own} />,
-          ],
-        }))}
+        rows={list.map((r) => {
+          const act = actionOf(r);
+          return {
+            key: r.id,
+            cells: [
+              <>
+                <strong>{typeLabel(r.type)}</strong>
+                <small>Applied {r.appliedOn ? fmt(r.appliedOn) : ''}</small>
+                <SickTag r={r} />
+              </>,
+              range(r),
+              r.half ? 'Half day' : dayLabel(r.days),
+              <StatusChip key="s" status={r.status} text={r.statusText} />,
+              <PolicyCellView
+                key="p"
+                policy={r.policy}
+                excuseHref={href('excuse', { id: r.id })}
+              />,
+              note(r, own),
+              ...(own ? [act ? <Action key="a" r={r} kind={act} /> : ''] : []),
+            ],
+          };
+        })}
         empty={all.length ? 'No matching requests' : 'No leave requests yet'}
       />
       <div className="foot">

@@ -1,11 +1,18 @@
 import { addDays, fmt, paidDays, Period, threeMonths } from '@repo/domain';
-import type { EmploymentType, IsoDate, LeaveRules, MemberListItem } from '@repo/types';
+import type { EmploymentType, IsoDate, LeaveRules, MemberListItem, Role } from '@repo/types';
 
 /** The prototype's type names (people.js:3). */
 export const TYPE_LABEL: Record<EmploymentType, string> = {
   FULL_TIME: 'Full time',
   PROBATION: 'Probation',
   INTERN: 'Intern',
+};
+/** System access shown on a member (people.js `accessOf`). */
+export const ACCESS_LABEL: Record<Role, string> = {
+  EMPLOYEE: 'Employee',
+  HR: 'HR',
+  ADMIN: 'Admin',
+  OWNER: 'Owner',
 };
 export const TYPES: readonly EmploymentType[] = ['FULL_TIME', 'PROBATION', 'INTERN'];
 

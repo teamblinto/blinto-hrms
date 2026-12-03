@@ -3,9 +3,9 @@ import { demo, expect, signIn, test } from '../support/fixtures';
 
 /** SPEC §9.3 #15: phone tab bar per role, bottom-sheet dialogs, drawer below 1024 px. */
 const TABS = {
-  employee: ['Dashboard', 'Attendance', 'Apply for leave', 'My Leave', 'Calendar'],
-  lead: ['Dashboard', 'Attendance', 'Apply for leave', 'Team leave', 'My Leave'],
-  hr: ['Dashboard', 'Attendance', 'Apply for leave', 'Requests', 'My Leave'],
+  employee: ['Dashboard', 'Attendance', 'My Leave', 'Calendar'],
+  lead: ['Dashboard', 'Attendance', 'Team leave', 'My Leave'],
+  hr: ['Dashboard', 'Attendance', 'Requests', 'Events'],
   owner: ['Dashboard', 'Attendance', 'Requests', 'Calendar', 'Team'],
 };
 
@@ -25,9 +25,7 @@ test.describe('phone layout', () => {
       await signIn(page, who);
       await page.goto('/dashboard');
       const bar = page.getByRole('navigation', { name: 'Quick actions' });
-      await expect(bar.getByRole('link')).toHaveText(
-        TABS[role].map((t) => (t === 'Apply for leave' ? 'Apply' : t)),
-      );
+      await expect(bar.getByRole('link')).toHaveText(TABS[role]);
       await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
     });
   }

@@ -114,9 +114,6 @@ describe('the shell', () => {
     const { container } = renderWithApp(<AppRoutes />, { path: '/leaves/apply' });
     await screen.findByRole('navigation', { name: 'Main' });
     expect(container.querySelector('.shell')).toHaveClass('ownact');
-    expect(screen.getByRole('link', { name: 'Apply for leave' })).not.toHaveAttribute(
-      'aria-current',
-    );
   });
 
   it('links Search and Notifications to their ?d= dialogs on the current page', async () => {

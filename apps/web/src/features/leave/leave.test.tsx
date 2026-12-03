@@ -1,5 +1,5 @@
 import type { LeavePreview, LeaveRulesView } from '@repo/types';
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import DecideLeaveDialog from './decide-leave-dialog';
 import ExcuseDialog from './excuse-dialog';
 import { detail, item, mockApi, overview, person } from './fixtures.test-util';
 import { leaveFormStore } from './form-store';
+import { SickTag } from './parts';
 import { BalanceRows, TeamLeaveTable } from './index';
 import LeavePolicyDialog from './leave-policy-dialog';
 import LeaveQueuePage from './leave-queue-page';
@@ -157,23 +158,57 @@ describe('My Leave (leave.js:71-83)', () => {
     expect(await screen.findByText('50%')).toBeInTheDocument();
     expect(screen.getByText('33 of 38')).toBeInTheDocument();
     expect(await screen.findByText('Showing 3 of 3 requests')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Withdraw request' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ask for review' })).toBeInTheDocument();
     expect(screen.getByText('Busy week.', { exact: false })).toBeInTheDocument();
     expect(screen.getByText('Did not follow')).toBeInTheDocument();
-    expect(screen.getByText('Applied 2 days before. Policy asks for 21 days.')).toBeInTheDocument();
+    const why = screen.getByRole('button', {
+      name: 'Why: Applied 2 days before. Policy asks for 21 days.',
+    });
+    expect(why).toHaveAttribute('data-tip', 'Why it did not follow policy');
+    expect(why).toHaveAttribute('data-tipl', 'Applied 2 days before. Policy asks for 21 days.');
+  });
+
+  it('puts Ask for review / Withdraw in a trailing Action column, no Length column', async () => {
+    routes();
+    renderWithApp(<MyLeavePage />, { path: '/leaves' });
+    await screen.findByText('Showing 3 of 3 requests');
+    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(heads).not.toContain('Length');
+    expect(heads.at(-1)).toBe('Action');
+    expect(screen.getByRole('columnheader', { name: 'Action' })).toHaveClass('num');
+    const withdraw = screen.getByRole('button', { name: 'Withdraw' });
+    expect(withdraw).toHaveClass('btn', 'sm', 'pri');
+    expect(withdraw.closest('td')).toHaveAttribute('data-label', 'Action');
+    expect(screen.getByRole('button', { name: 'Ask for review' }).closest('td')).toHaveAttribute(
+      'data-label',
+      'Action',
+    );
+  });
+
+  it('has a phone-only Apply for leave button, hidden while applying', async () => {
+    routes();
+    const { unmount } = renderWithApp(<MyLeavePage />, { path: '/leaves' });
+    const link = await screen.findByRole('link', { name: 'Apply for leave' });
+    expect(link).toHaveAttribute('href', '/leaves/apply');
+    expect(link).toHaveClass('btn', 'pri');
+    expect(link.parentElement).toHaveClass('ponly', 'mapply');
+    unmount();
+    renderWithApp(<MyLeavePage applying />, { path: '/leaves/apply' });
+    await screen.findByText('Showing 3 of 3 requests');
+    expect(screen.queryByRole('link', { name: 'Apply for leave' })).not.toBeInTheDocument();
   });
 
   it('withdraws after the prototype confirm', async () => {
     const calls = routes({ 'POST /leave/requests/r1/withdraw': item({ status: 'WITHDRAWN' }) });
     renderWithApp(<MyLeavePage />, { path: '/leaves' });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Withdraw request' }));
+    await user.click(await screen.findByRole('button', { name: 'Withdraw' }));
     expect(
       screen.getByText('It leaves the approval queue and no balance is deducted.'),
     ).toBeInTheDocument();
     await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw request' }),
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw' }),
     );
     expect(await screen.findByText('Request withdrawn')).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'POST' && c.path === '/leave/requests/r1/withdraw')).toBe(
@@ -273,9 +308,9 @@ describe('My Leave (leave.js:71-83)', () => {
     routes(); // no withdraw route: 404 "Not found."
     renderWithApp(<MyLeavePage />, { path: '/leaves' });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Withdraw request' }));
+    await user.click(await screen.findByRole('button', { name: 'Withdraw' }));
     await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw request' }),
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw' }),
     );
     expect(await screen.findByText('Not found.')).toBeInTheDocument();
     expect(screen.queryByText('Request withdrawn')).not.toBeInTheDocument();
@@ -603,5 +638,14 @@ describe('Leave rules (rules.js:38-73)', () => {
       notes: ['Check with your team if someone is already on leave on your dates.', 'Plan ahead.'],
     });
     expect(await screen.findByText('Leave rules saved')).toBeInTheDocument();
+  });
+});
+
+describe('sickTag (ui.js:79)', () => {
+  it('tags other leave taken for sickness, not sick leave itself', () => {
+    const { container, rerender } = render(<SickTag r={{ type: 'CASUAL', urgency: 'SICKNESS' }} />);
+    expect(container.querySelector('.stag')).toHaveTextContent('Taken as sick leave');
+    rerender(<SickTag r={{ type: 'SICK', urgency: 'SICKNESS' }} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

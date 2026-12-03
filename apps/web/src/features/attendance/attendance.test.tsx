@@ -63,7 +63,7 @@ describe('ClockCard (clock.js:24-35)', () => {
     expect(calls(fetchMock, '/attendance/clock-in')[0]?.method).toBe('POST');
   });
 
-  it('asks before clocking out, mentioning the correction', async () => {
+  it('asks before clocking out early, mentioning the correction', async () => {
     const live = day({
       date: '2026-12-10',
       clockIn: 505,
@@ -84,11 +84,34 @@ describe('ClockCard (clock.js:24-35)', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Clock out' }));
     const ask = await screen.findByRole('alertdialog');
+    expect(within(ask).getByText('Clock out early?')).toBeInTheDocument();
     expect(
-      within(ask).getByText('Your day ends at 10:00 AM. To change it, request a correction.'),
+      within(ask).getByText(
+        "Your shift ends at 5:00 PM. You are leaving 7h 0m early, at 10:00 AM. You can't clock back in today. If this is a mistake, request a correction.",
+      ),
     ).toBeInTheDocument();
-    await userEvent.click(within(ask).getByRole('button', { name: 'Clock out' }));
+    await userEvent.click(within(ask).getByRole('button', { name: 'Clock out early' }));
     expect(await screen.findByText('Clocked out at 10:00 AM')).toBeInTheDocument();
+    expect(calls(fetchMock, '/attendance/clock-out')).toHaveLength(1);
+  });
+
+  it('clocks out at or after the shift end without asking', async () => {
+    const live = day({ date: '2026-12-10', clockIn: 505, clockOut: null, live: true });
+    const base = today();
+    const fetchMock = stubApi({
+      '/attendance/today': today({
+        day: live,
+        canClockIn: false,
+        canClockOut: true,
+        officeTime: { ...base.officeTime, end: 600 },
+      }),
+      '/attendance/clock-out': today({ day: { ...live, clockOut: 600, live: false } }),
+    });
+    renderWithApp(<ClockCard />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Clock out' }));
+    expect(await screen.findByText('Clocked out at 10:00 AM')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(calls(fetchMock, '/attendance/clock-out')).toHaveLength(1);
   });
 
@@ -130,7 +153,7 @@ describe('ClockCard (clock.js:24-35)', () => {
 });
 
 describe('My Attendance (attendance.js:128-130)', () => {
-  it('renders KPIs, the D3 award card and the history with the 2-day footer', async () => {
+  it('renders KPIs, the D3 award card and the history without a footer summary', async () => {
     stubApi({ '/attendance/today': today(), '/attendance/users/me/month': month() });
     renderWithApp(<MyAttendancePage />);
 
@@ -148,12 +171,8 @@ describe('My Attendance (attendance.js:128-130)', () => {
     expect(screen.getByText('Up to 2 allowed late arrivals')).toBeInTheDocument();
     expect(screen.getByText('Late #1: Allowance used')).toBeInTheDocument();
     expect(screen.getByText('Working')).toBeInTheDocument();
-    expect(screen.getByText('1h 35m so far')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /2 working days\. 1 on time, 1 late, 0 on leave\. You can request a correction for the latest 2 working days\./,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText('1h 35m so far')).toHaveClass('wk');
+    expect(screen.queryByText(/working days\. \d+ on time/)).not.toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /Request a correction for/ })).toHaveLength(2);
   });
 

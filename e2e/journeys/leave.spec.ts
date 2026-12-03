@@ -171,13 +171,13 @@ test.describe('leave (SPEC §9.3 #4, #6, #7)', () => {
     await submitViaApi(page, day.workingFrom(30));
 
     await page.goto('/leaves');
-    await page.getByRole('button', { name: 'Withdraw request' }).click();
+    await page.getByRole('button', { name: 'Withdraw', exact: true }).click();
     const confirm = page.getByRole('alertdialog');
     await expect(
       confirm.getByText('It leaves the approval queue and no balance is deducted.'),
     ).toBeVisible();
-    await confirm.getByRole('button', { name: 'Withdraw request' }).click();
+    await confirm.getByRole('button', { name: 'Withdraw', exact: true }).click();
     await toast(page, 'Request withdrawn');
-    await expect(page.getByRole('button', { name: 'Withdraw request' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Withdraw', exact: true })).toHaveCount(0);
   });
 });

@@ -1,7 +1,6 @@
 import { canManage, shiftText } from '@repo/domain';
 import { useNavigate } from 'react-router-dom';
 
-import { PageHead } from '@/design/page-head';
 import { Segmented } from '@/design/segmented';
 import { useActor } from '@/features/auth';
 
@@ -13,12 +12,15 @@ export function TeamHead({ tab }: { tab: 'team' | 'time' }): React.JSX.Element {
   const navigate = useNavigate();
   const { data } = useOfficeTime();
 
+  // `.head.wfhead` (attendance.js:123): the tabs sit in `.right`, first on phones.
   return (
-    <PageHead
-      title="Team attendance"
-      sub={data ? shiftText(data.current) : ' '}
-      right={
-        canManage(actor) ? (
+    <div className="head wfhead">
+      <div>
+        <h1>Team attendance</h1>
+        <p>{data ? shiftText(data.current) : ' '}</p>
+      </div>
+      {canManage(actor) ? (
+        <div className="right">
           <Segmented
             label="Team attendance view"
             options={[
@@ -30,8 +32,8 @@ export function TeamHead({ tab }: { tab: 'team' | 'time' }): React.JSX.Element {
               void navigate(v === 'time' ? '/team-attendance/office-time' : '/team-attendance');
             }}
           />
-        ) : undefined
-      }
-    />
+        </div>
+      ) : null}
+    </div>
   );
 }

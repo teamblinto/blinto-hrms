@@ -1,4 +1,4 @@
-import { canManage, clock, fmt, RESULT_LABEL } from '@repo/domain';
+import { canApplyLeave, canManage, clock, fmt, RESULT_LABEL } from '@repo/domain';
 import type { TodayStatus } from '@repo/types';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -162,7 +162,7 @@ export function Hero(): React.JSX.Element {
           <>
             <PresentTile />
             <WaitTile />
-            {user.role === 'HR' ? <LeaveTile label="Your leave balance" /> : null}
+            {canApplyLeave(actor) ? <LeaveTile label="Your leave balance" /> : null}
           </>
         ) : (
           <>

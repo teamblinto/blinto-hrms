@@ -181,7 +181,7 @@ fieldset.field{border:0;margin:0;padding:0;min-width:0}fieldset legend{font-weig
 }
 
 @media (max-width:767px){
-  .rsp td.wrap,.hist .rsp td.wrap{display:block;text-align:left}.rsp td.wrap::before{display:block;max-width:none!important;margin-bottom:2px}.rsp td.wrap .link{display:inline-flex;align-items:center;min-height:36px}
+  .rsp td.wrap,.hist .rsp td.wrap{display:block;text-align:left}.rsp td.wrap.none,.hist .rsp td.wrap.none{display:none}.rsp td.wrap::before{display:block;max-width:none!important;margin-bottom:2px}.rsp td.wrap .link{display:inline-flex;align-items:center;min-height:36px}
   /* Compact attendance cards: name and result, then in, out, worked */
   .myatt .rsp tr,.roster .rsp tr,.clockt .rsp tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;align-items:center}
   .myatt .rsp td:nth-child(n+2):nth-child(-n+4),.roster .rsp td:nth-child(n+3):nth-child(-n+5),.clockt .rsp td:nth-child(n+3):nth-child(-n+5){display:block;text-align:left;order:3}

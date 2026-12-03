@@ -92,19 +92,16 @@ function FollowUpsCard({ limit }: { limit: number }): React.JSX.Element {
     <div className="grid">
       <Card title="Late arrival follow-ups">
         <Table
-          columns={[
-            { label: 'Employee' },
-            { label: 'Late this month', className: 'num' },
-            { label: 'Current step' },
-          ]}
+          columns={[{ label: 'Employee' }, { label: 'Late this month' }, { label: 'Current step' }]}
           rows={data.map((f) => ({
             key: f.person.id,
             cells: [
               <PersonCell key="p" person={f.person} />,
               f.lateCount,
-              <Chip key="s" kind={f.severe ? 'bad' : 'warn'}>
-                {f.step}
-              </Chip>,
+              {
+                className: 'wrap',
+                content: <Chip kind={f.severe ? 'bad' : 'warn'}>{f.step}</Chip>,
+              },
             ],
           }))}
           empty="Nobody is past the late allowance this month"
@@ -203,7 +200,7 @@ function RosterCard({
           { label: 'Department' },
           { label: 'Clock in' },
           { label: 'Clock out' },
-          { label: 'Worked', className: 'num' },
+          { label: 'Worked' },
           { label: 'Result' },
         ]}
         rows={list.map((r) => ({
@@ -213,7 +210,7 @@ function RosterCard({
             r.person.departmentName ?? '',
             inText(r.day),
             outText(r.day),
-            workedText(r.day),
+            { content: workedText(r.day), className: 'wk' },
             <>
               <DayResultChip day={r.day} />
               {r.day.corrected ? (

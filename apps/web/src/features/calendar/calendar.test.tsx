@@ -79,8 +79,13 @@ describe('CalendarPage', () => {
     stubApi(routes(false));
     renderWithApp(<CalendarPage />, { path: '/calendar?m=2026-12' });
 
-    expect(await within(grid()).findAllByText('Ana: On leave')).toHaveLength(2); // Fri + Mon
-    expect(within(grid()).getByText('Employee: Annual')).toHaveClass('ev', 'annual');
+    expect(await within(grid()).findAllByTitle('Md Ana Rahman: On leave')).toHaveLength(2); // Fri + Mon
+    expect(within(grid()).getByTitle('Employee Person: Annual')).toHaveClass('ev', 'evp', 'annual');
+    // Photo (initials here) instead of the name; the name stays for screen readers.
+    expect(
+      within(grid()).getByTitle('Employee Person: Annual').querySelector('.av.xxs'),
+    ).not.toBeNull();
+    expect(within(grid()).getByText('Employee Person:')).toHaveClass('sr');
     expect(within(grid()).getAllByRole('button', { name: 'Planning' })).toHaveLength(2);
     expect(within(grid()).getByText('Victory Day')).toHaveClass('ev', 'holiday');
     expect(screen.getByText('See schedules, holidays and company events.')).toBeInTheDocument();
@@ -101,7 +106,10 @@ describe('CalendarPage', () => {
       path: '/calendar?m=2026-12',
     });
 
-    expect((await within(grid()).findAllByText('Ana: Sick'))[0]).toHaveClass('ev', 'sick');
+    expect((await within(grid()).findAllByTitle('Md Ana Rahman: Sick'))[0]).toHaveClass(
+      'ev',
+      'sick',
+    );
     expect([...document.querySelectorAll('.legend button')].map((b) => b.textContent)).toEqual([
       'Annual',
       'Casual',

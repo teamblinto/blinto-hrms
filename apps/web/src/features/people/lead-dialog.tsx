@@ -33,7 +33,7 @@ export default function LeadDialog({
 
   return (
     <Dialog
-      title="Change department lead"
+      title={d.lead ? 'Change department lead' : 'Assign department lead'}
       sub={d.name}
       onClose={onClose}
       onSubmit={() => {
@@ -70,7 +70,13 @@ export default function LeadDialog({
     >
       <div className="form">
         <p className="full">
-          Current lead: <b>{d.lead?.fullName ?? 'None'}</b>
+          {d.lead ? (
+            <>
+              Current lead: <b>{d.lead.fullName}</b>
+            </>
+          ) : (
+            `${d.name} has no lead yet. Leave requests go straight to HR.`
+          )}
         </p>
         <Field label="New lead" full error={error}>
           <Select

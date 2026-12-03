@@ -35,7 +35,7 @@ const item = (key: PageKey, label: string, icon: IconName): NavItem => ({ key, l
 const DASHBOARD = item('dashboard', 'Dashboard', 'home');
 const MY_ATTENDANCE = item('attendance', 'My Attendance', 'timesheet');
 const TEAM_ATTENDANCE = item('teamattendance', 'Team attendance', 'team');
-const MY_LEAVE = item('leaves', 'My Leave', 'calendar');
+const MY_LEAVE = item('leaves', 'My Leave', 'leave');
 const CALENDAR = item('calendar', 'Calendar', 'event');
 
 /** Sidebar items (`navFor`, app.js:9; SPEC §6.2). */
@@ -65,7 +65,7 @@ export function navFor(a: Actor): NavItem[] {
 }
 
 export interface TabItem {
-  key: PageKey | 'apply';
+  key: PageKey;
   label: string;
   icon: IconName;
   to: string;
@@ -77,22 +77,20 @@ const tab = (key: PageKey, label: string, icon: IconName): TabItem => ({
   icon,
   to: PATH[key],
 });
-const APPLY: TabItem = { key: 'apply', label: 'Apply', icon: 'plus', to: '/leaves/apply' };
-
-/** Phone tab bar (`bottomBar`, mobile.js:38-41; SPEC §6.2). */
+/** Phone tab bar (`bottomBar`, mobile.js:38-41). Apply lives on My Leave as a phone-only button. */
 export function tabsFor(a: Actor): TabItem[] {
   const home = tab('dashboard', 'Dashboard', 'home');
   const att = tab('attendance', 'Attendance', 'timesheet');
-  const mine = tab('leaves', 'My Leave', 'calendar');
+  const mine = tab('leaves', 'My Leave', 'leave');
   const cal = tab('calendar', 'Calendar', 'event');
   const requests = tab('team', 'Requests', 'managed');
-  // The Owner, and system accounts that cannot apply, get no Apply or My Leave (app.js:27).
+  // The Owner, and system accounts that cannot apply, get no My Leave (app.js:27).
   if (a.role === 'OWNER' || !canApplyLeave(a))
     return [home, att, requests, cal, tab('workforce', 'Team', 'team')];
-  if (canManage(a)) return [home, att, APPLY, requests, mine];
-  if (isLead(a)) return [home, att, APPLY, tab('team', 'Team leave', 'managed'), mine];
+  if (canManage(a)) return [home, att, requests, { ...cal, label: 'Events' }];
+  if (isLead(a)) return [home, att, tab('team', 'Team leave', 'managed'), mine];
 
-  return [home, att, APPLY, mine, cal];
+  return [home, att, mine, cal];
 }
 
 const ROLE_LABEL = { HR: 'Human Resources', ADMIN: 'Admin', OWNER: 'Owner' } as const;

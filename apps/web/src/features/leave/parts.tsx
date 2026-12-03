@@ -1,8 +1,10 @@
 import { statusChipKind, typeLabel } from '@repo/domain';
-import type { BalanceRow, LeaveStatus, PolicyCell, Urgency } from '@repo/types';
+import type { BalanceRow, LeaveRequestItem, LeaveStatus, PolicyCell } from '@repo/types';
 import { Link } from 'react-router-dom';
 
 import { Chip } from '@/design/chip';
+import { Icon } from '@/design/icons';
+import { tip } from '@/design/tip';
 
 const dd = (n: number): string => `${String(n)} ${n === 1 ? 'day' : 'days'}`;
 const pct = (n: number, t: number): number => Math.max(0, (n / (t || 1)) * 100);
@@ -51,26 +53,48 @@ export const StatusChip = ({
   text: string;
 }): React.JSX.Element => <Chip kind={statusChipKind(status)}>{text}</Chip>;
 
-/** `reasonChip(r)` (ui.js:55): Emergency / Sickness after the type. */
-export function ReasonChip({ urgency }: { urgency: Urgency }): React.JSX.Element | null {
-  if (urgency === 'EMERGENCY')
+/** `sickTag(r, block)` (ui.js:79): other leave taken because the person was sick. */
+export function SickTag({
+  r,
+  inline = false,
+}: {
+  r: Pick<LeaveRequestItem, 'type' | 'urgency'>;
+  inline?: boolean;
+}): React.JSX.Element | null {
+  if (r.urgency !== 'SICKNESS' || r.type === 'SICK') return null;
+  const c = <Chip kind="warn">Taken as sick leave</Chip>;
+  return inline ? <> {c}</> : <span className="stag">{c}</span>;
+}
+
+/** `reasonChip(r)` (ui.js:80): Emergency, or the sick tag, after the type. */
+export function ReasonChip({
+  r,
+}: {
+  r: Pick<LeaveRequestItem, 'type' | 'urgency'>;
+}): React.JSX.Element | null {
+  if (r.urgency === 'EMERGENCY')
     return (
       <>
         {' '}
         <Chip kind="bad">Emergency</Chip>
       </>
     );
-  if (urgency === 'SICKNESS')
-    return (
-      <>
-        {' '}
-        <Chip kind="warn">Sickness</Chip>
-      </>
-    );
-  return null;
+  return <SickTag r={r} inline />;
 }
 
-/** `policyCell(r, page)` (leave.js:64-70). `excuseHref` links the Mark as exception dialog. */
+/** Info button after the policy chip (leave.js:64): hover or tap shows why. */
+const PolicyInfo = ({ why }: { why: string }): React.JSX.Element => (
+  <button
+    type="button"
+    className="pinfo"
+    aria-label={`Why: ${why}`}
+    {...tip('Why it did not follow policy', why)}
+  >
+    <Icon name="info" size={16} />
+  </button>
+);
+
+/** `policyCell(r, page)` (leave.js:66-71). `excuseHref` links the Mark as exception dialog. */
 export function PolicyCellView({
   policy,
   excuseHref,
@@ -85,17 +109,20 @@ export function PolicyCellView({
   if (policy.state === 'EXCEPTION')
     return (
       <>
-        <Chip kind="info">Exception</Chip>
-        <small className="pnote">
-          {breaks} {policy.exceptionNote}
-        </small>
+        <span className="pchip">
+          <Chip kind="info">Exception</Chip>
+          <PolicyInfo why={breaks} />
+        </span>
+        <small className="pnote">{policy.exceptionNote}</small>
       </>
     );
 
   return (
     <>
-      <Chip kind="warn">Did not follow</Chip>
-      <small className="pnote">{breaks}</small>
+      <span className="pchip">
+        <Chip kind="warn">Did not follow</Chip>
+        <PolicyInfo why={breaks} />
+      </span>
       {policy.canExcuse ? (
         <Link className="link pfix" to={excuseHref}>
           Mark as exception
