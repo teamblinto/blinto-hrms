@@ -6,10 +6,15 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { MAX_FILE_BYTES } from '@repo/types';
 import { OAuth2Client } from 'google-auth-library';
 
 import type { Environment } from '../../config/environment';
 import { AuthErrorCode } from './auth.constants';
+
+const GOOGLE_PHOTO_PX = 512;
+/** Sign-in waits for the download, so a slow image host must not hold it up for long. */
+const GOOGLE_PHOTO_TIMEOUT_MS = 3000;
 
 /** The claims this application needs from a Google identity token. */
 export interface GoogleIdentity {
@@ -125,6 +130,47 @@ export class GoogleAuthService {
       lastName: last,
       avatarUrl: payload.picture ?? null,
     };
+  }
+
+  /**
+   * Downloads the account photo from a verified token's `picture` claim; null when it cannot be
+   * had. Only Google's image host is contacted, over https, without redirects, so a claim can
+   * never point this server somewhere else.
+   */
+  async fetchPhoto(url: string): Promise<Buffer | null> {
+    let target: URL;
+
+    try {
+      target = new URL(url);
+    } catch {
+      return null;
+    }
+
+    if (target.protocol !== 'https:' || !target.hostname.endsWith('.googleusercontent.com')) {
+      return null;
+    }
+
+    // The `=s96-c` suffix sets the served size; ask for one that passes the avatar minimum.
+    target.pathname = `${target.pathname.replace(/=[^/]*$/, '')}=s${GOOGLE_PHOTO_PX}-c`;
+
+    try {
+      const response = await fetch(target, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(GOOGLE_PHOTO_TIMEOUT_MS),
+      });
+
+      if (!response.ok || Number(response.headers.get('content-length')) > MAX_FILE_BYTES) {
+        return null;
+      }
+
+      const buffer = Buffer.from(await response.arrayBuffer());
+
+      return buffer.length > 0 && buffer.length <= MAX_FILE_BYTES ? buffer : null;
+    } catch (error) {
+      this.logger.warn(`Could not download a Google photo: ${(error as Error).message}`);
+
+      return null;
+    }
   }
 
   private invalid(): UnauthorizedException {

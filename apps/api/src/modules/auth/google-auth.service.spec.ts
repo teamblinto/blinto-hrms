@@ -158,3 +158,35 @@ describe('GoogleAuthService', () => {
     });
   });
 });
+
+describe('GoogleAuthService.fetchPhoto', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('only contacts Google over https, at upload size', async () => {
+    const service = await serviceFor({});
+    const fetch = vi.fn().mockResolvedValue(new Response(new Uint8Array([1, 2, 3])));
+    vi.stubGlobal('fetch', fetch);
+
+    expect(await service.fetchPhoto('http://lh3.googleusercontent.com/a/x=s96-c')).toBeNull();
+    expect(await service.fetchPhoto('https://evil.example/a/x=s96-c')).toBeNull();
+    expect(await service.fetchPhoto('https://googleusercontent.com.evil.example/a')).toBeNull();
+    expect(await service.fetchPhoto('not a url')).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+
+    expect(await service.fetchPhoto('https://lh3.googleusercontent.com/a/x=s96-c')).toEqual(
+      Buffer.from([1, 2, 3]),
+    );
+    expect(String(fetch.mock.calls[0]?.[0])).toBe('https://lh3.googleusercontent.com/a/x=s512-c');
+  });
+
+  it('returns null when Google does not serve the photo', async () => {
+    const service = await serviceFor({});
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+    expect(await service.fetchPhoto('https://lh3.googleusercontent.com/a/x')).toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('timeout')));
+    expect(await service.fetchPhoto('https://lh3.googleusercontent.com/a/x')).toBeNull();
+  });
+});

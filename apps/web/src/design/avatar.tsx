@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import { fileUrl } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 
@@ -22,7 +24,10 @@ function tintOf(id: string): number {
   return h % 6;
 }
 
-/** `av(person, cls)` (ui.js:105): photo when uploaded, else initials on a tint. Decorative. */
+/**
+ * `av(person, cls)` (ui.js:105): photo when uploaded, else initials on a tint. Decorative. A photo
+ * that fails to load (deleted, unreadable) falls back to the initials too.
+ */
 export function Avatar({
   person,
   size,
@@ -30,10 +35,21 @@ export function Avatar({
   person: AvatarPerson;
   size?: 'xxs' | 'xs' | 'lg';
 }): React.JSX.Element {
+  const [failed, setFailed] = useState<string | null>(null);
+  const photo = person.avatarFileId !== failed ? person.avatarFileId : null;
+
   return (
     <span className={cn('av', `p${tintOf(person.id)}`, size)} aria-hidden="true">
-      {person.avatarFileId ? (
-        <img src={fileUrl(person.avatarFileId)} alt="" width="32" height="32" />
+      {photo ? (
+        <img
+          src={fileUrl(photo)}
+          alt=""
+          width="32"
+          height="32"
+          onError={() => {
+            setFailed(photo);
+          }}
+        />
       ) : (
         initials(person.fullName)
       )}

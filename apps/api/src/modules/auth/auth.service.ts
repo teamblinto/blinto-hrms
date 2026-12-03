@@ -2,18 +2,20 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { SessionResponse, SessionUser } from '@repo/types';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 
 import type { UserPrincipal } from '../../common/types/request-user';
 import type { Environment } from '../../config/environment';
 import { AuditLogEntity, UserEntity } from '../../database/entities';
 import { AuditService } from '../audit/audit.service';
 import { DirectoryService, personRef } from '../core/directory.service';
+import { FilesService } from '../files/files.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { AuthErrorCode } from './auth.constants';
 import type { ChangePasswordDto } from './dto/change-password.dto';
@@ -31,6 +33,7 @@ export interface AuthResult {
 /** Credential flows and the session payload (SPEC §5.3). */
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   private readonly maxFailedAttempts: number;
   private readonly lockoutMinutes: number;
 
@@ -42,6 +45,7 @@ export class AuthService {
     private readonly directory: DirectoryService,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
+    private readonly files: FilesService,
     config: ConfigService<Environment, true>,
   ) {
     this.maxFailedAttempts = config.get('AUTH_MAX_FAILED_ATTEMPTS', { infer: true });
@@ -113,7 +117,54 @@ export class AuthService {
       await this.users.update({ id: user.id }, { googleSub: identity.sub });
     }
 
+    if (!user.avatarFileId && identity.avatarUrl) {
+      await this.adoptGooglePhoto(user.id, identity.avatarUrl);
+    }
+
     return this.signIn(user, context);
+  }
+
+  /**
+   * A member without a photo gets a copy of their Google one. Copied rather than linked, so
+   * browsers never call Google (no tracking or broken links when the URL rotates) and the photo
+   * is served and replaced like any upload. Best effort: any failure leaves the initials avatar
+   * and is retried on the next Google sign-in.
+   */
+  private async adoptGooglePhoto(userId: string, url: string): Promise<void> {
+    const buffer = await this.google.fetchPhoto(url);
+
+    if (!buffer) return;
+
+    try {
+      const file = await this.files.upload({
+        buffer,
+        originalName: 'google-photo',
+        purpose: 'AVATAR',
+        uploadedById: userId,
+        subjectUserId: userId,
+      });
+      // Conditional, so a photo the member uploaded meanwhile (or a parallel sign-in) wins.
+      const { affected } = await this.users.update(
+        { id: userId, avatarFileId: IsNull() },
+        { avatarFileId: file.id },
+      );
+
+      if (!affected) {
+        await this.files.remove(file.id);
+        return;
+      }
+
+      await this.audit.record({
+        actorUserId: userId,
+        action: 'AVATAR_CHANGED',
+        entityType: 'user',
+        entityId: userId,
+        oldValues: { avatarFileId: null },
+        newValues: { avatarFileId: file.id, source: 'GOOGLE' },
+      });
+    } catch (error) {
+      this.logger.warn(`Google photo not used for user ${userId}: ${(error as Error).message}`);
+    }
   }
 
   /**

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -44,6 +44,15 @@ describe('small parts', () => {
       'src',
       expect.stringMatching(/\/api\/v1\/files\/f1$/),
     );
+  });
+
+  it('avatars fall back to initials when the photo cannot load', () => {
+    const { container } = render(
+      <Avatar person={{ id: 'b', fullName: 'Lead Person', avatarFileId: 'gone' }} />,
+    );
+    fireEvent.error(container.querySelector('img')!);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('.av')).toHaveTextContent('LP');
   });
 
   it('buttons become links with an href', () => {
