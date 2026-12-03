@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { setClockBase } from '@/lib/clock';
 import { makeUser, renderWithApp } from '@/lib/test-utils';
 
 import LeadDialog from './lead-dialog';
@@ -11,6 +12,10 @@ import MemberFormPage from './member-form-page';
 import { filterMembers, monthSpan, trialNote, typeCount, typeHelp } from './people-text';
 import TeamMembersPage from './team-members-page';
 import { department, detail, member, mockApi, ref, rulesView } from './test-api';
+
+beforeEach(() => {
+  setClockBase('Asia/Dhaka', '2026-12-02T04:00:00Z'); // the fixtures' today
+});
 
 const hr = makeUser({ id: 'u-hr', role: 'HR', fullName: 'Hana Hr' });
 const admin = makeUser({ id: 'u-admin', role: 'ADMIN', fullName: 'Adam Admin' });
