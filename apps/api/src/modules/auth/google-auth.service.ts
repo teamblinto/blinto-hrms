@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -37,10 +38,12 @@ export interface GoogleIdentity {
 export class GoogleAuthService {
   private readonly logger = new Logger(GoogleAuthService.name);
   private readonly clientId: string | undefined;
+  private readonly allowedDomains: string[];
   private readonly client: OAuth2Client;
 
   constructor(config: ConfigService<Environment, true>) {
     this.clientId = config.get('GOOGLE_CLIENT_ID', { infer: true });
+    this.allowedDomains = config.get('GOOGLE_ALLOWED_DOMAINS', { infer: true }) ?? [];
     this.client = new OAuth2Client(this.clientId);
 
     // Announced at boot because the one way this integration can still fail silently is a
@@ -99,11 +102,25 @@ export class GoogleAuthService {
       });
     }
 
+    const email = payload.email.trim().toLowerCase();
+
+    // With an allowlist, only company Workspace accounts: Google sets `hd` for those, and the
+    // verified address must be on that same domain (ENGINEERING H1).
+    if (this.allowedDomains.length) {
+      const hd = payload.hd?.toLowerCase();
+      if (!hd || !this.allowedDomains.includes(hd) || email.split('@')[1] !== hd) {
+        throw new ForbiddenException({
+          code: AuthErrorCode.NOT_A_MEMBER,
+          message: 'This Google account is not a Blinto team member.',
+        });
+      }
+    }
+
     const { first, last } = splitName(payload);
 
     return {
       sub: payload.sub,
-      email: payload.email.trim().toLowerCase(),
+      email,
       firstName: first,
       lastName: last,
       avatarUrl: payload.picture ?? null,

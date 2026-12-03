@@ -58,6 +58,8 @@ install -o root -g deploy -m 0640 "${SRC_DIR}/docker-compose.prod.yml" \
   "${STACK_DIR}/docker-compose.prod.yml"
 # ...except state/, which holds the image pointers the deploy script maintains.
 install -d -o deploy -g deploy -m 0750 "${STACK_DIR}/state"
+# Pre-migration dumps written by the deploy script (it runs as deploy).
+install -d -o deploy -g deploy -m 0750 /var/backups/blinto-hrms
 
 echo "== deploy entrypoint =="
 install -o root -g root -m 0755 "${SRC_DIR}/blinto-hrms-deploy.sh" \
@@ -102,22 +104,19 @@ LOG_LEVEL=info
 SWAGGER_ENABLED=false
 COOKIE_SAME_SITE=strict
 
-# Because this password is set, the idempotent seed prints no credential, so
-# nothing sensitive can reach a deploy log. The account is created with
-# must-change-password set.
-SEED_ADMIN_EMAIL=admin@blinto.co
-SEED_ADMIN_PASSWORD=$(random 24)aA1!
-SEED_ADMIN_FIRST_NAME=System
-SEED_ADMIN_LAST_NAME=Administrator
+# Private Cloudflare R2 bucket for uploaded files. Required: the API refuses to
+# boot in production without it, and the deploy script refuses to start.
+R2_ACCOUNT_ID=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+R2_BUCKET=
 
-RESEND_API_KEY=
-MAIL_FROM=Blinto HRMS <onboarding@resend.dev>
 # Blank is correct: the API image carries the project client id and treats an
 # empty value as "use it". Set this only for a different Google project, and it
 # must then match the web image's VITE_GOOGLE_CLIENT_ID build argument.
 GOOGLE_CLIENT_ID=
 ENVEOF
-  echo "wrote ${STACK_DIR}/.env -- read SEED_ADMIN_PASSWORD from it once, then treat it as rotated"
+  echo "wrote ${STACK_DIR}/.env -- fill in the R2_* values before the first deploy"
 fi
 chown root:deploy "${STACK_DIR}/.env"
 chmod 0640 "${STACK_DIR}/.env"
@@ -126,7 +125,7 @@ echo "== CI key, pinned to a forced command =="
 # `restrict` drops port, agent and X11 forwarding and pty allocation. The forced
 # command means this key cannot run anything but the deploy entrypoint, whatever
 # the client asks for; the request arrives as $SSH_ORIGINAL_COMMAND and is
-# matched against a three-item allowlist.
+# matched against a four-item allowlist.
 {
   echo "# GitHub Actions CD. Forced command: this key can only invoke the deploy entrypoint."
   printf 'restrict,command="/usr/local/bin/blinto-hrms-deploy" %s\n' "$(cat "$CI_PUBKEY")"
@@ -149,5 +148,5 @@ su -s /bin/bash -c "test -w ${STACK_DIR}" deploy \
 echo
 echo "provisioning complete. Remaining steps live in GitHub:"
 echo "  secrets:   DEPLOY_SSH_PRIVATE_KEY, DEPLOY_SSH_KNOWN_HOSTS"
-echo "  variables: DEPLOY_HOST, DEPLOY_USER, PUBLIC_ORIGIN, VITE_APP_NAME"
+echo "  variables: DEPLOY_HOST, DEPLOY_USER, PUBLIC_ORIGIN"
 echo "  known hosts: ssh-keyscan -t ed25519,rsa <host>"

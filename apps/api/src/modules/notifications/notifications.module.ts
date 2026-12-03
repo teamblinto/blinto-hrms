@@ -1,54 +1,43 @@
-import { Global, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import {
-  AnnouncementEntity,
-  NotificationEntity,
-  NotificationRecipientEntity,
-  UserEntity,
-  UserPermissionOverrideEntity,
+  DepartmentEntity,
+  DepartmentLeadChangeEntity,
+  EmploymentTypeChangeEntity,
+  NotificationReadEntity,
 } from '../../database/entities';
-import { NotificationAudienceService } from './notification-audience.service';
-import { NotificationDispatcher } from './notification-dispatcher.service';
-import { NotificationScheduler } from './notification-scheduler.service';
-import { NotificationStreamService } from './notification-stream.service';
-import { SettingsModule } from '../settings/settings.module';
-import { UsersModule } from '../users/users.module';
+import { AttendanceQueryService } from '../attendance/attendance-query.service';
+import { AttendanceModule } from '../attendance/attendance.module';
+import { CalendarModule } from '../calendar/calendar.module';
+import { LeaveQueryService } from '../leave/leave-query.service';
+import { LeaveModule } from '../leave/leave.module';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
+import { AttendanceQueries, LeaveQueries } from './query-ports';
+import { ReadsPruneJob } from './reads-prune.job';
+import { ReadsService } from './reads.service';
 
-/**
- * Global so that any feature module can emit a domain event without importing this one.
- *
- * The feature services never call in here directly -- they emit through the event bus and
- * the dispatcher decides who is told -- but the module still has to be instantiated once
- * for its listeners and its cron to be registered at all.
- */
-@Global()
+/** Derived notifications, read state and nav counts (SPEC §7.14). */
 @Module({
   imports: [
     TypeOrmModule.forFeature([
-      NotificationEntity,
-      NotificationRecipientEntity,
-      UserEntity,
-      UserPermissionOverrideEntity,
-      AnnouncementEntity,
+      DepartmentEntity,
+      DepartmentLeadChangeEntity,
+      EmploymentTypeChangeEntity,
+      NotificationReadEntity,
     ]),
-    // For the organisation's timezone. A notification that names a time has to name it in
-    // the timezone the office keeps, not in whatever the server happens to be set to.
-    SettingsModule,
-    // A leave notification goes to whoever decides it, which is a question about the
-    // reporting line rather than about capabilities alone.
-    UsersModule,
+    CalendarModule,
+    AttendanceModule,
+    LeaveModule,
   ],
   controllers: [NotificationsController],
   providers: [
     NotificationsService,
-    NotificationAudienceService,
-    NotificationStreamService,
-    NotificationDispatcher,
-    NotificationScheduler,
+    ReadsService,
+    ReadsPruneJob,
+    { provide: AttendanceQueries, useExisting: AttendanceQueryService },
+    { provide: LeaveQueries, useExisting: LeaveQueryService },
   ],
-  exports: [NotificationsService, NotificationStreamService],
 })
 export class NotificationsModule {}

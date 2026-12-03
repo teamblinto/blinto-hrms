@@ -1,121 +1,180 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import type {
+  ApproveCorrectionRequest,
+  CorrectionKind,
+  CreateAttendanceExceptionRequest,
+  CreateCorrectionRequest,
+  RejectCorrectionRequest,
+  SaveOfficeTimeRequest,
+} from '@repo/types';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateIf,
+} from 'class-validator';
 
-export class AttendanceRangeDto {
-  @ApiProperty({ format: 'date', example: '2026-08-01' })
-  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
-  from!: string;
+const REQUIRED = { message: 'This field is required.' };
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_MESSAGE = { message: 'Enter a valid date.' };
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const TIME_MESSAGE = { message: 'Enter a valid time.' };
+const LONG = { message: 'Use 500 characters or fewer.' };
+const trim = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? value.trim() : value;
 
-  @ApiProperty({ format: 'date', example: '2026-08-31' })
-  @IsDateString({ strict: false }, { message: 'must be a YYYY-MM-DD date' })
-  to!: string;
+/** A clock time in minutes since local midnight. */
+function Minute(): PropertyDecorator {
+  return (target, key) => {
+    IsInt(TIME_MESSAGE)(target, key);
+    Min(0, TIME_MESSAGE)(target, key);
+    Max(1439, TIME_MESSAGE)(target, key);
+  };
 }
 
-/**
- * The month a late report covers.
- *
- * A `YYYY-MM` string rather than two dates: the report is defined by a calendar month, and
- * accepting a free range would invite a "month" spanning two of them and a total nobody could
- * reconcile against a payslip. Validated here so the service can do arithmetic on it without
- * checking the shape again.
- */
-/**
- * The month a report covers, where asking for none means the one in progress.
- *
- * Optional on purpose: this is polled by another system on a schedule, and a caller that has
- * to compute "this month" in the office's timezone before it can ask a question will
- * eventually ask the wrong one on the first of the month.
- */
-export class PunctualityQueryDto {
-  @ApiPropertyOptional({
-    example: '2026-09',
-    description: 'Calendar month as YYYY-MM. Defaults to the current month in the office timezone.',
-  })
+function IsoDateField(): PropertyDecorator {
+  return (target, key) => {
+    Matches(DATE, DATE_MESSAGE)(target, key);
+    IsISO8601({ strict: true }, DATE_MESSAGE)(target, key);
+  };
+}
+
+export class MonthQueryDto {
+  @ApiPropertyOptional({ example: '2026-09' })
   @IsOptional()
-  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'must be a YYYY-MM month' })
+  @Matches(MONTH, { message: 'month must look like 2026-09.' })
   month?: string;
 }
 
-export class LateReportDto {
-  @ApiProperty({ example: '2026-08', description: 'Calendar month as YYYY-MM.' })
-  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'must be a YYYY-MM month' })
-  month!: string;
-}
+export class RosterQueryDto {
+  @ApiPropertyOptional({ example: '2026-12-02' })
+  @IsOptional()
+  @IsoDateField()
+  date?: string;
 
-/**
- * A range to export, optionally for somebody else.
- *
- * `userId` is a request, not a right: the handler ignores it without the capability to
- * read others, so an employee who supplies one simply gets their own records.
- */
-export class AttendanceExportDto extends AttendanceRangeDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  departmentId?: string;
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID()
   userId?: string;
 }
 
-/**
- * An HR correction to a day.
- *
- * Every field is optional so a correction can adjust only what was wrong; supplying
- * none simply clears the review flag, which is the right action when the recorded times
- * turn out to be correct after all.
- */
-export class CorrectAttendanceDto {
-  @ApiPropertyOptional({ format: 'date-time' })
-  @IsOptional()
-  @IsDateString()
-  firstClockInAt?: string;
+export class CreateCorrectionDto implements CreateCorrectionRequest {
+  @ApiProperty({ example: '2026-12-02' })
+  @IsoDateField()
+  date!: string;
 
-  @ApiPropertyOptional({ format: 'date-time' })
-  @IsOptional()
-  @IsDateString()
-  lastClockOutAt?: string;
+  @ApiProperty({ enum: ['TIME', 'EXCEPTION'] })
+  @IsIn(['TIME', 'EXCEPTION'], REQUIRED)
+  kind!: CorrectionKind;
 
-  @ApiPropertyOptional({ maxLength: 500, description: 'Why the record was changed.' })
+  @ApiPropertyOptional({ example: 510 })
   @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  note?: string;
-}
+  @Minute()
+  clockIn?: number;
 
-export class AdjustClockInDto {
-  @ApiProperty({
-    example: '09:05',
-    description: 'The clock-in time, `HH:MM` on a 24-hour clock, in the office’s timezone.',
-  })
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'time must be HH:MM on a 24-hour clock' })
-  time!: string;
-}
+  @ApiPropertyOptional({ example: 1020, nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @Minute()
+  clockOut?: number | null;
 
-export class ScoreQueryDto {
-  /** Whose score. Omitted means the caller's own, which needs no extra capability. */
-  @ApiPropertyOptional({ format: 'uuid' })
-  @IsOptional()
+  @ApiProperty({ maxLength: 500 })
+  @Transform(trim)
+  @IsString(REQUIRED)
+  @MinLength(1, REQUIRED)
+  @MaxLength(500, LONG)
+  reason!: string;
+
+  @ApiPropertyOptional({ format: 'uuid', nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsUUID()
-  employee?: string;
-
-  /**
-   * Which month to score, as `YYYY-MM`. Omitted means the current one.
-   *
-   * A month rather than a range, because the policy resets monthly and a score over
-   * "the last 30 days" would answer a question nobody asked: the allowance of two late
-   * arrivals belongs to a calendar month, and a rolling window would forgive a third one
-   * simply by waiting.
-   */
-  @ApiPropertyOptional({ example: '2026-09', pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' })
-  @IsOptional()
-  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month must look like 2026-09.' })
-  month?: string;
+  evidenceFileId?: string | null;
 }
 
-/** A manager marking a day as an unauthorised absence. */
-export class MarkAbsenceDto {
-  /** Why, in the manager's words. Optional, and shown to the employee. */
-  @ApiPropertyOptional({ example: 'No word all day, and nothing in the calendar.', maxLength: 200 })
-  @IsOptional()
+export class ApproveCorrectionDto implements ApproveCorrectionRequest {
+  @ApiPropertyOptional({ maxLength: 500, nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
-  @MaxLength(200)
-  note?: string;
+  @MaxLength(500, LONG)
+  note?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  asException?: boolean;
+}
+
+export class RejectCorrectionDto implements RejectCorrectionRequest {
+  @ApiProperty({ maxLength: 500 })
+  @Transform(trim)
+  @IsString(REQUIRED)
+  @MinLength(1, REQUIRED)
+  @MaxLength(500, LONG)
+  reason!: string;
+}
+
+export class CreateAttendanceExceptionDto implements CreateAttendanceExceptionRequest {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  userId!: string;
+
+  @ApiProperty({ example: '2026-12-02' })
+  @IsoDateField()
+  date!: string;
+
+  @ApiProperty({ maxLength: 500 })
+  @Transform(trim)
+  @IsString(REQUIRED)
+  @MinLength(1, REQUIRED)
+  @MaxLength(500, LONG)
+  reason!: string;
+
+  @ApiPropertyOptional({ format: 'uuid', nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsUUID()
+  evidenceFileId?: string | null;
+}
+
+/** Whole-number and range rules for grace and limit are the domain's (prototype copy). */
+export class SaveOfficeTimeDto implements SaveOfficeTimeRequest {
+  @ApiProperty({ example: 510 })
+  @Minute()
+  start!: number;
+
+  @ApiProperty({ example: 1020 })
+  @Minute()
+  end!: number;
+
+  @ApiProperty({ example: 15 })
+  @Type(() => Number)
+  @IsNumber({}, { message: 'Enter a whole number from 0 to 120.' })
+  graceMinutes!: number;
+
+  @ApiProperty({ example: 570 })
+  @Minute()
+  latestArrival!: number;
+
+  @ApiProperty({ example: 2 })
+  @Type(() => Number)
+  @IsNumber({}, { message: 'Enter a whole number from 0 to 31.' })
+  monthlyLateLimit!: number;
+
+  @ApiProperty({ example: '2026-12-02' })
+  @IsoDateField()
+  startsOn!: string;
 }

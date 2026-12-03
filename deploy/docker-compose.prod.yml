@@ -3,7 +3,7 @@
 #
 # Services
 #   db       PostgreSQL 18, reachable only from the internal network
-#   migrate  one-shot: runs TypeORM migrations, then the idempotent seed
+#   migrate  one-shot: runs TypeORM migrations only (never the seed)
 #   api      NestJS API
 #   web      nginx serving the Vite build
 #
@@ -76,10 +76,11 @@ services:
 
   # Schema changes run here, once, and never on API start-up: several API
   # replicas booting together would otherwise race each other altering the same
-  # tables. `api` waits for this to exit 0.
+  # tables. `api` waits for this to exit 0. The deploy script takes a pg_dump
+  # before this runs (deploy/blinto-hrms-deploy.sh).
   #
-  # The seed is idempotent and runs every deploy. With SEED_ADMIN_PASSWORD set
-  # it prints no credential, so nothing sensitive reaches the deploy log.
+  # The seed never runs here. A brand-new host bootstraps its first administrator
+  # once, by hand (deploy/README.md, "First administrator").
   migrate:
     image: ${API_IMAGE:?API_IMAGE is required}
     restart: 'no'
@@ -90,9 +91,7 @@ services:
     command:
       - sh
       - -c
-      - >-
-        node ./node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run
-        && node dist/database/seed.js
+      - node ./node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run
     environment:
       NODE_ENV: production
       DB_HOST: db
@@ -100,17 +99,8 @@ services:
       DB_USERNAME: ${POSTGRES_USER}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       DB_DATABASE: ${POSTGRES_DB}
-      # No JWT_ACCESS_SECRET here on purpose. Both the migration CLI and the
-      # seed read process.env directly rather than through the validated Nest
-      # configuration, so neither needs the signing key -- and a one-shot job
-      # that cannot mint a token is one less place for it to leak from.
-      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL}
-      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD}
-      # Break glass. Set to "true" only to recover an administrator nobody can
-      # sign in as, then remove it: left set, it resets the password every deploy.
-      SEED_ADMIN_RESET_PASSWORD: ${SEED_ADMIN_RESET_PASSWORD:-}
-      SEED_ADMIN_FIRST_NAME: ${SEED_ADMIN_FIRST_NAME:-System}
-      SEED_ADMIN_LAST_NAME: ${SEED_ADMIN_LAST_NAME:-Administrator}
+      # No JWT_ACCESS_SECRET here on purpose: the migration CLI reads process.env
+      # directly and never needs the signing key.
     networks:
       - backend_net
     read_only: true
@@ -140,7 +130,13 @@ services:
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
 
       CORS_ORIGINS: ${PUBLIC_ORIGIN:?PUBLIC_ORIGIN is required}
-      APP_URL: ${PUBLIC_ORIGIN}
+      # Two proxies sit in front of the API: Cloudflare, then Traefik. With 2, req.ip is
+      # the client once Traefik trusts Cloudflare's X-Forwarded-For (forwardedHeaders.
+      # trustedIPs = Cloudflare ranges, configured in the shared Traefik, outside this
+      # repo; see README.md, "Client IP"). Until then Traefik replaces the header with
+      # the peer address, so 2 yields the Cloudflare edge exactly as 1 did, and a
+      # request that bypasses Cloudflare still cannot choose its own address.
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-2}
 
       DB_HOST: db
       DB_PORT: 5432
@@ -162,8 +158,13 @@ services:
       COOKIE_SECURE: 'true'
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-strict}
 
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
-      MAIL_FROM: ${MAIL_FROM:-Blinto HRMS <onboarding@resend.dev>}
+      # Files (photos, attachments, certificates) live in a private R2 bucket;
+      # production refuses to boot with any other driver.
+      FILES_DRIVER: r2
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:?R2_ACCOUNT_ID is required}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?R2_ACCESS_KEY_ID is required}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?R2_SECRET_ACCESS_KEY is required}
+      R2_BUCKET: ${R2_BUCKET:?R2_BUCKET is required}
       # Blank on purpose, and blank is the normal state.
       #
       # The working client id lives in the API image, as DEFAULT_GOOGLE_CLIENT_ID
@@ -182,6 +183,9 @@ services:
       # a secret: Vite compiles the same string into the bundle every visitor
       # downloads, and this flow has no client secret at all.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # Optional Workspace domain allow-list for Google sign-in; blank = no
+      # restriction. See .env.production.example before setting it.
+      GOOGLE_ALLOWED_DOMAINS: ${GOOGLE_ALLOWED_DOMAINS:-}
     networks:
       - backend_net
       - proxy-network
@@ -262,7 +266,7 @@ volumes:
 
 networks:
   # `internal` keeps the database off any externally routable network. The API
-  # sits on both, so its outbound calls (Resend, Google) still work.
+  # sits on both, so its outbound calls (Google, R2) still work.
   backend_net:
     driver: bridge
     internal: true

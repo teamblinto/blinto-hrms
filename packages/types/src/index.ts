@@ -1,9 +1,14 @@
-export * from './api-keys';
+export * from './common';
 export * from './auth';
-export * from './hrms';
-export * from './onboarding';
-export * from './permissions';
-export * from './welcome-template';
+export * from './api-keys';
+export * from './files';
+export * from './people';
+export * from './attendance';
+export * from './leave';
+export * from './leave-rules';
+export * from './calendar';
+export * from './notifications';
+export * from './integration';
 
 export type ServiceStatus = 'ok' | 'error' | 'shutting_down';
 

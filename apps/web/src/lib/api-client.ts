@@ -1,4 +1,4 @@
-import type { ApiErrorResponse } from '@repo/types';
+import type { ApiErrorResponse, FilePurpose, FileRef } from '@repo/types';
 import { joinUrl } from '@repo/utils';
 
 import { env } from './env';
@@ -28,6 +28,10 @@ export class ApiError extends Error {
   }
 }
 
+/** Toast text for a failed action: the API's message, else a generic retry line. */
+export const errorText = (cause: unknown): string =>
+  cause instanceof ApiError ? cause.message : 'Something went wrong. Try again.';
+
 export type QueryParams = Record<string, string | number | boolean | undefined>;
 
 export interface RequestOptions {
@@ -40,11 +44,8 @@ export interface RequestOptions {
 const API_PREFIX = '/api/v1';
 
 /**
- * Where the API lives, prefix included.
- *
- * Exported because the notification stream is opened with `EventSource` rather than
- * `fetch`, and it must resolve the same origin this module does -- otherwise the stream
- * would authenticate against a different host than every other request.
+ * Where the API lives, prefix included. Exported for `fileUrl`, so image and download links
+ * resolve the same origin every request does.
  */
 export const API_BASE_URL = joinUrl(env.VITE_API_URL || globalThis.location.origin, API_PREFIX);
 
@@ -81,48 +82,23 @@ export async function apiRequest<TResponse>(
   return toResult<TResponse>(await sendWithRefresh(path, options));
 }
 
-/**
- * Downloads a file the API generates, and hands it to the browser to save.
- *
- * Not a plain `<a href>`: the link would carry the session cookie but nothing would
- * refresh an expired access token, so a download attempted after a quiet fifteen minutes
- * would silently save a 401 error page as a `.csv`. Going through `fetch` means the same
- * refresh-and-retry every other request gets.
- *
- * The object URL is revoked immediately after the click. The browser has already taken
- * its copy of the blob by then, and leaving it alive holds the whole file in memory for
- * the life of the tab.
- */
-export async function downloadFile(path: string, query: QueryParams = {}): Promise<void> {
-  const response = await sendWithRefresh(path, { query });
+/** Uploads one file (`POST /files`, multipart) and returns its reference (SPEC §4.9 Files). */
+export function uploadFile(
+  purpose: Exclude<FilePurpose, 'AVATAR'>,
+  file: File,
+  extra: Record<string, string> = {},
+): Promise<FileRef> {
+  const body = new FormData();
+  body.append('purpose', purpose);
+  for (const [key, value] of Object.entries(extra)) body.append(key, value);
+  body.append('file', file);
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw new ApiError(
-      response.status,
-      text ? (JSON.parse(text) as Partial<ApiErrorResponse>) : null,
-    );
-  }
-
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-
-  link.href = url;
-  // The server names the file in `Content-Disposition`; this is only the fallback for
-  // browsers that ignore it on a blob URL.
-  link.download = filenameFrom(response) ?? 'export.csv';
-  document.body.append(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  return apiRequest<FileRef>('/files', { method: 'POST', body });
 }
 
-/** Reads the filename the server chose, if it sent one. */
-function filenameFrom(response: Response): string | null {
-  const header = response.headers.get('Content-Disposition');
-
-  return /filename="([^"]+)"/.exec(header ?? '')?.[1] ?? null;
+/** Where a stored file is served (`GET /files/:id`): avatars, attachments, evidence. */
+export function fileUrl(id: string): string {
+  return `${API_BASE_URL}/files/${encodeURIComponent(id)}`;
 }
 
 /**
@@ -138,7 +114,7 @@ function filenameFrom(response: Response): string | null {
 const NO_RETRY_PATHS = ['/auth/refresh', '/auth/login'];
 
 /**
- * The refresh-once-and-retry dance, shared by JSON requests and file downloads.
+ * The refresh-once-and-retry dance.
  *
  * The exclusion list used to be the whole `/auth/` namespace, which quietly signed people
  * out. `/auth/me` is the first request the application makes on a cold start, and after the
@@ -174,15 +150,20 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
     }
   }
 
+  const isForm = options.body instanceof FormData;
+
   return fetch(url, {
     method: options.method ?? 'GET',
     // Sends and accepts the auth cookies. Without it the API sees an anonymous request.
     credentials: 'include',
+    // A FormData body sets its own multipart Content-Type, boundary included.
     headers: {
       Accept: 'application/json',
-      ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(options.body === undefined || isForm ? {} : { 'Content-Type': 'application/json' }),
     },
-    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    ...(options.body === undefined
+      ? {}
+      : { body: isForm ? (options.body as FormData) : JSON.stringify(options.body) }),
     ...(options.signal ? { signal: options.signal } : {}),
   });
 }

@@ -1,0 +1,219 @@
+import { canAddMember, canAssignLeads, fmt } from '@repo/domain';
+import type { EmploymentType, MemberListItem } from '@repo/types';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+
+import { useDialog } from '@/app/dialog-url';
+import { Button } from '@/design/button';
+import { Card } from '@/design/card';
+import { Chip } from '@/design/chip';
+import { Icon } from '@/design/icons';
+import { PageHead } from '@/design/page-head';
+import { Pill } from '@/design/pill';
+import { Select } from '@/design/select';
+import { Table } from '@/design/table';
+import { Who } from '@/design/who';
+import { useActor } from '@/features/auth';
+import { useToday } from '@/lib/clock';
+
+import { useMembers } from './api';
+import { useDepartments } from './index';
+import { filterMembers, type MemberFilters, TYPE_LABEL, TYPES, typeCount } from './people-text';
+
+/** Team members (people.js:22-31) with the Department leads card (people.js:45-48). */
+export default function TeamMembersPage(): React.JSX.Element {
+  const actor = useActor();
+  const today = useToday();
+  const { data: members = [] } = useMembers();
+  const [f, setF] = useState<MemberFilters>({ q: '', dept: '', type: '' });
+  const list = filterMembers(members, f);
+  const departments = [
+    ...new Set(members.map((p) => p.departmentName).filter((d): d is string => !!d)),
+  ];
+
+  const employment = (p: MemberListItem) =>
+    p.role === 'OWNER' ? (
+      <Chip kind="neutral">Owner</Chip>
+    ) : (
+      <>
+        <Chip
+          kind={
+            p.employmentType === 'PROBATION'
+              ? 'warn'
+              : p.employmentType === 'INTERN'
+                ? 'info'
+                : 'ok'
+          }
+        >
+          {TYPE_LABEL[p.employmentType]}
+        </Chip>
+        {p.employmentType !== 'FULL_TIME' && p.trialEndsOn ? (
+          <>
+            <br />
+            <small>
+              {p.trialEndsOn < today ? 'Ended' : 'Ends'} {fmt(p.trialEndsOn)}
+            </small>
+          </>
+        ) : null}
+      </>
+    );
+
+  const filters = (
+    <>
+      <label className="search sm">
+        <Icon name="search" size={16} />
+        <span className="sr">Search employees</span>
+        <input
+          value={f.q}
+          placeholder="Search employees"
+          onChange={(e) => {
+            setF({ ...f, q: e.currentTarget.value });
+          }}
+        />
+      </label>
+      <Select
+        filter
+        label="Department"
+        placeholder="All departments"
+        options={departments}
+        value={f.dept}
+        onChange={(dept) => {
+          setF({ ...f, dept });
+        }}
+      />
+      <Select
+        filter
+        label="Employment type"
+        placeholder="All types"
+        options={TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] }))}
+        value={f.type}
+        onChange={(type) => {
+          setF({ ...f, type: type as EmploymentType | '' });
+        }}
+      />
+    </>
+  );
+
+  return (
+    <>
+      <PageHead
+        title="Team members"
+        right={
+          canAddMember(actor) ? (
+            <Button cls="pri" icon="addperson" href="/workforce/new">
+              Add team member
+            </Button>
+          ) : null
+        }
+      />
+      <div className="pills">
+        <Pill label="Total" value={members.length} />
+        <Pill label="Full time" value={typeCount(members, 'FULL_TIME')} />
+        <Pill label="Probation" value={typeCount(members, 'PROBATION')} />
+        <Pill label="Intern" value={typeCount(members, 'INTERN')} />
+      </div>
+      <div className="grid">
+        <Card title="All team members" right={filters} className="people">
+          <Table
+            columns={[
+              { label: 'Employee' },
+              { label: 'Department' },
+              { label: 'Line manager' },
+              { label: 'Employment' },
+              { label: 'Joined' },
+              { label: 'Action', className: 'num', hidden: true },
+            ]}
+            rows={list.map((p) => ({
+              key: p.id,
+              href: `/workforce/${p.id}`,
+              className: 'rowlink',
+              cells: [
+                <Link
+                  key="who"
+                  className="wlink"
+                  to={`/workforce/${p.id}`}
+                  aria-label={`View ${p.fullName}`}
+                >
+                  <Who person={p} sub={p.jobTitle} />
+                </Link>,
+                p.departmentName,
+                p.lineManager?.fullName ?? 'None',
+                <div key="type">{employment(p)}</div>,
+                `${p.joinedOn > today ? 'Starts ' : ''}${fmt(p.joinedOn)}`,
+                p.canEdit ? (
+                  <Button
+                    key="edit"
+                    cls="sm"
+                    icon="edit"
+                    href={`/workforce/${p.id}/edit`}
+                    aria-label={`Edit ${p.fullName}`}
+                  >
+                    Edit
+                  </Button>
+                ) : null,
+              ],
+            }))}
+            empty="No matching team members"
+          />
+          <div className="foot">
+            Showing {list.length} of {members.length} team members
+          </div>
+        </Card>
+      </div>
+      <div className="grid">
+        <LeadsCard />
+      </div>
+    </>
+  );
+}
+
+/** Department leads (people.js:45-48). */
+function LeadsCard(): React.JSX.Element {
+  const actor = useActor();
+  const dialog = useDialog();
+  const { data: departments = [] } = useDepartments();
+  const canLead = canAssignLeads(actor);
+
+  return (
+    <Card
+      title="Department leads"
+      className="leads"
+      right={canLead ? null : <span className="small">Assigned by Admin or the Owner</span>}
+    >
+      <Table
+        columns={[
+          { label: 'Department' },
+          { label: 'Lead' },
+          { label: 'Team members', className: 'num' },
+          ...(canLead ? [{ label: 'Action', className: 'num', hidden: true }] : []),
+        ]}
+        rows={departments.map((d) => ({
+          key: d.id,
+          cells: [
+            <strong key="name">{d.name}</strong>,
+            d.lead ? <Who key="lead" person={d.lead} sub={d.lead.jobTitle} /> : 'None',
+            String(d.memberCount),
+            ...(canLead
+              ? [
+                  d.leadCandidates.length ? (
+                    <Button
+                      key="change"
+                      cls="sm"
+                      href={dialog.href('lead', { id: d.id })}
+                      aria-label={`Change lead for ${d.name}`}
+                    >
+                      Change lead
+                    </Button>
+                  ) : (
+                    <span key="none" className="small">
+                      No other full time member
+                    </span>
+                  ),
+                ]
+              : []),
+          ],
+        }))}
+      />
+    </Card>
+  );
+}

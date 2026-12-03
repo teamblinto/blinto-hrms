@@ -1,0 +1,287 @@
+/* Component specs, taken from the Tasky design system file. Loaded last. */
+main:has(.toprow){--page-gap:24px}
+
+/* Button: Primary, Secondary, Danger Outline. Sizes 30, 36, 40, 48 */
+.btn{padding:0 14px;gap:6px}
+.btn.pri{padding:0 16px}
+.btn:disabled:not(.pri){opacity:.5;cursor:not-allowed}
+.btn.sm{height:30px;padding:0 12px;font-size:13px;border-radius:var(--r-md)}.btn.sm.pri{padding:0 16px}.btn.sm .ic{width:14px;height:14px}
+.two .btn,.lbtns .btn{height:40px;padding:0 12px;font-size:13px;border-radius:var(--r-md)}.two .btn.pri,.lbtns .btn.pri{padding:0 20px;font-size:14px}
+.btn.lg{height:48px;padding:0 20px;font-size:15px;border-radius:var(--r-lg)}
+.gbtn{gap:12px;border-color:var(--border-strong);font-weight:500;color:var(--text-primary)}
+.btn.danger,.btn.danger:hover{background:var(--bg-page);border-color:var(--border-danger-subtle);color:var(--text-danger);font-weight:500}.btn.danger:hover{background:var(--bg-danger-subtle)}
+
+/* Input, Textarea, Form field */
+.inp::placeholder,.search input::placeholder{color:var(--text-placeholder);opacity:1}
+.inp:disabled,.inp[readonly]{color:var(--text-tertiary)}
+textarea.inp{padding:12px 14px;border-radius:var(--r-lg);color:var(--text-secondary)}
+.field em{color:var(--text-placeholder)}
+
+/* Search field: List */
+.search.sm{height:34px;padding:0 10px}.search.sm .ic{width:15px;height:15px}
+
+/* Select and its menu */
+.selbtn{padding:0 10px 0 12px;gap:8px}.selbtn .ic{width:14px;height:14px;color:var(--text-tertiary)}.selbtn .ph,.dpbtn .ph{color:var(--text-placeholder)}
+.selbtn:hover{border-color:var(--border-default)}.selbtn:focus-visible,.selbtn[aria-expanded=true]{border-color:var(--border-focus)}
+.selsm .selbtn{height:34px;font-size:13px;font-weight:500}
+.selpop{border-radius:var(--r-xl);padding:6px}.selpop:not([hidden]){display:flex;flex-direction:column;gap:2px}
+.selpop button{flex:none;min-height:36px;padding:0 8px;gap:10px;font-size:14px;color:var(--text-primary)}
+.selpop button[aria-selected=true]{background:var(--bg-hover);color:var(--text-primary);font-weight:400}.selpop button .ic{color:var(--text-link)}
+.selsm .selpop button{min-height:34px;font-size:13px;font-weight:500;color:var(--text-secondary)}.selsm .selpop button[aria-selected=true]{font-weight:500;color:var(--text-secondary)}
+
+/* Radio and Choice */
+.radio{gap:8px;color:var(--text-secondary);min-height:28px}
+.radio input{width:16px;height:16px}.radio span{width:16px;height:16px;background:#fff;border:1px solid var(--border-strong);display:grid;place-items:center}
+.radio input:checked+span{border:1px solid var(--border-focus)}.radio input:checked+span::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--bg-accent)}
+.radio:has(input:disabled){color:var(--text-tertiary)}.radio input:disabled+span{opacity:.5}
+
+/* Date field and calendar */
+.dpbtn{gap:8px}.dpbtn>.ic:first-child{width:15px;height:15px;color:var(--text-tertiary)}
+.dpop{width:264px}
+.dphead{background:none;padding:0;margin-bottom:8px;gap:4px;min-height:26px}.dphead b{order:-1;flex:1;font-size:14px;font-weight:600}.dphead .iconbtn{width:26px;height:26px;background:none}.dphead .iconbtn:hover{background:rgb(17 24 39/.06)}
+.dpgrid{gap:2px}.dpgrid span{font-size:12px;line-height:24px;color:var(--text-placeholder)}
+.dpgrid button{height:32px;font-size:13px;font-weight:400;color:var(--text-primary)}.dpgrid .off{color:var(--text-tertiary)}.dpgrid .out{opacity:1;color:var(--text-placeholder)}.dpgrid button:disabled{opacity:1;color:#d1d5db}
+.dpgrid .rng{background:var(--bg-brand-tint);border-radius:var(--r-md);color:var(--text-primary)}.dpgrid .now{box-shadow:inset 0 0 0 1px var(--border-focus);font-weight:600}.dpgrid .now::after{content:none}
+.dpgrid .sel{background:var(--bg-accent)!important;color:#fff;font-weight:600}
+.dpgrid button:focus-visible{box-shadow:var(--focus-ring)}
+.tpop{border-radius:var(--r-xl)}
+
+/* Menu */
+.pop{border-radius:var(--r-xl)}.pop:not([hidden]){display:flex;flex-direction:column;gap:2px}.pop .t{padding:6px 8px 4px}.pop a{height:34px;padding:0 8px;gap:10px;font-weight:500}
+
+/* Segmented, tabs, badges, breadcrumb */
+.seg button,.seg a{color:var(--text-tertiary);padding:0 10px}.seg button[aria-pressed=true],.seg a[aria-current]{color:var(--text-primary)}
+.utabs{gap:24px;padding:0 24px}.npop .utabs button,.utabs button{flex:none;height:40px;padding:2px 2px 0;font-size:14px;color:var(--text-tertiary)}.utabs button:hover{color:var(--text-primary)}.utabs button[aria-pressed=true]{font-weight:600;border-color:var(--border-focus)}
+.crumb{gap:4px;margin:-6px 0 12px -6px;font-size:12px}.crumb a,.crumb b{padding:6px;border-radius:var(--r-sm);line-height:15px}.crumb b{font-weight:500}.crumb a:hover{color:var(--text-primary);background:rgb(17 24 39/.05)}.crumb .ic{color:var(--text-placeholder)}
+
+/* Stat card and report tile */
+.pills{gap:var(--page-gap);margin-bottom:var(--page-gap)}
+.pill{min-height:64px;padding:0 20px;gap:10px;justify-content:flex-start}.pill b{order:-1;font-size:26px;line-height:34px}.pill span{color:var(--text-tertiary)}
+.kpis{gap:var(--page-gap)}.kpi,.kpi:first-child{padding:12px 16px;border-color:var(--border-default)!important}.kpi>span:first-child,.htile>span,.hleave>a{color:var(--text-tertiary)}
+.htile{padding:12px 16px;border-color:var(--border-default)}
+
+/* Tile, avatar, icon button */
+.tile{width:32px;height:32px}.av.lg{width:72px;height:72px}.iconbtn .ic{width:18px;height:18px}.iconbtn.sm .ic{width:16px;height:16px}
+
+/* Dialog */
+.dlg{width:460px}.dlg.wide{width:600px}
+.dlg header{min-height:56px;padding:8px 16px 8px 24px;gap:4px}.dlg header h2{line-height:20px}.dlg header .iconbtn{margin-right:0;width:32px;height:32px;border-radius:var(--r-md)}.dlg header .iconbtn .ic{width:18px;height:18px}
+.dlg .body{padding:20px 24px 24px}.dlg footer{min-height:64px;padding:14px 24px;align-items:center}
+.dlg.ask{width:420px}.dlg.ask form{padding:24px;display:flex;flex-direction:column;gap:14px}.ask h2{font-size:16px;font-weight:600;line-height:20px}.ask p{color:var(--text-tertiary)}.dlg.ask footer{border:0;padding:0;min-height:0;margin-top:4px}
+.npop{width:480px}.nlist .tile{flex:none}
+.dlg:has(.findbox){width:560px;border-radius:var(--r-xl);box-shadow:0 16px 48px rgb(17 24 39/.16)}.flist{padding:6px}.flist a{height:44px;padding:0 10px;font-size:14px;color:var(--text-primary);border-radius:var(--r-md)}.flist a:hover,.flist a:focus-visible{background:var(--bg-selected)}
+
+/* Toast */
+#toast div{border-radius:var(--r-xl);padding:10px 14px;font-weight:400;color:var(--text-primary)}
+
+/* Calendar */
+.cal .today>span:first-child{background:none;color:var(--text-primary);box-shadow:inset 0 0 0 1px var(--border-focus);border-radius:var(--r-md)}
+.pgrid button{border-radius:var(--r-md)}.pgrid .now span{color:inherit;font-weight:600}.pgrid .now{box-shadow:inset 0 0 0 1px var(--border-focus)}.pgrid button[aria-pressed=true]{background:var(--bg-accent);font-weight:600}
+
+/* Login */
+.login aside p{font-size:15px}
+
+/* Phone */
+@media (max-width:767px){
+  :root,main:has(.toprow){--page-gap:16px}
+  .top{padding:0 16px;gap:8px}.top .iconbtn{width:44px;height:44px}.top .actions{gap:0}.top .reddot{top:10px;right:10px}
+  .pill{flex-direction:row;align-items:center;min-height:64px;padding:8px 14px;gap:10px}.pill span{line-height:16px}.hwho .av.lg{width:40px;height:40px}.pill b{font-size:20px;line-height:28px}
+  .selsm .selbtn,.search.sm{height:40px}.rsp td .btn.sm,.rsp td .btn.sm.pri{height:40px}
+  .dlg header,.dlg .body,.dlg footer{padding-left:16px;padding-right:16px}.utabs{padding:0 16px}.dlg.ask form{padding:20px 16px}
+  .htile{padding:8px 14px}
+}
+/* A filter always shows a value, so it uses the filled style */
+.selsm .selbtn .ph{color:var(--text-primary)}
+.aw-main p:last-child{margin-bottom:0}.aw-main .meter{margin-bottom:0}
+
+/* Phone actions: bottom bar, action bars, bottom sheets, 44 px targets */
+.tabbar,.ponly{display:none}
+@media (max-width:767px){
+  :root{--bar:64px;--safe:env(safe-area-inset-bottom,0px)}
+  .main{padding-bottom:calc(var(--bar) + var(--safe) + 24px)}.ownact .main{padding-bottom:calc(var(--safe) + 24px)}
+  .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:15;height:calc(var(--bar) + var(--safe));padding:0 4px var(--safe);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:#fff;border-top:1px solid var(--border-subtle)}
+  .ownact .tabbar{display:none}
+  .tabbar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;font-size:11px;line-height:13px;font-weight:500;color:var(--text-tertiary);white-space:nowrap;border-radius:var(--r-md)}
+  .tabbar a[aria-current]{color:var(--text-link);font-weight:600}.tabbar a:focus-visible{box-shadow:inset 0 0 0 2px var(--border-focus)}
+  .tabbar span{position:relative;display:grid;place-items:center;width:40px;height:28px}.tabbar i{position:absolute;left:24px;top:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:var(--r-full);background:var(--bg-brand-subtle);color:var(--text-brand);font-style:normal;font-size:10px;line-height:16px;font-weight:700;text-align:center}
+  .tabbar .apply{color:var(--text-link);font-weight:600}.tabbar .apply span{width:48px;border-radius:var(--r-full);background:var(--bg-brand);color:#fff}.tabbar .apply:active span{background:var(--bg-brand-hover)}
+  #toast{bottom:calc(var(--bar) + var(--safe) + 16px);width:max-content;max-width:calc(100vw - 32px)}
+
+  /* My Leave: apply opens on its own screen */
+  .ponly{display:block}.crumb.ponly{display:none}.donly{display:none}
+  .lpage:not(.applying) .lform,.applying .lbal,.applying .g-leave>.card:not(.lform),.applying .hist,.applying .head p{display:none}
+  .applying .crumb.ponly{display:flex}.applying .g-leave{margin-bottom:0}
+  .applying .lform>header:not(:has(.chip)){display:none}.lpage .head .right.ponly{margin-left:auto}.lpage .head .right .link{min-height:44px;display:inline-flex;align-items:center}.applying .lform{border:0}.applying .lform>header,.applying .lform .body{padding-left:0;padding-right:0}.applying .lform .body{padding-top:0;padding-bottom:0}
+
+  /* Action bars stay on screen while the page scrolls */
+  .applying .lbtns,.det>.two,.pform .actions-row{position:sticky;bottom:var(--stick,0px);z-index:3;background:#fff;border-top:1px solid var(--border-subtle);margin:8px -16px 0;padding:12px 16px calc(12px + var(--safe));display:flex;flex-wrap:nowrap;gap:12px}
+  .det>.two{margin:8px -20px -20px;padding-left:20px;padding-right:20px;border-radius:0 0 var(--r-xl) var(--r-xl)}
+  .shell:not(.ownact){--stick:calc(var(--bar) + var(--safe))}.shell:not(.ownact) .pform .actions-row{padding-bottom:12px}
+  .applying .lbtns .btn,.det>.two .btn,.pform .actions-row .btn{flex:1;height:48px;font-size:15px;border-radius:var(--r-lg);padding:0 12px}.applying .lbtns .btn.pri,.pform .actions-row .btn.pri{flex:1.6}
+
+  /* Dialogs open from the bottom */
+  .back:not(:has(.findbox)){padding:48px 0 0;flex-direction:column;align-items:stretch;justify-content:flex-start}
+  .back:not(:has(.findbox)) .dlg{width:100%;margin-top:auto;border-radius:var(--r-3xl) var(--r-3xl) 0 0;border-width:1px 0 0}
+  .dlg footer,.dlg.ask footer{position:sticky;bottom:0;background:#fff;gap:12px;padding:12px 16px calc(12px + var(--safe));z-index:2}.dlg.ask footer{padding:0 0 var(--safe)}
+  .dlg footer .btn{flex:1;height:48px;font-size:15px;border-radius:var(--r-lg)}.dlg footer .btn.pri,.dlg footer .btn.danger{flex:1.4}
+  .dlg header .iconbtn{width:44px;height:44px}.back.clear .nlist{max-height:calc(100dvh - 180px);padding-bottom:calc(8px + var(--safe))}
+
+  /* Touch sizes */
+  .inp,.selbtn,.dpbtn{font-size:16px;height:44px}textarea.inp{height:96px}.search.sm,.selsm .selbtn{height:44px;font-size:14px}.search.sm input{font-size:16px}.tpbtn{top:6px}
+  .btn{min-height:44px}.btn.sm,.rsp td .btn.sm,.rsp td .btn.sm.pri{height:44px}.cc-btn{height:56px;font-size:16px}
+  .radio{min-height:44px}.selpop button,.selsm .selpop button{min-height:44px}.nav a,.pop a{height:44px}
+  .seg button,.seg a{height:36px}.link:where(button,td>a),.rsp td:last-child>a.link,.cc-work .link{min-height:44px;display:inline-flex;align-items:center}
+  .dpop{width:min(328px,calc(100vw - 48px))}.dpgrid button{height:40px;font-size:14px}.dphead .iconbtn{width:40px;height:40px}.tpop{width:min(264px,calc(100vw - 48px))}.tpcol button{height:40px;font-size:14px}.tpcols{height:200px}
+  .tlogo,.crumb a{min-height:44px;display:inline-flex;align-items:center}.crumb{margin-top:-12px;margin-bottom:0}
+}
+@media (max-width:340px){.tabbar a{font-size:10px}}
+@media (max-width:767px){.card>header{padding-top:0;padding-bottom:0}.card>header .right{padding:0}.card>header:has(.selw),.card>header:has(.search),.card>header:has(.seg){padding-top:12px;padding-bottom:12px}.card>header>div:first-child:has(.small){padding:10px 0}}
+@media (max-width:767px){
+  #toast{top:76px;bottom:auto}
+  .card>header{padding-top:10px;padding-bottom:10px}.card>header .right>.link{margin:-12px 0}
+}
+/* The whole notification opens its page */
+.nlist article{position:relative}.nlist article a:not(.btn)::after{content:"";position:absolute;inset:0}.nlist .btn{position:relative;z-index:1}.nlist article:hover{background:var(--bg-subtle)}
+.findbox .iconbtn,.findbox>.ic{flex:none}
+@media (max-width:767px){
+  .seg button,.seg a{height:40px;display:inline-flex;align-items:center;justify-content:center}.clockt .seg button{height:40px}.home .seg button{padding:0 8px}
+  .iconbtn.sm{width:44px;height:44px}.iconbtn.sm .ic{width:18px;height:18px}
+  .card>header .right>.link,.rsp .link,.rsp td.wrap .link{min-height:44px;display:inline-flex;align-items:center}
+  .legend button.ev{min-height:40px;padding:0 12px}.tpbtn{width:40px;height:40px;top:2px;right:2px}.utabs button{min-width:44px}
+  .htile>a{min-height:44px;display:flex;align-items:center}
+}
+@media (max-width:767px){.det>.two .btn{min-width:0;padding:0 8px}.det>.two .btn .ic{display:none}}
+@media (max-width:767px){.card>header .right:has(.search){width:100%}.card>header .right .search{flex:1 1 100%;width:100%}.card>header .right .selw{flex:1 1 130px}}
+
+/* Dashboard top. Wide: greeting and states in one card, clock beside it. Narrow: greeting, clock, states. */
+@media (min-width:1024px){
+  .toprow{grid-template-rows:auto 1fr;gap:0 var(--page-gap);min-height:260px}
+  .hbox{grid-area:1/1/3/2;border:1px solid var(--border-subtle);border-radius:var(--r-3xl)}
+  .hwho{grid-area:1/1;padding:20px 20px 32px}.toprow .htiles{grid-area:2/1;align-self:end;padding:0 20px 20px}.toprow .clockcard{grid-area:1/2/3/3}
+}
+@media (max-width:1023px){.toprow{display:flex;flex-direction:column}.hbox{display:none}}
+
+/* Office time */
+.tup{margin-bottom:var(--page-gap)}.tup .call{align-items:center;flex-wrap:wrap}.tup .call span{flex:1;min-width:200px}
+@media (max-width:767px){.head .seg{max-width:100%}.head .seg button{padding:0 8px;white-space:nowrap}}
+@media (min-width:768px) and (max-width:1023px){.toprow .htiles{gap:var(--page-gap)}}
+
+/* Waiting for you: two links */
+.wtile:hover{background:var(--bg-page)}
+.wtile p{gap:0 4px!important}
+.wtile a{display:flex;align-items:baseline;gap:6px;min-width:0;padding:2px 10px;margin-left:-10px;border-radius:var(--r-md);font-size:13px;font-weight:500;color:var(--text-link);white-space:nowrap}
+.wtile a+a{margin-left:0}.wtile a:hover{background:var(--bg-brand-tint)}.wtile .zero,.wtile .zero b{color:var(--text-tertiary)}
+@media (max-width:767px){.wtile>.ic{display:none}.wtile{grid-template-columns:minmax(0,1fr) auto!important}.wtile p{gap:0!important}.wtile a{min-height:44px;align-items:center;margin:0;padding:0 8px}.wtile a+a{margin-right:-8px}}
+@media (min-width:1024px) and (max-width:1279px){.wtile a+a{margin-left:-10px}}
+@media (max-width:767px){.wtile p{flex-wrap:nowrap!important}}
+
+/* Leave policy */
+.pol li{gap:16px;font-size:13px}.pol li b{font-weight:500;color:var(--text-primary);text-align:right}.pol li span{color:var(--text-muted)}
+.plist,.pol .plist{list-style:disc;padding-left:18px}.plist li,.pol .plist li{display:list-item;border:0;padding:3px 0;color:var(--text-muted)}
+.field[data-half] .seg{align-self:flex-start}
+@media (max-width:767px){.field[data-half] .seg{align-self:stretch;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}.field[data-half] .seg button{padding:0 4px}}
+
+/* Good to know editor */
+.gtk .lab{font-weight:500;color:var(--text-secondary);margin-bottom:8px}.nrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;margin-bottom:8px}.nrow .field>label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.nrow .field{gap:0}
+.nrow .iconbtn:hover{background:var(--bg-danger-subtle);color:var(--text-danger)}
+
+#rule-limits,#rule-notes{scroll-margin-top:88px}.pol h3 .link{font-size:13px;font-weight:500}
+@media (max-width:767px){.pol h3{align-items:center;min-height:32px}.pol h3 .link{min-height:44px;display:inline-flex;align-items:center;margin:-6px 0;padding:0 4px}}
+
+/* Number box with days */
+.unitw{position:relative}.unitw .inp{font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}.unitw .inp::-webkit-inner-spin-button,.unitw .inp::-webkit-outer-spin-button{appearance:none;margin:0}
+.unit{position:absolute;left:calc(13px + var(--n)*1ch + 4px);top:0;height:100%;display:flex;align-items:center;font-size:14px;font-variant-numeric:tabular-nums;color:var(--text-tertiary);pointer-events:none}
+@media (max-width:767px){.unit{font-size:16px}}
+
+/* Phone: one number card per row, label left and number right */
+@media (max-width:767px){
+  .kpis,.kpis:has(>.kpi:nth-child(3):last-child),.pills{grid-template-columns:minmax(0,1fr);gap:10px}
+  .kpi,.kpi:first-child,.kpi:nth-child(n){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;min-height:52px;padding:8px 14px}
+  .kpi b{font-size:18px;line-height:24px;text-align:right}.kpi .meter{grid-column:1/-1;margin:0 0 4px}.kpi small{grid-column:1/-1}
+  .pill{min-height:52px;padding:8px 14px;justify-content:space-between}.pill b{order:1;font-size:18px;line-height:24px}
+}
+
+/* Phone attendance rows: day or person with the result, then three equal values, then the action */
+@media (max-width:767px){
+  .myatt .rsp tr,.roster .rsp tr,.clockt .rsp tr{grid-template-columns:repeat(6,minmax(0,1fr));gap:10px 8px;align-items:start;padding:14px 16px}
+  .myatt .rsp tr>td:nth-child(1):first-child{grid-column:1/span 3;align-self:center;min-height:24px;padding:0!important;white-space:nowrap}
+  .myatt .rsp tr>td:nth-child(5){grid-column:4/span 3;align-self:center;min-height:24px;padding:0!important}
+  .roster .rsp tr>td:nth-child(1):first-child,.clockt .rsp tr>td:nth-child(1):first-child{grid-column:1/span 4;align-self:center;padding:0!important}
+  .roster .rsp tr>td:nth-child(6),.clockt .rsp tr>td:nth-child(6){grid-column:5/span 2;align-self:center;padding:0!important}
+  .myatt .rsp td:nth-child(n+2):nth-child(-n+4),.roster .rsp td:nth-child(n+3):nth-child(-n+5),.clockt .rsp td:nth-child(n+3):nth-child(-n+5){grid-column:span 2;min-height:0;padding:0!important;line-height:20px;color:var(--text-primary)}
+  .myatt .rsp td:nth-child(n+2):nth-child(-n+4)::before,.roster .rsp td:nth-child(n+3):nth-child(-n+5)::before,.clockt .rsp td:nth-child(n+3):nth-child(-n+5)::before{line-height:16px;margin-bottom:2px}
+  .rsp td.num.none::after{content:"None"}
+  .myatt .rsp td:nth-child(6){min-height:0}.myatt .rsp td:nth-child(6).none{display:none}.myatt .rsp td:nth-child(6) .link{margin:-4px 0 -12px}
+}
+@media (max-width:767px){
+  .card>header{padding-left:16px;padding-right:16px}.card>.body,.card.body,form.body{padding:16px}.li{padding-left:16px;padding-right:16px}
+  .det>.two{margin:8px -16px -16px;padding-left:16px;padding-right:16px}
+}
+@media (max-width:767px){.roster>header{gap:4px}.roster .dayname{min-width:0;flex:1}}
+@media (max-width:374px){
+  .roster .rsp tr>td:nth-child(1):first-child,.clockt .rsp tr>td:nth-child(1):first-child{grid-column:1/span 3}.roster .rsp tr>td:nth-child(6),.clockt .rsp tr>td:nth-child(6){grid-column:4/span 3}
+  .roster .chip,.clockt .chip,.myatt .chip{white-space:nowrap;height:24px}
+}
+
+/* Correction link inside the notice, so it stays short */
+.act .fixask,.fixask{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px;white-space:nowrap;padding:12px 0}.fixask:hover{text-decoration-thickness:2px}.fixask:focus-visible{box-shadow:var(--focus-ring);border-radius:var(--r-xs)}
+
+/* Workforce status filter: no Not in office on phones */
+@media (max-width:767px){.workf .seg [data-id=out]{display:none}}
+@media (max-width:480px){.workf .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}.workf>header .right{width:100%}}
+
+/* Dashboard number cards: one height on phones */
+@media (max-width:767px){.home .htile,.htiles .htile{height:60px;min-height:60px;padding-top:0;padding-bottom:0}.htile .btn{height:44px;min-height:44px}}
+
+/* Employee, month and year pickers on the attendance report */
+.picks{flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:767px){.myatt>header{flex-wrap:wrap}.picks{width:100%;justify-content:stretch}.picks>*{flex:1 1 130px;min-width:0}.myatt>header .picks>:first-child:nth-last-child(3){flex-basis:100%}.picks .fsel{width:100%}}
+
+/* Leave balance: days left first, days taken under the bar */
+.lbal .lnote{margin-top:6px;font-size:12px;color:var(--text-muted)}
+
+.lbal .lnote{display:flex;justify-content:space-between;gap:8px}.lbal .lpend{color:var(--text-success);font-weight:500}
+.lbal .lb-casual{--lc:#66b8ff}.lbal .lb-sick{--lc:#0060ad}
+
+/* A team member's balance above their leave history */
+.lbal.lbal-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px 24px;border-bottom:1px solid var(--border-subtle,#eef0f3)}
+@media (max-width:767px){.hist>header .right .selw:has([data-filter=lemp]){flex-basis:100%}}
+
+/* Policy column in leave history: why the leave score is what it is */
+.hist th:nth-child(1){width:15%}.hist th:nth-child(2){width:16%}.hist th:nth-child(3){width:9%}.hist th:nth-child(4){width:11%}.hist th:nth-child(5){width:14%}.hist th:nth-child(6){width:17%}.hist th:nth-child(7){width:18%}.hist table{min-width:1020px}
+.pnote{display:block;margin-top:4px;font-size:12px;color:var(--text-muted);white-space:normal}
+.applying .lkpis{display:none}
+.lkpis .kpi small{max-width:none;width:auto;margin-top:8px;line-height:1.4;color:var(--text-muted)}.lkpis .kpi small .link{font-size:inherit}
+.pfix{display:inline-block;margin-top:4px;font-size:12px}
+
+
+/* Team member detail */
+.wlink{color:inherit;text-decoration:none;display:inline-flex;border-radius:var(--r-sm,6px)}.wlink:hover strong{color:var(--text-brand);text-decoration:underline;text-underline-offset:2px}.wlink:focus-visible{box-shadow:var(--focus-ring)}
+.mhead{display:flex;align-items:center;gap:14px}.mhead .av,.mhead>img,.mhead>span:first-child{width:48px;height:48px}
+.mfacts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}.mfacts>div{background:var(--bg-surface,#fff);border:1px solid var(--border-subtle,#eef0f3);border-radius:var(--r-xl,12px);padding:12px 16px}.mfacts dt{font-size:12px;color:var(--text-muted)}.mfacts dd{margin:4px 0 0;font-weight:600;color:var(--text-primary)}
+@media (max-width:767px){.mfacts{grid-template-columns:repeat(2,minmax(0,1fr))}.mhead+.right{width:100%}}
+/* No award tile */
+.aw-list .on.miss{background:var(--bg-danger-subtle);border-color:var(--border-danger-subtle)}.aw-list .on.miss .awi{background:var(--bg-danger);color:#fff}.aw-list .awi .ic{width:22px;height:22px}
+@media (max-width:767px){.myatt>header .right{flex:1 1 100%;width:100%;margin-left:0}}
+.awprev{border:0;cursor:pointer;font:inherit;font-size:12px;font-weight:600}.awprev:hover{background:var(--bg-selected,#e5e7eb)}.awprev:focus-visible{box-shadow:var(--focus-ring)}
+.h2sub{display:block;margin-top:2px;font-size:12px;font-weight:400;color:var(--text-muted)}
+tr.rowlink{cursor:pointer}tr.rowlink:hover>td{background:var(--bg-hover)}
+/* Sick leave bar uses the negative color */
+.lbal .lb-sick .bar i{background:var(--bg-danger)}
+/* Annual leave bar uses the positive color */
+.lbal .lb-annual .bar i{background:var(--text-success)}
+/* Role switcher: each role shows its person's avatar, a check on the current one */
+.pop .rolepick>span:not(.av){flex:1}.pop .rolepick .ic{color:var(--text-brand)}.av.xs{width:24px;height:24px;font-size:10px;flex:none}.av.xs img{width:24px;height:24px}
+/* File inputs: same field box as other inputs, with a design-system secondary button */
+input[type=file].inp{height:auto;min-height:44px;padding:6px 8px;display:flex;align-items:center;font-size:14px;color:var(--text-tertiary);cursor:pointer;border-style:dashed}
+input[type=file].inp:hover{border-color:var(--border-strong,#d1d5db);background:var(--bg-hover)}
+input[type=file].inp::file-selector-button{height:32px;margin-right:12px;padding:0 12px;border:1px solid var(--border-default);border-radius:var(--r-md);background:#fff;color:var(--text-primary);font:500 13px/1 inherit;font-family:inherit;cursor:pointer;transition:background .15s}
+input[type=file].inp::file-selector-button:hover{background:var(--bg-hover)}
+input[type=file].inp:focus-visible{outline:none;box-shadow:var(--focus-ring)}
+/* Not in yet: yellow dot */
+.where i.c-none{background:#fac515;box-shadow:none}
+/* Correction box: time fields share one row */
+.fixtime{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:inherit}.fixtime[hidden]{display:none}@media (max-width:767px){.fixtime{grid-template-columns:minmax(0,1fr)}}
+/* Checkbox row in dialogs */
+.check{display:flex;align-items:flex-start;gap:10px;font-size:13px;color:var(--text-secondary);cursor:pointer}.check input{width:16px;height:16px;margin-top:1px;accent-color:var(--bg-brand,#0070c9);flex:none}
+[data-fixexc]:not([hidden]){display:grid;gap:12px}[data-fixexc] .small{margin:0}

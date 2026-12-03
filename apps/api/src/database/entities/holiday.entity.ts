@@ -2,20 +2,12 @@ import {
   Column,
   CreateDateColumn,
   Entity,
-  Index,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 
-/**
- * Non-working days declared by HR. Read by leave day counting, absence detection, and
- * the calendar, so a holiday is never inferred from application code.
- *
- * `holidayCalendarId` is reserved: a single organisation-wide calendar is used today,
- * and per-department calendars can be introduced later by populating it.
- */
+/** SPEC §1.17. At most one active holiday per date (`uq_holidays_active_date`). Script-managed. */
 @Entity({ name: 'holidays' })
-@Index(['holidayDate'])
 export class HolidayEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -28,9 +20,6 @@ export class HolidayEntity {
 
   @Column({ type: 'text', nullable: true })
   description!: string | null;
-
-  @Column({ type: 'uuid', nullable: true })
-  holidayCalendarId!: string | null;
 
   @Column({ type: 'boolean', default: true })
   isActive!: boolean;

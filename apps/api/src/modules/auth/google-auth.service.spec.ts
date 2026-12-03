@@ -1,7 +1,7 @@
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { OAuth2Client } from 'google-auth-library';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_GOOGLE_CLIENT_ID, validateEnvironment } from '../../config/environment';
 import { AuthErrorCode } from './auth.constants';
@@ -119,5 +119,42 @@ describe('GoogleAuthService', () => {
     const service = await serviceFor({ GOOGLE_CLIENT_ID: explicit });
 
     expect(await audienceDemandedBy(service)).toBe(explicit);
+  });
+
+  describe('GOOGLE_ALLOWED_DOMAINS (ENGINEERING H1)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+    const withPayload = (payload: Record<string, unknown>) =>
+      vi.spyOn(OAuth2Client.prototype, 'verifyIdToken').mockResolvedValue({
+        getPayload: () => ({ sub: 's1', email_verified: true, given_name: 'Ana', ...payload }),
+      } as never);
+
+    it('accepts a Workspace account on a listed domain', async () => {
+      const service = await serviceFor({ GOOGLE_ALLOWED_DOMAINS: 'blinto.co' });
+      withPayload({ email: 'Ana@Blinto.co', hd: 'blinto.co' });
+
+      await expect(service.verify('t')).resolves.toMatchObject({ email: 'ana@blinto.co' });
+    });
+
+    it.each([
+      ['a personal Gmail (no hd)', { email: 'ana@gmail.com' }],
+      ['another Workspace domain', { email: 'ana@other.com', hd: 'other.com' }],
+      ['an address off the hosted domain', { email: 'ana@gmail.com', hd: 'blinto.co' }],
+    ])('refuses %s', async (_, payload) => {
+      const service = await serviceFor({ GOOGLE_ALLOWED_DOMAINS: 'blinto.co' });
+      withPayload(payload);
+
+      await expect(service.verify('t')).rejects.toMatchObject({
+        response: { code: AuthErrorCode.NOT_A_MEMBER },
+      });
+    });
+
+    it('does not restrict when unset', async () => {
+      const service = await serviceFor({ GOOGLE_ALLOWED_DOMAINS: undefined });
+      withPayload({ email: 'ana@gmail.com' });
+
+      await expect(service.verify('t')).resolves.toMatchObject({ email: 'ana@gmail.com' });
+    });
   });
 });

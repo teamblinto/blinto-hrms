@@ -1,15 +1,15 @@
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
+import type { Role } from '@repo/types';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { IsNull, LessThan, MoreThan, Repository } from 'typeorm';
+import { IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
 
 import type { Environment } from '../../config/environment';
 import { SessionEntity } from '../../database/entities';
 import type { User } from '../../database/entities';
-import type { Role } from '../../database/enums';
-import { UserStatus } from '../../database/enums';
 import { AuthErrorCode } from './auth.constants';
 
 /** Claims carried by the access token. */
@@ -79,7 +79,12 @@ export class TokenService {
     context: SessionContext,
   ): Promise<IssuedTokens> {
     const familyId = randomUUID();
-    return this.createSession(user, familyId, context);
+    const tokens = await this.createSession(user, familyId, context);
+
+    // Only a replacement can lose the claim; a new family always gets its session.
+    if (!tokens) throw new Error('session was not created');
+
+    return tokens;
   }
 
   /**
@@ -106,16 +111,7 @@ export class TokenService {
     }
 
     if (session.revokedAt) {
-      // The token was already exchanged. Either it leaked, or a legitimate client is
-      // retrying; both are resolved safely by ending every session in the family.
-      const revoked = await this.revokeFamily(session.familyId);
-      this.logger.warn(
-        `Refresh token reuse detected for user ${session.userId}; revoked ${String(revoked)} session(s)`,
-      );
-      throw new UnauthorizedException({
-        code: AuthErrorCode.REFRESH_TOKEN_REUSED,
-        message: 'Session ended for security reasons. Please sign in again.',
-      });
+      return this.reuseDetected(session);
     }
 
     if (session.expiresAt.getTime() <= Date.now()) {
@@ -126,7 +122,7 @@ export class TokenService {
       });
     }
 
-    if (session.user.status !== UserStatus.ACTIVE) {
+    if (session.user.status !== 'ACTIVE') {
       await this.revokeAllForUser(session.userId);
       throw new UnauthorizedException({
         code: AuthErrorCode.ACCOUNT_SUSPENDED,
@@ -136,7 +132,27 @@ export class TokenService {
 
     const tokens = await this.createSession(session.user, session.familyId, context, session.id);
 
+    // A concurrent refresh with the same token claimed the session first.
+    if (!tokens) {
+      return this.reuseDetected(session);
+    }
+
     return { tokens, user: session.user };
+  }
+
+  /**
+   * The token was already exchanged. Either it leaked, or a legitimate client is retrying;
+   * both are resolved safely by ending every session in the family.
+   */
+  private async reuseDetected(session: SessionEntity): Promise<never> {
+    const revoked = await this.revokeFamily(session.familyId);
+    this.logger.warn(
+      `Refresh token reuse detected for user ${session.userId}; revoked ${String(revoked)} session(s)`,
+    );
+    throw new UnauthorizedException({
+      code: AuthErrorCode.REFRESH_TOKEN_REUSED,
+      message: 'Session ended for security reasons. Please sign in again.',
+    });
   }
 
   /** Revokes the session a refresh token belongs to. Never throws on a bad token. */
@@ -169,6 +185,17 @@ export class TokenService {
     return this.revokeWhere({ userId });
   }
 
+  /** Revokes every live session of a user except the family of `keepSessionId`. */
+  async revokeOthers(userId: string, keepSessionId: string): Promise<number> {
+    const keep = await this.sessions.findOne({ where: { id: keepSessionId, userId } });
+    const result = await this.sessions.update(
+      { userId, revokedAt: IsNull(), ...(keep ? { familyId: Not(keep.familyId) } : {}) },
+      { revokedAt: new Date() },
+    );
+
+    return result.affected ?? 0;
+  }
+
   /**
    * Loads the live session for an access token's family together with its user, in a
    * single indexed query.
@@ -180,19 +207,7 @@ export class TokenService {
     return this.sessions.findOne({
       where: { familyId, revokedAt: IsNull(), expiresAt: MoreThan(new Date()) },
       order: { createdAt: 'DESC' },
-      // The department and designation names appear beside the user on nearly every
-      // screen, so they are loaded with the principal rather than fetched per request. The
-      // permission overrides are what the guard resolves access from, and there are only
-      // ever a handful per person, so they ride along too -- as do the people who report to
-      // them, because managing anybody confers the capability to decide their leave.
-      relations: {
-        user: {
-          department: true,
-          designation: true,
-          permissionOverrides: true,
-          reports: true,
-        },
-      },
+      relations: { user: true },
     });
   }
 
@@ -207,29 +222,48 @@ export class TokenService {
     }
   }
 
-  /** Deletes revoked and expired rows. Intended for a scheduled cleanup job. */
+  /**
+   * Deletes expired rows (revoked ones included, once expired), daily. An expired token is
+   * refused whether or not its row exists, and the delete is idempotent, so replicas may overlap.
+   */
+  @Cron('45 3 * * *', { name: 'sessions-prune', timeZone: 'Asia/Dhaka' })
   async pruneExpiredSessions(): Promise<number> {
-    const result = await this.sessions.delete({ expiresAt: LessThan(new Date()) });
-
-    return result.affected ?? 0;
+    try {
+      const result = await this.sessions.delete({ expiresAt: LessThan(new Date()) });
+      return result.affected ?? 0;
+    } catch (error) {
+      this.logger.error('sessions-prune failed', error as Error);
+      return 0;
+    }
   }
 
   /**
    * Writes a session row and returns the token pair. When `replacesSessionId` is given,
-   * the predecessor is revoked and linked to its successor in the same transaction, so
-   * rotation can never leave two live sessions or lose the audit chain.
+   * the predecessor is first claimed with a conditional revoke (`WHERE revoked_at IS NULL`)
+   * and then linked to its successor, all in one transaction. Two concurrent refreshes of
+   * the same token therefore cannot both succeed: the second one's update waits on the
+   * row lock, then matches nothing, and `null` is returned so the caller treats it as reuse.
    */
   private async createSession(
     user: Pick<User, 'id' | 'email' | 'role'>,
     familyId: string,
     context: SessionContext,
     replacesSessionId?: string,
-  ): Promise<IssuedTokens> {
+  ): Promise<IssuedTokens | null> {
     const secret = randomBytes(REFRESH_SECRET_BYTES).toString('base64url');
     const expiresAt = new Date(Date.now() + this.refreshTtlSeconds * 1000);
 
     const session = await this.sessions.manager.transaction(async (manager) => {
       const repository = manager.getRepository(SessionEntity);
+
+      if (replacesSessionId) {
+        const claimed = await repository.update(
+          { id: replacesSessionId, revokedAt: IsNull() },
+          { revokedAt: new Date() },
+        );
+        if (!claimed.affected) return null;
+      }
+
       const created = await repository.save(
         repository.create({
           userId: user.id,
@@ -242,14 +276,13 @@ export class TokenService {
       );
 
       if (replacesSessionId) {
-        await repository.update(
-          { id: replacesSessionId },
-          { revokedAt: new Date(), replacedById: created.id },
-        );
+        await repository.update({ id: replacesSessionId }, { replacedById: created.id });
       }
 
       return created;
     });
+
+    if (!session) return null;
 
     const claims: AccessTokenClaims = {
       sub: user.id,

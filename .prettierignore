@@ -3,5 +3,13 @@ dist
 .turbo
 .vite
 pnpm-lock.yaml
-apps/api/src/generated
-apps/api/prisma/migrations
+
+# Prototype CSS copied verbatim (WP1); app.css stays formatted.
+apps/web/src/styles/styles.css
+apps/web/src/styles/charts.css
+apps/web/src/styles/leave.css
+apps/web/src/styles/tasky.css
+
+# Playwright output
+playwright-report
+test-results

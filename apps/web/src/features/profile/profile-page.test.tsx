@@ -1,148 +1,99 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { App } from '@/app/app';
-import { SessionProvider } from '@/features/auth/session-provider';
-import { buildUser, mockApi } from '@/test/api-mock';
+import { ApiError } from '@/lib/api-client';
+import { makeUser, renderWithApp } from '@/lib/test-utils';
 
-function renderProfile(role: 'ADMIN' | 'HR' | 'EMPLOYEE' = 'EMPLOYEE'): void {
-  mockApi({
-    user: buildUser(role),
-    // `PATCH /users/me` shares this path with the GET, and the mock matches on path alone,
-    // so one entry answers both.
-    routes: { '/users/me': buildUser(role) },
-  });
+import { mockApi } from '../people/test-api';
+import ProfilePage from './profile-page';
 
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-
-  render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/profile']}>
-        <SessionProvider>
-          <App />
-        </SessionProvider>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
-
-/** The body of the last `PATCH /users/me`, or null if none was sent. */
-function lastSelfUpdate(): Record<string, unknown> | null {
-  const calls = vi.mocked(globalThis.fetch).mock.calls.filter(([input, init]) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-
-    return url.includes('/users/me') && init?.method === 'PATCH';
-  });
-
-  const last = calls.at(-1);
-
-  if (!last) return null;
-
-  const body = last[1]?.body;
-
-  return typeof body === 'string' ? (JSON.parse(body) as Record<string, unknown>) : null;
-}
-
-afterEach(() => {
-  vi.unstubAllGlobals();
+const intern = makeUser({
+  fullName: 'Ivy Intern',
+  employmentType: 'INTERN',
+  trialEndsOn: '2027-01-31',
+  jobTitle: 'Junior designer',
 });
 
-describe('your profile', () => {
-  it('offers only the fields the server accepts', async () => {
-    renderProfile();
-
-    expect(await screen.findByLabelText(/first name/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/last name/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/phone number/i)).toBeInTheDocument();
-  });
-
-  it('gives an employee no way to edit their email, department, job title or access level', async () => {
-    renderProfile();
-
-    await screen.findByLabelText(/first name/i);
-
-    // These four were previously editable controls that the API refuses outright. A form
-    // offering them invites somebody to type a new email address and believe it saved.
-    expect(screen.queryByLabelText(/^email/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/department/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/job title/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/role|access level/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-  });
-
-  it('still shows those details, read-only, and says who changes them', async () => {
-    renderProfile();
-
-    // Removing the fields must not remove the facts: "what department am I in" is a
-    // reasonable thing to come to this page for.
-    const employment = await screen.findByRole('heading', { name: /^employment$/i });
-    expect(employment).toBeInTheDocument();
-    expect(screen.getByText(/set by hr and administrators/i)).toBeInTheDocument();
-    expect(screen.getByText('Design')).toBeInTheDocument();
-    expect(screen.getByText('UI/UX Designer')).toBeInTheDocument();
-  });
-
-  it('leaves the shift time to the dashboard, which is where the working day is shown', async () => {
-    renderProfile();
-
-    await screen.findByRole('heading', { name: /^employment$/i });
-    /*
-     * Attendance policy rather than profile: the dashboard banner already states it, and
-     * repeating it here made the page look like somewhere it could be changed.
-     *
-     * The assertion is the time itself rather than the words "shift start", which it used to
-     * be. The reminders section talks about shifts in prose -- it has to, since what it is
-     * asking somebody to switch on is a message when their shift starts -- and matching on
-     * the phrase would fail on a sentence that states no time at all and offers no field.
-     */
-    expect(screen.queryByText(/8:30 am/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/shift/i)).not.toBeInTheDocument();
-  });
-
-  it('is the same for HR and administrators, who also cannot self-serve these', async () => {
-    // The server refuses department and joining date on `/users/me` for every role, so the
-    // page does not gain fields for a privileged account. HR changes somebody else's
-    // employment from the workforce screens instead.
-    renderProfile('ADMIN');
-
-    await screen.findByLabelText(/first name/i);
-    expect(screen.queryByLabelText(/department/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/^email/i)).not.toBeInTheDocument();
-  });
-
-  it('saves a name change, sending only the permitted fields', async () => {
+describe('Profile', () => {
+  it('shows read-only facts and saves name and phone', async () => {
+    const calls = mockApi({ 'PATCH /me': { ...intern, fullName: 'Ivy New' } });
+    renderWithApp(<ProfilePage />, { user: intern });
     const user = userEvent.setup();
-    renderProfile();
 
-    const firstName = await screen.findByLabelText(/first name/i);
+    expect(screen.getByLabelText('Email')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Role')).toHaveValue('Junior designer');
+    expect(screen.getByLabelText('Employment type')).toHaveValue('Intern');
+    expect(
+      screen.getByText('Internship ends Jan 31, 2027. Managed by HR and Admin.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Min 400 x 400 px, PNG or JPEG.')).toBeInTheDocument();
 
-    // Nothing to save until something changes, so the button starts disabled.
-    expect(screen.getByRole('button', { name: /save changes/i })).toBeDisabled();
+    await user.clear(screen.getByLabelText('Full name'));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(screen.getByLabelText('Full name')).toHaveAccessibleDescription(
+      'This field is required.',
+    );
 
-    await user.clear(firstName);
-    await user.type(firstName, 'Imrana');
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-
-    await waitFor(() => {
-      expect(lastSelfUpdate()).not.toBeNull();
+    await user.type(screen.getByLabelText('Full name'), 'Ivy New');
+    await user.type(screen.getByLabelText(/Phone number/), '+880 1700 000000');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Profile saved')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
+      fullName: 'Ivy New',
+      phone: '+880 1700 000000',
     });
-
-    const body = lastSelfUpdate();
-    expect(body).toEqual({ firstName: 'Imrana', lastName: 'Hossain', phone: '+880 1700 000001' });
-    // The guard that matters: nothing privileged can ride along in the request.
-    expect(Object.keys(body ?? {})).not.toContain('email');
-    expect(Object.keys(body ?? {})).not.toContain('role');
-    expect(Object.keys(body ?? {})).not.toContain('departmentId');
   });
 
-  it('does not send a request when nothing was edited', async () => {
-    renderProfile();
+  it('hides Employment type for the owner', () => {
+    mockApi({});
+    renderWithApp(<ProfilePage />, { user: makeUser({ role: 'OWNER' }) });
+    expect(screen.queryByLabelText('Employment type')).not.toBeInTheDocument();
+  });
 
-    await screen.findByLabelText(/first name/i);
-    expect(screen.getByRole('button', { name: /save changes/i })).toBeDisabled();
-    expect(lastSelfUpdate()).toBeNull();
+  it('uploads a new photo', async () => {
+    const calls = mockApi({ 'PUT /me/avatar': intern });
+    renderWithApp(<ProfilePage />, { user: intern });
+    const user = userEvent.setup();
+    await user.upload(
+      screen.getByLabelText('Change photo', { selector: 'input' }),
+      new File(['png'], 'me.png', { type: 'image/png' }),
+    );
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === 'PUT' && c.path === '/me/avatar')).toBe(true);
+    });
+    expect(calls.find((c) => c.method === 'PUT')?.body).toBeInstanceOf(FormData);
+  });
+
+  it('changes the password with the prototype messages', async () => {
+    mockApi({});
+    const changePassword = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError(400, {
+          code: 'INVALID_CURRENT_PASSWORD',
+          message: 'The current password is incorrect.',
+        }),
+      )
+      .mockResolvedValueOnce(undefined);
+    renderWithApp(<ProfilePage />, { user: intern, auth: { changePassword } });
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Current password'), 'old');
+    await user.type(screen.getByLabelText('New password'), 'Long-enough-pass1');
+    await user.type(screen.getByLabelText('Confirm new password'), 'Long-enough-pass2');
+    await user.click(screen.getByRole('button', { name: 'Update password' }));
+    expect(screen.getByLabelText('Confirm new password')).toHaveAccessibleDescription(
+      'Passwords do not match.',
+    );
+
+    await user.clear(screen.getByLabelText('Confirm new password'));
+    await user.type(screen.getByLabelText('Confirm new password'), 'Long-enough-pass1');
+    await user.click(screen.getByRole('button', { name: 'Update password' }));
+    expect(await screen.findByText('Current password is incorrect.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Update password' }));
+    expect(await screen.findByText('Password updated')).toBeInTheDocument();
+    expect(screen.getByLabelText('Current password')).toHaveValue('');
   });
 });

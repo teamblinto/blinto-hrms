@@ -1,118 +1,107 @@
-import { type FormEvent, useState } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { PASSWORD_RULE, PASSWORD_RULE_MESSAGE } from '@repo/types';
+import { useEffect } from 'react';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
 
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { Field } from '@/components/ui/field';
-import { PasswordInput } from '@/components/ui/password-input';
+import { Button } from '@/design/button';
+import { Field, Input } from '@/design/field';
+import { MESSAGES } from '@/design/messages';
+import { useToast } from '@/design/toast-context';
 import { ApiError } from '@/lib/api-client';
 
-import { useSession } from './session-context';
+import { AuthLayout } from './auth-layout';
+import { useAuth } from './session-context';
 
-const MIN_LENGTH = 12;
+const schema = z
+  .object({
+    cur: z.string().min(1, MESSAGES.required),
+    n1: z.string().min(1, MESSAGES.required).regex(PASSWORD_RULE, PASSWORD_RULE_MESSAGE),
+    n2: z.string().min(1, MESSAGES.required),
+  })
+  .refine((v) => v.n1 === v.n2, { path: ['n2'], message: 'Passwords do not match.' });
+type PasswordForm = z.infer<typeof schema>;
 
 /**
- * Stands in front of the application until an administrator-issued password is replaced.
- *
- * The design has no screen for this, but the API sets `mustChangePassword` on every
- * account it provisions and the credential was handed over out of band -- possibly over a
- * chat message -- so letting it stay in use indefinitely would defeat the point of
- * issuing a temporary one. Changing it also revokes every other session.
+ * Stands in front of the app while `mustChangePassword` is set. The prototype has no forced
+ * change screen, so this is its "Change password" form (screens.js:99, D6) in the sign-in frame.
  */
 export function ChangePasswordGate(): React.JSX.Element {
-  const { changePassword, user } = useSession();
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const { changePassword } = useAuth();
+  const toast = useToast();
+  const {
+    register,
+    handleSubmit,
+    setError,
+    clearErrors,
+    formState: { errors, isSubmitting },
+  } = useForm<PasswordForm>({
+    resolver: zodResolver(schema),
+    reValidateMode: 'onSubmit',
+    defaultValues: { cur: '', n1: '', n2: '' },
+  });
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const read = (name: string): string => {
-      const value = form.get(name);
+  useEffect(() => {
+    document.title = 'Change password | Blinto HRMS';
+  }, []);
 
-      return typeof value === 'string' ? value : '';
-    };
-
-    const next = read('newPassword');
-
-    if (next !== read('confirmPassword')) {
-      setError('The two new passwords do not match.');
-
-      return;
-    }
-
-    setError(null);
-    setSubmitting(true);
-
-    try {
-      await changePassword(read('currentPassword'), next);
-    } catch (cause) {
-      setError(
-        cause instanceof ApiError
-          ? (cause.fieldError('newPassword') ?? cause.message)
-          : 'Could not change the password.',
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  const field = (name: keyof PasswordForm) =>
+    register(name, {
+      onChange: () => {
+        clearErrors(name);
+      },
+    });
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-surface-subtle px-6 py-12">
-      <Card className="w-full max-w-lg p-8">
-        <h1 className="font-display text-2xl font-bold tracking-tight text-ink-900 sm:text-3xl">
-          Choose a new password
-        </h1>
-        <p className="mt-2 text-base text-ink-500">
-          {`Welcome, ${user?.name ?? 'there'}. The password you were given is temporary — set your own to continue.`}
-        </p>
-
-        <form onSubmit={(event) => void onSubmit(event)} className="mt-8 flex flex-col gap-6">
-          <Field label="Current password">
-            {(props) => (
-              <PasswordInput
-                {...props}
-                name="currentPassword"
-                required
-                autoComplete="current-password"
-              />
-            )}
-          </Field>
-
-          <Field label="New password" hint={`At least ${String(MIN_LENGTH)} characters.`}>
-            {(props) => (
-              <PasswordInput
-                {...props}
-                name="newPassword"
-                required
-                minLength={MIN_LENGTH}
-                autoComplete="new-password"
-              />
-            )}
-          </Field>
-
-          <Field label="Confirm new password">
-            {(props) => (
-              <PasswordInput
-                {...props}
-                name="confirmPassword"
-                required
-                minLength={MIN_LENGTH}
-                autoComplete="new-password"
-              />
-            )}
-          </Field>
-
-          {error ? (
-            <p role="alert" className="rounded-lg bg-danger-50 px-4 py-3 text-base text-danger-700">
-              {error}
-            </p>
-          ) : null}
-
-          <Button type="submit" disabled={submitting}>
-            {submitting ? 'Saving…' : 'Set password and continue'}
-          </Button>
-        </form>
-      </Card>
-    </main>
+    <AuthLayout>
+      <form
+        noValidate
+        onSubmit={(e) => {
+          void handleSubmit(async ({ cur, n1 }) => {
+            try {
+              await changePassword(cur, n1);
+              toast('Password updated');
+            } catch (cause) {
+              if (cause instanceof ApiError && cause.fieldError('currentPassword')) {
+                setError(
+                  'cur',
+                  { message: cause.fieldError('currentPassword') },
+                  { shouldFocus: true },
+                );
+              } else {
+                setError(
+                  'n1',
+                  {
+                    message:
+                      cause instanceof ApiError
+                        ? (cause.fieldError('newPassword') ?? cause.message)
+                        : String(cause),
+                  },
+                  { shouldFocus: true },
+                );
+              }
+            }
+          })(e);
+        }}
+      >
+        <h1>Change password</h1>
+        <Field label="Current password" error={errors.cur?.message}>
+          <Input type="password" autoComplete="current-password" required {...field('cur')} />
+        </Field>
+        <Field
+          label="New password"
+          error={errors.n1?.message}
+          help="At least 12 characters, 1 uppercase letter and 1 number."
+        >
+          <Input type="password" autoComplete="new-password" required {...field('n1')} />
+        </Field>
+        <Field label="Confirm new password" error={errors.n2?.message}>
+          <Input type="password" autoComplete="new-password" required {...field('n2')} />
+        </Field>
+        <Button cls="pri lg" type="submit" disabled={isSubmitting}>
+          Update password
+        </Button>
+      </form>
+    </AuthLayout>
   );
 }

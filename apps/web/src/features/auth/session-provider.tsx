@@ -1,30 +1,23 @@
+import type { OkResponse, SessionResponse } from '@repo/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type PropsWithChildren, useCallback, useEffect, useMemo } from 'react';
+import { type PropsWithChildren, useCallback, useEffect, useMemo, useRef } from 'react';
 
-import { authApi } from '@/data/api';
-import { toCurrentUser } from '@/data/adapters';
-import { ApiError, setSessionExpiredHandler } from '@/lib/api-client';
+import { ApiError, apiRequest, setSessionExpiredHandler } from '@/lib/api-client';
+import { setClockBase } from '@/lib/clock';
+import { queryKeys } from '@/lib/query-keys';
+import { resetUserState } from '@/lib/user-scope';
 
-import { SessionContext, type SessionValue } from './session-context';
+import { AuthContext, type AuthValue } from './session-context';
 
-const SESSION_QUERY_KEY = ['session'] as const;
-
-/**
- * The signed-in user, resolved from the API rather than from anything the browser holds.
- *
- * There is no token in JavaScript to inspect: the session lives in `httpOnly` cookies, so
- * the only way to know whether one exists is to ask. On boot the provider calls
- * `/auth/me` once; a 401 simply means signed out, which is why that case resolves to
- * `null` instead of surfacing an error.
- */
+/** The signed-in session, read from `/auth/me` (cookies are httpOnly). 401/403 = signed out. */
 export function SessionProvider({ children }: PropsWithChildren): React.JSX.Element {
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
-    queryKey: SESSION_QUERY_KEY,
+    queryKey: queryKeys.session,
     queryFn: async ({ signal }) => {
       try {
-        return toCurrentUser(await authApi.me(signal));
+        return await apiRequest<SessionResponse>('/auth/me', { signal });
       } catch (error) {
         if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
           return null;
@@ -33,72 +26,84 @@ export function SessionProvider({ children }: PropsWithChildren): React.JSX.Elem
         throw error;
       }
     },
-    // An expired session is a normal state, not a transient failure worth retrying.
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-  const signIn = useCallback(
-    async (email: string, password: string) => {
-      const session = await authApi.login(email, password);
-      const user = toCurrentUser(session.user);
+  useEffect(() => {
+    if (data) setClockBase(data.orgTimezone, data.serverNow);
+  }, [data]);
 
-      queryClient.setQueryData(SESSION_QUERY_KEY, user);
+  // Nothing typed or cached for one person may reach the next one in the same tab.
+  const userId = data?.user.id ?? null;
+  const shownFor = useRef(userId);
+  useEffect(() => {
+    if (shownFor.current !== null && shownFor.current !== userId) {
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== queryKeys.session[0] });
+      resetUserState();
+    }
+    shownFor.current = userId;
+  }, [queryClient, userId]);
 
-      return user;
+  const adopt = useCallback(
+    (session: SessionResponse) => {
+      queryClient.setQueryData(queryKeys.session, session);
+
+      return session.user;
     },
     [queryClient],
   );
 
+  const signIn = useCallback(
+    async (email: string, password: string) =>
+      adopt(
+        await apiRequest<SessionResponse>('/auth/login', {
+          method: 'POST',
+          body: { email, password },
+        }),
+      ),
+    [adopt],
+  );
+
   const signInWithGoogle = useCallback(
-    async (idToken: string) => {
-      const result = await authApi.google(idToken);
-
-      // A pending account is answered with a status and no cookies, so there is nothing to
-      // put in the cache -- returning null keeps that distinction in the type rather than
-      // in a convention the caller has to remember.
-      if ('status' in result) {
-        return null;
-      }
-
-      const user = toCurrentUser(result.user);
-      queryClient.setQueryData(SESSION_QUERY_KEY, user);
-
-      return user;
-    },
-    [queryClient],
+    async (credential: string) =>
+      adopt(
+        await apiRequest<SessionResponse>('/auth/google', {
+          method: 'POST',
+          body: { credential },
+        }),
+      ),
+    [adopt],
   );
 
   const signOut = useCallback(async () => {
     try {
-      await authApi.logout();
+      await apiRequest<OkResponse>('/auth/logout', { method: 'POST' });
     } finally {
-      // Signing out must clear the cache even if the call failed, so that no screen keeps
-      // rendering the previous user's data.
-      queryClient.setQueryData(SESSION_QUERY_KEY, null);
-      queryClient.clear();
+      // Not `clear()`: that drops the session query from under its observer, which then keeps
+      // showing the signed-out person. Setting it to null lets the effect below wipe the rest.
+      queryClient.setQueryData(queryKeys.session, null);
     }
+  }, [queryClient]);
+
+  const reload = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: queryKeys.session });
   }, [queryClient]);
 
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
-      const session = await authApi.changePassword(currentPassword, newPassword);
-      queryClient.setQueryData(SESSION_QUERY_KEY, toCurrentUser(session.user));
+      await apiRequest<OkResponse>('/auth/change-password', {
+        method: 'POST',
+        body: { currentPassword, newPassword },
+      });
+      await reload();
     },
-    [queryClient],
+    [reload],
   );
 
-  const reload = useCallback(async () => {
-    // Refetched rather than patched from a response body: the caller may have changed one
-    // field, but `/auth/me` is the single definition of what the session looks like.
-    await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
-  }, [queryClient]);
-
-  // The client signals here when a refresh has failed, so a session that expires while
-  // the tab is idle returns the user to the login screen instead of leaving dead views.
   useEffect(() => {
     setSessionExpiredHandler(() => {
-      queryClient.setQueryData(SESSION_QUERY_KEY, null);
+      queryClient.setQueryData(queryKeys.session, null);
     });
 
     return () => {
@@ -106,9 +111,9 @@ export function SessionProvider({ children }: PropsWithChildren): React.JSX.Elem
     };
   }, [queryClient]);
 
-  const value = useMemo<SessionValue>(
+  const value = useMemo<AuthValue>(
     () => ({
-      user: data ?? null,
+      session: data ?? null,
       isLoading,
       signIn,
       signInWithGoogle,
@@ -119,5 +124,5 @@ export function SessionProvider({ children }: PropsWithChildren): React.JSX.Elem
     [changePassword, data, isLoading, reload, signIn, signInWithGoogle, signOut],
   );
 
-  return <SessionContext value={value}>{children}</SessionContext>;
+  return <AuthContext value={value}>{children}</AuthContext>;
 }

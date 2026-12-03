@@ -4,7 +4,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "env": ["NODE_ENV", "VITE_API_URL", "VITE_APP_NAME"],
+      "env": ["NODE_ENV", "VITE_API_URL", "VITE_GOOGLE_CLIENT_ID"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**", "!.vite/**"]
     },
@@ -15,7 +15,6 @@
         "API_PREFIX",
         "API_VERSION",
         "ARGON2_MEMORY_COST",
-        "APP_URL",
         "ARGON2_PARALLELISM",
         "ARGON2_TIME_COST",
         "AUTH_LOCKOUT_MINUTES",
@@ -31,22 +30,26 @@
         "DB_PORT",
         "DB_SYNCHRONIZE",
         "DB_USERNAME",
+        "FILES_DRIVER",
+        "FILES_LOCAL_DIR",
         "HOST",
         "JWT_ACCESS_SECRET",
         "JWT_ACCESS_TTL_SECONDS",
         "JWT_AUDIENCE",
         "JWT_ISSUER",
         "LOG_LEVEL",
-        "MAIL_FROM",
         "NODE_ENV",
         "PORT",
+        "R2_ACCESS_KEY_ID",
+        "R2_ACCOUNT_ID",
+        "R2_BUCKET",
+        "R2_SECRET_ACCESS_KEY",
         "REFRESH_TTL_SECONDS",
-        "RESEND_API_KEY",
         "SWAGGER_ENABLED",
         "THROTTLE_LIMIT",
         "THROTTLE_TTL_MS",
-        "VITE_API_URL",
-        "VITE_APP_NAME"
+        "TRUST_PROXY_HOPS",
+        "VITE_API_URL"
       ],
       "persistent": true
     },

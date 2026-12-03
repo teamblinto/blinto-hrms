@@ -1,17 +1,15 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { OrganizationSettings } from '@repo/types';
+import type { IsoDate, Minutes } from '@repo/types';
 import { Repository } from 'typeorm';
 
+import { businessDate, businessTime } from '../../common/time/business-date';
 import { OrganizationSettingsEntity } from '../../database/entities';
 
 /**
- * Reads the single organisation-settings row.
- *
- * Almost every request needs the timezone -- it decides what "today" means -- so the row
- * is cached in memory after the first read and the cache is dropped on update. The table
- * holds exactly one row for the lifetime of the deployment, which makes this safe; a
- * multi-tenant version would key the cache by tenant instead.
+ * The single organisation-settings row (cached; it is DB-only in V2) and the business clock.
+ * `today()` and `nowMinutes()` are the only places the API reads the wall clock for business
+ * dates, so integration tests can freeze them.
  */
 @Injectable()
 export class OrganizationSettingsService {
@@ -22,11 +20,10 @@ export class OrganizationSettingsService {
     private readonly settings: Repository<OrganizationSettingsEntity>,
   ) {}
 
-  async get(): Promise<OrganizationSettingsEntity> {
+  private async get(): Promise<OrganizationSettingsEntity> {
     this.cached ??= await this.settings.findOne({ where: {} });
 
     if (!this.cached) {
-      // The seed creates this row; its absence means the deployment was never prepared.
       throw new InternalServerErrorException(
         'Organization settings are missing. Run the database seed.',
       );
@@ -35,30 +32,35 @@ export class OrganizationSettingsService {
     return this.cached;
   }
 
-  /** IANA timezone that anchors business dates, leave years, and clock-in classification. */
+  /** IANA timezone that anchors business dates. */
   async timezone(): Promise<string> {
     return (await this.get()).timezone;
   }
 
-  async leaveYearStartMonth(): Promise<number> {
-    return (await this.get()).leaveYearStartMonth;
+  async employeeCodePrefix(): Promise<string> {
+    return (await this.get()).employeeCodePrefix;
   }
 
-  async update(changes: Partial<OrganizationSettingsEntity>): Promise<OrganizationSettingsEntity> {
-    const current = await this.get();
-    await this.settings.update({ id: current.id }, changes);
-    this.cached = null;
-
-    return this.get();
+  /** Today's business date in the org timezone. */
+  async today(): Promise<IsoDate> {
+    return businessDate(await this.timezone());
   }
 
-  toResponse(entity: OrganizationSettingsEntity): OrganizationSettings {
-    return {
-      organizationName: entity.organizationName,
-      timezone: entity.timezone,
-      employeeCodePrefix: entity.employeeCodePrefix,
-      leaveYearStartMonth: entity.leaveYearStartMonth,
-      currencyCode: entity.currencyCode,
-    };
+  /** Minutes since local midnight in the org timezone, seconds dropped. */
+  async nowMinutes(): Promise<Minutes> {
+    const [hours = 0, minutes = 0] = businessTime(await this.timezone())
+      .split(':')
+      .map(Number);
+
+    return hours * 60 + minutes;
+  }
+
+  /** An instant as minutes since local midnight in the org timezone (floor; seconds dropped). */
+  async minutesOf(at: Date): Promise<Minutes> {
+    const [hours = 0, minutes = 0] = businessTime(await this.timezone(), at)
+      .split(':')
+      .map(Number);
+
+    return hours * 60 + minutes;
   }
 }

@@ -2,38 +2,66 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import {
-  AttendanceAbsenceEntity,
-  AttendancePolicyEntity,
-  AttendancePolicyVersionEntity,
+  AttendanceCorrectionEntity,
+  AttendanceExceptionEntity,
   AttendanceRecordEntity,
-  AttendanceSessionEntity,
-  HolidayEntity,
-  LeaveRequestDayEntity,
+  MonthlyAwardEntity,
+  OfficeTimeChangeEntity,
+  OfficeTimeVersionEntity,
+  UserEntity,
 } from '../../database/entities';
-import { ScoreAdjustmentLookupModule } from '../score-adjustments/score-adjustment-lookup.module';
-import { UsersModule } from '../users/users.module';
+import { FilesModule } from '../files/files.module';
+import { AttendanceQueryService } from './attendance-query.service';
 import { AttendanceController } from './attendance.controller';
-import { AttendanceService } from './attendance.service';
+import { AwardCloseJob } from './award-close.job';
+import { AwardsService } from './awards.service';
+import { ClockController } from './clock.controller';
+import { ClockService } from './clock.service';
+import { CorrectionsController } from './corrections.controller';
+import { CorrectionsService } from './corrections.service';
+import { DayRecordsService } from './day-records.service';
+import { ExceptionsService } from './exceptions.service';
+import { IntegrationController } from './integration.controller';
+import { MonthService } from './month.service';
+import { OfficeTimeController } from './office-time.controller';
+import { OfficeTimeService } from './office-time.service';
+import { ScoresService } from './scores.service';
+import { TeamService } from './team.service';
 
+/** Attendance (WP3, SPEC §7.2–7.7). Exports `AttendanceQueryService` for other modules (§5.2). */
 @Module({
   imports: [
     TypeOrmModule.forFeature([
-      AttendancePolicyEntity,
-      AttendancePolicyVersionEntity,
       AttendanceRecordEntity,
-      AttendanceSessionEntity,
-      // For the history series: which days were holidays, and which were leave.
-      HolidayEntity,
-      LeaveRequestDayEntity,
-      // The manager's marks, which are what make a gap an absence that costs anything.
-      AttendanceAbsenceEntity,
+      AttendanceCorrectionEntity,
+      AttendanceExceptionEntity,
+      OfficeTimeVersionEntity,
+      OfficeTimeChangeEntity,
+      MonthlyAwardEntity,
+      UserEntity,
     ]),
-    UsersModule,
-    // The score reads an administrator's overrides for the month on the way out.
-    ScoreAdjustmentLookupModule,
+    FilesModule,
   ],
-  controllers: [AttendanceController],
-  providers: [AttendanceService],
-  exports: [AttendanceService],
+  controllers: [
+    ClockController,
+    AttendanceController,
+    CorrectionsController,
+    OfficeTimeController,
+    IntegrationController,
+  ],
+  providers: [
+    OfficeTimeService,
+    DayRecordsService,
+    ClockService,
+    CorrectionsService,
+    ExceptionsService,
+    AwardsService,
+    AwardCloseJob,
+    MonthService,
+    TeamService,
+    ScoresService,
+    AttendanceQueryService,
+  ],
+  exports: [AttendanceQueryService],
 })
 export class AttendanceModule {}

@@ -1,51 +1,59 @@
-import { createContext, use } from 'react';
+import type { Actor } from '@repo/domain';
+import type { IsoDate, IsoDateTime, SessionResponse, SessionUser } from '@repo/types';
+import { createContext, use, useMemo } from 'react';
 
-import type { CurrentUser } from '@/data/types';
-
-export interface SessionValue {
-  user: CurrentUser | null;
-  /** True while the initial `/auth/me` is in flight and it is not yet known. */
+export interface AuthValue {
+  session: SessionResponse | null;
+  /** True while the first `/auth/me` is in flight. */
   isLoading: boolean;
-  signIn: (email: string, password: string) => Promise<CurrentUser>;
-  /**
-   * Signs in with a Google identity token.
-   *
-   * Resolves to `null` when the account exists but nobody has approved it yet: no session
-   * was created, so there is no user to return and the caller shows the waiting message.
-   */
-  signInWithGoogle: (idToken: string) => Promise<CurrentUser | null>;
+  signIn: (email: string, password: string) => Promise<SessionUser>;
+  signInWithGoogle: (credential: string) => Promise<SessionUser>;
   signOut: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
-  /**
-   * Re-reads the signed-in user from the server.
-   *
-   * For a change made through an endpoint other than the session ones -- editing your own
-   * name on the profile page, for instance. The name and avatar are rendered by the header,
-   * the sidebar and every workforce list from this one cached copy, so refetching it is what
-   * stops those disagreeing with the form that just saved.
-   */
   reload: () => Promise<void>;
 }
 
-export const SessionContext = createContext<SessionValue | null>(null);
+export const AuthContext = createContext<AuthValue | null>(null);
 
-export function useSession(): SessionValue {
-  const value = use(SessionContext);
-
-  if (!value) {
-    throw new Error('useSession must be used inside <SessionProvider>');
-  }
+/** Sign-in state and actions; the session is null while signed out. */
+export function useAuth(): AuthValue {
+  const value = use(AuthContext);
+  if (!value) throw new Error('useAuth must be used inside <SessionProvider>');
 
   return value;
 }
 
-/** Convenience accessor for screens that are only reachable when signed in. */
-export function useCurrentUser(): CurrentUser {
+export interface Session {
+  user: SessionUser;
+  today: IsoDate;
+  orgTimezone: string;
+  serverNow: IsoDateTime;
+}
+
+/**
+ * The signed-in session, for anything inside the app shell (which only renders signed in).
+ * `today` is the business date the server sent; `useToday()` from `lib/clock` ticks over at
+ * midnight.
+ */
+export function useSession(): Session {
+  const { session } = useAuth();
+  if (!session) throw new Error('useSession must be used while signed in');
+
+  return session;
+}
+
+/** The signed-in person as the `@repo/domain` policy functions take them. */
+export function useActor(): Actor {
   const { user } = useSession();
 
-  if (!user) {
-    throw new Error('useCurrentUser must be used inside an authenticated route');
-  }
-
-  return user;
+  return useMemo(
+    () => ({
+      id: user.id,
+      role: user.role,
+      departmentId: user.departmentId,
+      leadsDepartmentId: user.leadsDepartmentId,
+      isSystemAccount: user.isSystemAccount,
+    }),
+    [user.id, user.role, user.departmentId, user.leadsDepartmentId, user.isSystemAccount],
+  );
 }

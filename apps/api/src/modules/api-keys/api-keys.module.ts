@@ -3,15 +3,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ApiKeyEntity } from '../../database/entities';
 import { ApiKeyService } from './api-key.service';
-import { ApiKeysController } from './api-keys.controller';
 
-/**
- * Exported because the global `JwtAuthGuard` authenticates keys through the service, in the
- * same way it authenticates sessions through `TokenService`.
- */
+/** Exported for the global `JwtAuthGuard`. Keys are managed by script only (no routes). */
 @Module({
   imports: [TypeOrmModule.forFeature([ApiKeyEntity])],
-  controllers: [ApiKeysController],
   providers: [ApiKeyService],
   exports: [ApiKeyService],
 })

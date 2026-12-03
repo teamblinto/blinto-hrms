@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+/** Blank counts as unset: compose passes an unset variable as an empty string. */
+const blankAsUndefined = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => (value === undefined || value.length === 0 ? undefined : value));
+
 const booleanString = z.enum(['true', 'false']).transform((value) => value === 'true');
 
 /// Shipped in `.env.example`. Refused outright in production so a copied example
@@ -52,20 +59,17 @@ export const environmentSchema = z
     DB_SYNCHRONIZE: booleanString.default(false),
     DB_LOGGING: booleanString.default(false),
 
-    // Outgoing email. Without a key the API logs the message instead of sending it, so
-    // development works without a shared secret and an invitation is never lost.
-    // An empty value counts as unconfigured, not invalid: `.env.example` ships the key
-    // blank, and a blank line must mean "log the message" rather than refusing to boot.
-    RESEND_API_KEY: z
-      .string()
-      .trim()
-      .optional()
-      // Written as an explicit comparison rather than `||` or `??`: an empty string is
-      // not nullish, and it is precisely the case that has to become `undefined`.
-      .transform((value) => (value === undefined || value.length === 0 ? undefined : value)),
-    MAIL_FROM: z.string().trim().min(1).default('Blinto HRMS <onboarding@resend.dev>'),
-    /// Base URL of the web client, used to build verification links.
-    APP_URL: z.string().trim().url().default('http://localhost:5173'),
+    // Reverse proxies in front of the API (express "trust proxy"). Defaults: 1 in production
+    // (one Traefik hop), 0 elsewhere.
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).optional(),
+
+    // File storage (SPEC §5.7). Production requires r2; the bucket is private.
+    FILES_DRIVER: z.enum(['r2', 'local', 'memory']).optional(),
+    FILES_LOCAL_DIR: z.string().trim().min(1).default('.data/files'),
+    R2_ACCOUNT_ID: blankAsUndefined,
+    R2_ACCESS_KEY_ID: blankAsUndefined,
+    R2_SECRET_ACCESS_KEY: blankAsUndefined,
+    R2_BUCKET: blankAsUndefined,
 
     // Google sign-in. The OAuth *client ID* is all this flow needs: the browser obtains a
     // signed identity token and the server verifies it against Google's public keys, so
@@ -89,19 +93,28 @@ export const environmentSchema = z
         value === undefined || value.length === 0 ? DEFAULT_GOOGLE_CLIENT_ID : value,
       ),
 
-    // Telegram, for the shift reminders. One value, and everything else about the bot --
-    // its username, which the connect link needs -- is asked of Telegram itself at startup
-    // rather than configured twice and left to disagree.
-    //
-    // Blank counts as unconfigured rather than invalid, exactly as the Resend key does: the
-    // example file ships it empty, a fresh checkout must boot, and a deployment that never
-    // wants Telegram must not be forced to invent a token. Nothing is sent while it is
-    // absent, and the reminder scheduler says so once instead of failing every minute.
-    TELEGRAM_BOT_TOKEN: z
+    // Comma-separated company domains (e.g. `blinto.co`). When set, Google sign-in accepts
+    // only Workspace accounts whose hosted domain (`hd`) and verified email domain are listed,
+    // so a personal Gmail can never sign in as a member. Blank or absent: no restriction.
+    GOOGLE_ALLOWED_DOMAINS: z
       .string()
-      .trim()
       .optional()
-      .transform((value) => (value === undefined || value.length === 0 ? undefined : value)),
+      .transform((value) =>
+        (value ?? '')
+          .split(',')
+          .map((d) => d.trim().toLowerCase())
+          .filter(Boolean),
+      )
+      .pipe(
+        z.array(
+          z
+            .string()
+            .regex(
+              /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/,
+              'must be comma-separated domains, for example blinto.co',
+            ),
+        ),
+      ),
 
     // Access tokens
     JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
@@ -129,16 +142,37 @@ export const environmentSchema = z
     // Brute-force controls
     AUTH_MAX_FAILED_ATTEMPTS: z.coerce.number().int().positive().default(5),
     AUTH_LOCKOUT_MINUTES: z.coerce.number().int().positive().default(15),
-
-    // Seeding
-    SEED_ADMIN_EMAIL: z.string().trim().toLowerCase().email().default('admin@hrms.local'),
-    SEED_ADMIN_PASSWORD: z.string().min(12).optional(),
-    SEED_ADMIN_FIRST_NAME: z.string().trim().min(1).default('System'),
-    SEED_ADMIN_LAST_NAME: z.string().trim().min(1).default('Administrator'),
   })
   .superRefine((environment, context) => {
+    const driver = filesDriverOf(environment);
+
+    if (driver === 'r2') {
+      for (const key of [
+        'R2_ACCOUNT_ID',
+        'R2_ACCESS_KEY_ID',
+        'R2_SECRET_ACCESS_KEY',
+        'R2_BUCKET',
+      ] as const) {
+        if (!environment[key]) {
+          context.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'is required when FILES_DRIVER is r2',
+          });
+        }
+      }
+    }
+
     if (environment.NODE_ENV !== 'production') {
       return;
+    }
+
+    if (driver !== 'r2') {
+      context.addIssue({
+        code: 'custom',
+        path: ['FILES_DRIVER'],
+        message: 'must be r2 in production',
+      });
     }
 
     if (environment.JWT_ACCESS_SECRET === EXAMPLE_JWT_SECRET) {
@@ -172,7 +206,25 @@ export const environmentSchema = z
         message: '"none" requires COOKIE_SECURE to be true',
       });
     }
-  });
+  })
+  .transform((environment) => ({
+    ...environment,
+    FILES_DRIVER: filesDriverOf(environment),
+    TRUST_PROXY_HOPS:
+      environment.TRUST_PROXY_HOPS ?? (environment.NODE_ENV === 'production' ? 1 : 0),
+  }));
+
+function filesDriverOf(environment: {
+  NODE_ENV: 'development' | 'test' | 'production';
+  FILES_DRIVER?: 'r2' | 'local' | 'memory' | undefined;
+}): 'r2' | 'local' | 'memory' {
+  return (
+    environment.FILES_DRIVER ??
+    { production: 'r2' as const, test: 'memory' as const, development: 'local' as const }[
+      environment.NODE_ENV
+    ]
+  );
+}
 
 export type Environment = z.infer<typeof environmentSchema>;
 

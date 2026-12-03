@@ -41,11 +41,9 @@ COPY . .
 # Empty VITE_API_URL means "same origin", which is correct behind the reverse
 # proxy that serves the SPA and the API from one hostname.
 ARG VITE_API_URL=""
-ARG VITE_APP_NAME="Blinto HRMS"
 # Public OAuth client identifier, not a secret. Blank hides the Google button.
 ARG VITE_GOOGLE_CLIENT_ID=""
 ENV VITE_API_URL=${VITE_API_URL} \
-    VITE_APP_NAME=${VITE_APP_NAME} \
     VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID}
 
 RUN pnpm --filter @repo/web... build

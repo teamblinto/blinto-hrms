@@ -1,51 +1,41 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
-import {
-  AttendancePolicyEntity,
-  AttendancePolicyVersionEntity,
-  EmployeeTypeEntity,
-  HolidayEntity,
-  LeaveBalanceEntity,
-  LeaveBalanceTransactionEntity,
-  LeaveRequestEntity,
-  LeaveEntitlementEntity,
-  LeaveTypeEntity,
-  UserEntity,
-} from '../../database/entities';
+import { FileEntity } from '../../database/entities';
 import { AttendanceModule } from '../attendance/attendance.module';
-import { ScoreAdjustmentLookupModule } from '../score-adjustments/score-adjustment-lookup.module';
-import { UsersModule } from '../users/users.module';
-import { LeaveEntitlementService } from './leave-entitlement.service';
-import { LeaveScoreService } from './leave-score.service';
-import { LeaveController } from './leave.controller';
-import { LeaveService } from './leave.service';
+import { FilesModule } from '../files/files.module';
+import { DecisionsService } from './decisions.service';
+import { DraftsService } from './drafts.service';
+import { LeaveIntegrationController } from './integration.controller';
+import { LeaveQueryService } from './leave-query.service';
+import { LeaveRequestsController } from './leave-requests.controller';
+import { LeaveRulesController } from './leave-rules.controller';
+import { PreviewService } from './preview.service';
+import { RequestsService } from './requests.service';
+import { RolloverJob } from './rollover.job';
+import { RolloverService } from './rollover.service';
+import { RulesService } from './rules.service';
+import { ScoresService } from './scores.service';
+import { ViewsService } from './views.service';
+import { WorldService } from './world.service';
 
+/** Leave (WP4, SPEC §7.8-7.12, §7.15). Exports `LeaveQueryService` (§5.2). */
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([
-      LeaveRequestEntity,
-      LeaveBalanceEntity,
-      LeaveBalanceTransactionEntity,
-      LeaveTypeEntity,
-      HolidayEntity,
-      // Entitlement counts the office's working days, so it reads the roster, the holiday
-      // list, and the attendance policy that decides which weekdays the office is open.
-      LeaveEntitlementEntity,
-      UserEntity,
-      // Which leave an employee may apply for is a property of their employment.
-      EmployeeTypeEntity,
-      AttendancePolicyEntity,
-      AttendancePolicyVersionEntity,
-    ]),
-    UsersModule,
-    // The leave score asks the attendance series whether refused leave was taken anyway.
-    AttendanceModule,
-    // And reads an administrator's overrides for the month on the way out.
-    ScoreAdjustmentLookupModule,
+  imports: [TypeOrmModule.forFeature([FileEntity]), FilesModule, AttendanceModule],
+  controllers: [LeaveIntegrationController, LeaveRulesController, LeaveRequestsController],
+  providers: [
+    WorldService,
+    ViewsService,
+    DraftsService,
+    PreviewService,
+    RequestsService,
+    DecisionsService,
+    RulesService,
+    RolloverService,
+    RolloverJob,
+    ScoresService,
+    LeaveQueryService,
   ],
-  controllers: [LeaveController],
-  providers: [LeaveService, LeaveEntitlementService, LeaveScoreService],
-  exports: [LeaveService, LeaveEntitlementService, LeaveScoreService],
+  exports: [LeaveQueryService],
 })
 export class LeaveModule {}
