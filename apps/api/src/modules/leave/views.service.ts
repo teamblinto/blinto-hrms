@@ -110,7 +110,7 @@ export class ViewsService {
       openChecksCount: pending ? openChecks(world, r).length : 0,
       policy: this.policyCell(world, actor, e, r, evidence),
       canDecide,
-      canWithdraw: canWithdrawLeave(actor, e),
+      canWithdraw: canWithdrawLeave(actor, r, world.today),
       canAskReview: canAskReview(actor, e),
       canKeepOrReopen: canKeepOrReopen(actor, e, subject),
       rank: canDecide

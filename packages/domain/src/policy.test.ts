@@ -1,3 +1,4 @@
+import type { LeaveStatus } from '@repo/types';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -164,9 +165,19 @@ describe('leave state machine', () => {
     expect(canDecideLeave(admin, { userId: emp.id, status: 'APPROVED' }, emp)).toBe(false);
   });
 
-  it('only the requester withdraws a pending request and asks for review once', () => {
-    expectOnly((a) => canWithdrawLeave(a, pm), ['emp']);
-    expect(canWithdrawLeave(emp, { userId: emp.id, status: 'APPROVED' })).toBe(false);
+  it('only the requester withdraws pending or approved leave until its first day', () => {
+    const today = '2026-11-02';
+    const own = (status: LeaveStatus, from = today) => ({ userId: emp.id, status, from });
+    expectOnly((a) => canWithdrawLeave(a, { ...pm, from: today }, today), ['emp']);
+    expect(canWithdrawLeave(emp, own('PENDING_FINAL'), today)).toBe(true);
+    expect(canWithdrawLeave(emp, own('APPROVED'), today)).toBe(true);
+    expect(canWithdrawLeave(emp, own('APPROVED', '2026-11-01'), today)).toBe(false);
+    expect(canWithdrawLeave(emp, own('PENDING_MANAGER', '2026-11-01'), today)).toBe(false);
+    for (const s of ['REJECTED', 'WITHDRAWN', 'DRAFT'] as const)
+      expect(canWithdrawLeave(emp, own(s, '2026-12-01'), today)).toBe(false);
+  });
+
+  it('only the requester asks for review of a rejection, once', () => {
     const rejected = { userId: emp.id, status: 'REJECTED' as const, reviewState: null };
     expectOnly((a) => canAskReview(a, rejected), ['emp']);
     expect(canAskReview(emp, { ...rejected, reviewState: 'KEPT' })).toBe(false);

@@ -15,6 +15,7 @@ const DIALOGS: Partial<Record<string, DialogComponent>> = {
   details: lazy(() => import('@/features/calendar/event-details-dialog')),
   kind: lazy(() => import('@/features/calendar/kind-dialog')),
   event: lazy(() => import('@/features/calendar/event-dialog')),
+  holidays: lazy(() => import('@/features/calendar/holidays-dialog')),
   correct: lazy(() => import('@/features/attendance/correction-dialog')),
   fixyes: review,
   fixno: review,

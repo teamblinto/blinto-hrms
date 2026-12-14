@@ -7,6 +7,8 @@ import { makeUser, renderWithApp, stubApi } from '@/lib/test-utils';
 
 import CalendarPage from './calendar-page';
 import EventDialog from './event-dialog';
+import { parseHolidayLines } from './holiday-lines';
+import HolidaysDialog from './holidays-dialog';
 import KindDialog from './kind-dialog';
 
 const person = (id: string, fullName: string): PersonRef => ({
@@ -243,5 +245,71 @@ describe('EventDialog', () => {
       description: 'Old',
     });
     expect(await screen.findByText('Event saved')).toBeInTheDocument();
+  });
+});
+
+describe('HolidaysDialog', () => {
+  it('parses pasted lines in both date styles and points at bad ones', () => {
+    expect(
+      parseHolidayLines(
+        '2027-12-16, Victory Day\n26/3/2027\tIndependence Day\n\nno date here\n2027-02-30, Nope',
+      ),
+    ).toEqual({
+      lines: [
+        { date: '2027-12-16', name: 'Victory Day' },
+        { date: '2027-03-26', name: 'Independence Day' },
+      ],
+      bad: [3, 4],
+    });
+  });
+
+  it('renders nothing for employees', () => {
+    stubApi(routes(false));
+    renderWithApp(<HolidaysDialog d="holidays" params={new URLSearchParams()} onClose={vi.fn()} />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it("lists the year's holidays and sends a pasted list", async () => {
+    const posted: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') posted.push(JSON.parse(init.body as string));
+        const body =
+          init?.method === 'POST'
+            ? { added: 1, existing: 1 }
+            : [{ date: '2026-12-16', name: 'Victory Day' }];
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+      }),
+    );
+    renderWithApp(
+      <HolidaysDialog d="holidays" params={new URLSearchParams()} onClose={vi.fn()} />,
+      {
+        user: makeUser({ role: 'HR' }),
+      },
+    );
+    expect(await screen.findByText('Victory Day')).toBeInTheDocument();
+    expect(screen.getByText('Wed, Dec 16, 2026')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove Victory Day' })).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Add many at once'));
+    const box = screen.getByLabelText('One holiday per line: date, name');
+    await user.type(box, 'oops');
+    await user.click(screen.getByRole('button', { name: 'Add holidays' }));
+    expect(await screen.findByText(/Check line 1\./)).toBeInTheDocument();
+
+    await user.clear(box);
+    await user.type(box, '2026-12-16, Victory Day{enter}2026-12-25, Christmas Day');
+    await user.click(screen.getByRole('button', { name: 'Add holidays' }));
+    expect(await screen.findByText('1 holiday added, 1 already there')).toBeInTheDocument();
+    expect(posted).toEqual([
+      {
+        holidays: [
+          { date: '2026-12-16', name: 'Victory Day' },
+          { date: '2026-12-25', name: 'Christmas Day' },
+        ],
+      },
+    ]);
   });
 });

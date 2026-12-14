@@ -96,10 +96,9 @@ export class LeaveQueryService {
       ? [...world.users.values()].filter((u) => isActiveUser(u) && isLeadOf(actor, subjectOf(u)))
       : staff;
     const ids = new Set(people.map((u) => u.id));
-    const all = [...world.entities.values()].filter(
-      (e) =>
-        e.status !== 'WITHDRAWN' &&
-        (leadOnly ? ids.has(e.userId) : isActiveUser(world.users.get(e.userId)!)),
+    // Withdrawn requests stay listed (ranked last) so approvers see the change of status.
+    const all = [...world.entities.values()].filter((e) =>
+      leadOnly ? ids.has(e.userId) : isActiveUser(world.users.get(e.userId)!),
     );
     const items = (await this.views.items(world, actor, all)).sort(
       (a, b) => a.rank - b.rank || (b.appliedOn ?? '').localeCompare(a.appliedOn ?? ''),

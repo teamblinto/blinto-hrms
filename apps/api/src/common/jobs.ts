@@ -8,6 +8,7 @@ export const JOB_LOCK = {
   READS_PRUNE: 7004,
   OFFICE_TIME: 7101,
   LEAVE_DECISION: 7102,
+  HOLIDAYS: 7103,
 } as const;
 
 export type JobLock = (typeof JOB_LOCK)[keyof typeof JOB_LOCK];

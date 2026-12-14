@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { addDays, awardState, officeTimeOn, onTimeBy, workingDays } from '@repo/domain';
 import type { AwardName, AwardState, IsoDate, MonthKey } from '@repo/types';
-import { Between, type EntityManager, Repository } from 'typeorm';
+import { Between, type EntityManager, In, Repository } from 'typeorm';
 
 import {
   AttendanceCorrectionEntity,
@@ -93,6 +93,59 @@ export class AwardsService {
 
   stored(userId: string, month: MonthKey): Promise<MonthlyAwardEntity | null> {
     return this.awards.findOne({ where: { userId, month } });
+  }
+
+  /**
+   * Recomputes the stored awards of a closed month from today's data, e.g. after a public holiday
+   * in it was added or removed. Rows that already match are left alone, so it is idempotent.
+   * Reads through the default connection: call it after the change has committed.
+   */
+  async recomputeClosed(manager: EntityManager, month: MonthKey): Promise<number> {
+    const repo = manager.getRepository(MonthlyAwardEntity);
+    const stored = await repo.find({ where: { month } });
+    if (stored.length === 0) return 0;
+
+    const { first, last } = monthBounds(month);
+    const people = await manager.getRepository(UserEntity).find({
+      where: { id: In(stored.map((row) => row.userId)) },
+      relations: { department: true },
+    });
+    const load = await this.dayRecords.load(people, first, last, null);
+    const changes: { userId: string; award: [AwardName, AwardName] }[] = [];
+
+    for (const row of stored) {
+      const p = load.people.get(row.userId);
+      if (!p) continue;
+      const s = awardState({ days: p.records, today: load.today, limit: row.lateLimit });
+      const next = {
+        award: s.award,
+        lateCount: s.late,
+        workingDays: p.records.filter((r) => r.result !== 'NOT_EMPLOYED').length,
+        daysAttended: s.done,
+      };
+      if (
+        next.award === row.award &&
+        next.lateCount === row.lateCount &&
+        next.workingDays === row.workingDays &&
+        next.daysAttended === row.daysAttended
+      )
+        continue;
+      await repo.update({ id: row.id }, next);
+      changes.push({ userId: row.userId, award: [row.award, next.award] });
+    }
+
+    if (changes.length > 0) {
+      await this.audit.record(
+        {
+          actorUserId: null,
+          action: 'AWARDS_RECOMPUTED',
+          entityType: 'monthly_awards',
+          newValues: { month, changes },
+        },
+        manager,
+      );
+    }
+    return changes.length;
   }
 
   /**

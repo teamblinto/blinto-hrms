@@ -90,6 +90,9 @@ export default function CalendarPage(): React.JSX.Element {
         right={
           manage ? (
             <>
+              <Button icon="event" href={dialog.href('holidays', { m: month })}>
+                Holidays
+              </Button>
               <Button icon="download" onClick={() => window.print()}>
                 Export PDF
               </Button>

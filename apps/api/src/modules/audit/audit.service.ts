@@ -46,6 +46,11 @@ export const AUDIT_ACTIONS = [
   'EVENT_CREATED',
   'EVENT_UPDATED',
   'HOLIDAYS_LOADED_BY_SCRIPT',
+  // Not in SPEC §5.4; HR's holiday editor and the recalculation it triggers.
+  'HOLIDAY_ADDED',
+  'HOLIDAY_UPDATED',
+  'HOLIDAY_REMOVED',
+  'AWARDS_RECOMPUTED',
   'FILE_UPLOADED',
   'V2_CUTOVER',
   // Not in SPEC §5.4; added so script-managed API keys leave a trail.

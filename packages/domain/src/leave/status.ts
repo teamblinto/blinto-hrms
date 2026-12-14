@@ -37,4 +37,5 @@ export const queueStatusOptions = (leadOnly: boolean): string[] => [
   ...(leadOnly ? [] : ['Pending Admin approval', 'Pending Owner approval']),
   'Approved',
   'Rejected',
+  'Withdrawn',
 ];
