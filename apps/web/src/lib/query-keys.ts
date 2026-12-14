@@ -22,7 +22,7 @@ export const queryKeys = {
   navCounts: ['navCounts'],
 } as const satisfies Record<string, QueryKey>;
 
-export type MutationDomain = 'attendance' | 'leave' | 'people' | 'calendar';
+export type MutationDomain = 'attendance' | 'leave' | 'people' | 'calendar' | 'holidays';
 
 /** What each domain's mutations make stale, besides notifications and nav counts. */
 const STALE_AFTER: Record<MutationDomain, readonly QueryKey[]> = {
@@ -30,6 +30,8 @@ const STALE_AFTER: Record<MutationDomain, readonly QueryKey[]> = {
   leave: [queryKeys.leave, queryKeys.calendar],
   people: [queryKeys.people, queryKeys.departments, queryKeys.session],
   calendar: [queryKeys.calendar],
+  // Holidays change leave day counts, balances and scores, and attendance working days.
+  holidays: [queryKeys.calendar, queryKeys.leave, queryKeys.attendance],
 };
 
 /** Invalidates everything a mutation of `domain` can change. */

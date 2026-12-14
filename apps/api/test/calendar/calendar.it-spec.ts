@@ -5,6 +5,8 @@ import {
   AuditLogEntity,
   CompanyEventEntity,
   HolidayEntity,
+  LeaveRequestEntity,
+  MonthlyAwardEntity,
   type UserEntity,
 } from '../../src/database/entities';
 import { loadHolidays } from '../../src/modules/calendar/holidays-loader';
@@ -254,6 +256,93 @@ describe('calendar (integration)', () => {
         ['2026-12-21', 'Design only', '10:00 AM to 11:30 AM'],
       ]);
       expect(items[2]?.eventId).toBeNull();
+    });
+  });
+
+  describe('holiday editor', () => {
+    it('is HR-only, skips taken dates, and redoes stored leave days and closed awards', async () => {
+      const cara = await makeUser(t.dataSource, { firstName: 'Cara' });
+      // Approved Mon 9 to Tue 10 Nov, and November already closed with 21 working days.
+      const leave = await makeLeaveRequest(t.dataSource, {
+        userId: cara.id,
+        startDate: '2026-11-09',
+        endDate: '2026-11-10',
+        requestedDays: 2,
+        status: 'APPROVED',
+      });
+      await t.dataSource.getRepository(MonthlyAwardEntity).save({
+        userId: cara.id,
+        month: '2026-11',
+        award: 'NONE',
+        lateCount: 0,
+        lateLimit: 2,
+        workingDays: 21,
+        daysAttended: 0,
+        closedAt: new Date(),
+      });
+      const state = async () => ({
+        days: (
+          await t.dataSource.getRepository(LeaveRequestEntity).findOneByOrFail({ id: leave.id })
+        ).requestedDays,
+        workingDays: (
+          await t.dataSource
+            .getRepository(MonthlyAwardEntity)
+            .findOneByOrFail({ userId: cara.id, month: '2026-11' })
+        ).workingDays,
+      });
+      const add = { holidays: [{ date: '2026-11-10', name: ' Strike day ' }] };
+
+      await asAna.post('/api/v1/calendar/holidays').send(add).expect(403);
+      await asAna.delete('/api/v1/calendar/holidays/2026-12-16').expect(403);
+      await asHr
+        .post('/api/v1/calendar/holidays')
+        .send({ holidays: [{ date: '2026-11-31', name: 'X' }] })
+        .expect(400);
+
+      const first = await asHr.post('/api/v1/calendar/holidays').send(add).expect(201);
+      expect(first.body).toEqual({ added: 1, existing: 0 });
+      expect(await state()).toEqual({ days: 1, workingDays: 20 });
+      // Retrying changes nothing.
+      const again = await asHr.post('/api/v1/calendar/holidays').send(add).expect(201);
+      expect(again.body).toEqual({ added: 0, existing: 1 });
+      expect(await state()).toEqual({ days: 1, workingDays: 20 });
+      const holidays = await asAna
+        .get('/api/v1/calendar/holidays?from=2026-11-01&to=2026-11-30')
+        .expect(200);
+      expect(holidays.body).toEqual([{ date: '2026-11-10', name: 'Strike day' }]);
+
+      await asHr
+        .patch('/api/v1/calendar/holidays/2026-11-10')
+        .send({ date: '2026-12-16', name: 'Strike day' })
+        .expect(400);
+      // Moving it to Monday 9: Cara's leave still counts 1 day.
+      await asHr
+        .patch('/api/v1/calendar/holidays/2026-11-10')
+        .send({ date: '2026-11-09', name: 'General strike' })
+        .expect(200);
+      expect(await state()).toEqual({ days: 1, workingDays: 20 });
+
+      await asHr.delete('/api/v1/calendar/holidays/2026-11-09').expect(204);
+      await asHr.delete('/api/v1/calendar/holidays/2026-11-09').expect(404);
+      expect(await state()).toEqual({ days: 2, workingDays: 21 });
+      expect(
+        await t.dataSource
+          .getRepository(HolidayEntity)
+          .countBy({ holidayDate: '2026-11-09', isActive: false }),
+      ).toBe(1);
+      const actions = await t.dataSource.getRepository(AuditLogEntity).find({
+        where: [
+          { action: 'HOLIDAY_ADDED' },
+          { action: 'HOLIDAY_UPDATED' },
+          { action: 'HOLIDAY_REMOVED' },
+        ],
+        order: { createdAt: 'ASC' },
+      });
+      expect(actions.map((a) => a.action)).toEqual([
+        'HOLIDAY_ADDED',
+        'HOLIDAY_UPDATED',
+        'HOLIDAY_REMOVED',
+      ]);
     });
   });
 

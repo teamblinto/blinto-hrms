@@ -8,6 +8,11 @@ export const LEAVE_STATE_CHANGED = {
   message: 'This request has changed. Refresh and try again.',
 } as const;
 
+export const LEAVE_STARTED = {
+  code: 'LEAVE_STARTED',
+  message: 'This leave has already started, so it can no longer be withdrawn.',
+} as const;
+
 /** Conditional `UPDATE … WHERE <expected state>`; 0 rows → 409 (§7.11). */
 export async function transition(
   manager: EntityManager,

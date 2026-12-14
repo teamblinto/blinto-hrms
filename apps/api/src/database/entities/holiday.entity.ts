@@ -6,7 +6,10 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
-/** SPEC §1.17. At most one active holiday per date (`uq_holidays_active_date`). Script-managed. */
+/**
+ * SPEC §1.17. At most one active holiday per date (`uq_holidays_active_date`). HR edits it in the
+ * calendar (`HolidaysAdminService`); removing deactivates the row. `load-holidays` loads files.
+ */
 @Entity({ name: 'holidays' })
 export class HolidayEntity {
   @PrimaryGeneratedColumn('uuid')

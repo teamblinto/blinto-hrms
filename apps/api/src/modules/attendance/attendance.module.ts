@@ -28,7 +28,10 @@ import { OfficeTimeService } from './office-time.service';
 import { ScoresService } from './scores.service';
 import { TeamService } from './team.service';
 
-/** Attendance (WP3, SPEC §7.2–7.7). Exports `AttendanceQueryService` for other modules (§5.2). */
+/**
+ * Attendance (WP3, SPEC §7.2–7.7). Exports `AttendanceQueryService` for other modules (§5.2), and
+ * `AwardsService` so the holiday editor can recompute closed months.
+ */
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -62,6 +65,6 @@ import { TeamService } from './team.service';
     ScoresService,
     AttendanceQueryService,
   ],
-  exports: [AttendanceQueryService],
+  exports: [AttendanceQueryService, AwardsService],
 })
 export class AttendanceModule {}

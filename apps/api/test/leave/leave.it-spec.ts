@@ -367,6 +367,33 @@ describe('leave (integration)', () => {
       .expect(409);
   });
 
+  it('withdraws approved leave until its first day, and HR still sees it', async () => {
+    const pat = await makeUser(t.dataSource, { departmentId: design.id, firstName: 'Pat' });
+    const asPat = await login(t.app, pat);
+    const today = await makeLeaveRequest(t.dataSource, {
+      userId: pat.id,
+      startDate: TODAY,
+      status: 'APPROVED',
+    });
+    const started = await makeLeaveRequest(t.dataSource, {
+      userId: pat.id,
+      startDate: '2026-10-30',
+      endDate: TODAY,
+      status: 'APPROVED',
+    });
+
+    const late = await asPat.post(`/api/v1/leave/requests/${started.id}/withdraw`).expect(409);
+    expect(late.body).toMatchObject({ code: 'LEAVE_STARTED' });
+    await as.hr.post(`/api/v1/leave/requests/${today.id}/withdraw`).expect(403);
+    const done = await asPat.post(`/api/v1/leave/requests/${today.id}/withdraw`).expect(200);
+    expect(done.body).toMatchObject({ status: 'WITHDRAWN', canWithdraw: false });
+
+    const queue = await as.hr.get('/api/v1/leave/queue').expect(200);
+    const body = queue.body as { items: LeaveRequestItem[]; statusOptions: string[] };
+    expect(body.items.find((i) => i.id === today.id)).toMatchObject({ statusText: 'Withdrawn' });
+    expect(body.statusOptions).toContain('Withdrawn');
+  });
+
   it('short sickness on probation is approved automatically', async () => {
     const preview = await as.trial
       .post('/api/v1/leave/preview')
@@ -577,6 +604,7 @@ describe('leave (integration)', () => {
       'Pending HR approval',
       'Approved',
       'Rejected',
+      'Withdrawn',
     ]);
 
     const hr = await as.hr.get('/api/v1/leave/queue').expect(200);
@@ -586,9 +614,11 @@ describe('leave (integration)', () => {
       'Waiting for line manager',
       'Waiting for you',
     ]);
-    expect(
-      (hr.body.items as LeaveRequestItem[]).some((i: LeaveRequestItem) => i.status === 'WITHDRAWN'),
-    ).toBe(false);
+    // Withdrawn requests stay listed, last, so HR can follow them.
+    const items = hr.body.items as LeaveRequestItem[];
+    const firstWithdrawn = items.findIndex((i) => i.status === 'WITHDRAWN');
+    expect(firstWithdrawn).toBeGreaterThan(-1);
+    expect(items.slice(firstWithdrawn).every((i) => i.rank === 2)).toBe(true);
 
     const former = await makeUser(t.dataSource, { departmentId: design.id, firstName: 'Former' });
     await makeLeaveRequest(t.dataSource, {

@@ -138,6 +138,7 @@ describe('My Leave (leave.js:71-83)', () => {
           from: '2026-10-05',
           to: '2026-10-05',
           days: 1,
+          canWithdraw: false, // already taken
           policy: {
             state: 'BROKE',
             breaks: ['Applied 2 days before. Policy asks for 21 days.'],
@@ -214,6 +215,24 @@ describe('My Leave (leave.js:71-83)', () => {
     expect(calls.some((c) => c.method === 'POST' && c.path === '/leave/requests/r1/withdraw')).toBe(
       true,
     );
+  });
+
+  it('withdraws approved leave that has not started, with its own copy', async () => {
+    mockApi({
+      '/leave/overview/me': overview(),
+      '/leave/requests': [item({ status: 'APPROVED', statusText: 'Approved' })],
+      '/leave/draft': null,
+      'POST /leave/preview': PREVIEW,
+      'POST /leave/requests/r1/withdraw': item({ status: 'WITHDRAWN', canWithdraw: false }),
+    });
+    renderWithApp(<MyLeavePage />, { path: '/leaves' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    expect(screen.getByText('Withdraw approved leave?')).toBeInTheDocument();
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw' }),
+    );
+    expect(await screen.findByText('Leave withdrawn')).toBeInTheDocument();
   });
 
   it('requires the fields, then opens the summary', async () => {

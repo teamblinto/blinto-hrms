@@ -1,4 +1,11 @@
-import type { CorrectionStatus, FilePurpose, LeaveStatus, ReviewState, Role } from '@repo/types';
+import type {
+  CorrectionStatus,
+  FilePurpose,
+  IsoDate,
+  LeaveStatus,
+  ReviewState,
+  Role,
+} from '@repo/types';
 
 export interface Actor {
   id: string;
@@ -52,6 +59,7 @@ export const employmentLocked = (a: Pick<Actor, 'id'>, s: Pick<Subject, 'id' | '
 export const canViewPersonRecords = (a: Actor, s: Subject): boolean =>
   a.id === s.id || canManage(a) || isLeadOf(a, s);
 export const canManageEvents = canManage;
+export const canManageHolidays = canManage; // screens.js:143 isHR
 export const canSeeLeaveDetailsOnCalendar = (a: Actor, ownerId: string): boolean =>
   canManage(a) || a.id === ownerId;
 /** attExcNote, policyCell */
@@ -80,8 +88,15 @@ export function canDecideLeave(
   return false;
 }
 
-export const canWithdrawLeave = (a: Actor, r: { userId: string; status: LeaveStatus }): boolean =>
-  r.userId === a.id && (r.status === 'PENDING_MANAGER' || r.status === 'PENDING_FINAL');
+/** leave.js:61-62: own pending or approved leave, until its first day (that day included). */
+export const canWithdrawLeave = (
+  a: Actor,
+  r: { userId: string; status: LeaveStatus; from: IsoDate },
+  today: IsoDate,
+): boolean =>
+  r.userId === a.id &&
+  (r.status === 'PENDING_MANAGER' || r.status === 'PENDING_FINAL' || r.status === 'APPROVED') &&
+  r.from >= today;
 
 export const canAskReview = (
   a: Actor,

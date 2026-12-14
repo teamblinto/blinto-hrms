@@ -1,8 +1,11 @@
 import type {
   CalendarEvent,
   CalendarMonth,
+  Holiday,
+  IsoDate,
   MonthKey,
   SaveEventRequest,
+  SaveHolidaysResponse,
   UpcomingItem,
 } from '@repo/types';
 import { skipToken, useQuery } from '@tanstack/react-query';
@@ -38,4 +41,19 @@ export const useSaveEvent = (id: string | null) =>
       method: id ? 'PATCH' : 'POST',
       body,
     }),
+  );
+
+export const useAddHolidays = () =>
+  useDomainMutation('holidays', (holidays: Holiday[]) =>
+    apiRequest<SaveHolidaysResponse>('/calendar/holidays', { method: 'POST', body: { holidays } }),
+  );
+
+export const useUpdateHoliday = () =>
+  useDomainMutation('holidays', ({ date, next }: { date: IsoDate; next: Holiday }) =>
+    apiRequest<Holiday>(`/calendar/holidays/${date}`, { method: 'PATCH', body: next }),
+  );
+
+export const useRemoveHoliday = () =>
+  useDomainMutation('holidays', (date: IsoDate) =>
+    apiRequest<void>(`/calendar/holidays/${date}`, { method: 'DELETE' }),
   );

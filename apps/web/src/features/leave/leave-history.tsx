@@ -52,7 +52,7 @@ function note(r: LeaveRequestItem, own: boolean): React.JSX.Element | string {
 const actionOf = (r: LeaveRequestItem): 'review' | 'withdraw' | null =>
   r.status === 'REJECTED' && !(r.reviewState && r.reviewState !== 'REOPENED')
     ? 'review'
-    : r.status === 'PENDING_MANAGER' || r.status === 'PENDING_FINAL'
+    : r.canWithdraw
       ? 'withdraw'
       : null;
 
@@ -91,16 +91,19 @@ function Action({
     <Button
       cls="sm pri"
       onClick={() => {
-        // Pending-only copy (app.js:103); withdrawing approved leave is not live.
+        // app.js:103
+        const approved = r.status === 'APPROVED';
         void confirm({
-          title: 'Withdraw leave request?',
-          text: 'It leaves the approval queue and no balance is deducted.',
+          title: approved ? 'Withdraw approved leave?' : 'Withdraw leave request?',
+          text: approved
+            ? 'The leave is cancelled and the days go back to your balance. Your line manager and HR will see it as withdrawn.'
+            : 'It leaves the approval queue and no balance is deducted.',
           yes: 'Withdraw',
         }).then(async (yes) => {
           if (!yes) return;
           try {
             await withdraw.mutateAsync(r.id);
-            toast('Request withdrawn');
+            toast(approved ? 'Leave withdrawn' : 'Request withdrawn');
           } catch (cause) {
             toast(errorText(cause));
           }

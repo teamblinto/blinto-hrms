@@ -23,6 +23,17 @@ export interface Holiday {
   name: string;
 }
 
+/** `POST /calendar/holidays`: one holiday or a pasted list (screens.js:149-150). */
+export interface SaveHolidaysRequest {
+  holidays: Holiday[];
+}
+
+/** Dates that already had a holiday are skipped and counted in `existing`. */
+export interface SaveHolidaysResponse {
+  added: number;
+  existing: number;
+}
+
 /** type null → "On leave" */
 export interface CalendarLeaveEntry {
   id: string;

@@ -10,6 +10,7 @@ import {
   canApplyLeave,
   canAskReview,
   canViewLeaveRequest,
+  canWithdrawLeave,
   canViewPersonRecords,
   formRequest,
   noApproval,
@@ -24,10 +25,11 @@ import { FORBIDDEN, NOT_FOUND } from '../../common/actor';
 import { LeaveRequestEntity, type UserEntity } from '../../database/entities';
 import { AuditService } from '../audit/audit.service';
 import { subjectOf } from '../core/directory.service';
+import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { DraftsService } from './drafts.service';
 import type { LeaveDraftDto } from './dto/leave.dto';
 import { normalizeForm } from './form';
-import { invalid, LEAVE_STATE_CHANGED, REQUIRED, transition } from './leave-tx';
+import { invalid, LEAVE_STARTED, LEAVE_STATE_CHANGED, REQUIRED, transition } from './leave-tx';
 import { sendTo } from './preview.service';
 import { RolloverService } from './rollover.service';
 import { ViewsService } from './views.service';
@@ -65,6 +67,7 @@ export class RequestsService {
     private readonly drafts: DraftsService,
     private readonly rollover: RolloverService,
     private readonly audit: AuditService,
+    private readonly settings: OrganizationSettingsService,
   ) {}
 
   async submit(actor: Actor, input: LeaveDraftDto): Promise<SubmitLeaveResponse> {
@@ -174,11 +177,16 @@ export class RequestsService {
     };
   }
 
-  /** PENDING_* → WITHDRAWN, own requests only. */
+  /**
+   * Own pending or approved leave → WITHDRAWN, until its first day (leave.js:61-62, app.js:103).
+   * Balances, scores and attendance read only live statuses, so they follow without a write.
+   */
   withdraw(actor: Actor, id: string): Promise<LeaveRequestItem> {
     return this.own(actor, id, async (manager, e) => {
-      if (e.status !== 'PENDING_MANAGER' && e.status !== 'PENDING_FINAL')
+      const today = await this.settings.today();
+      if (!canWithdrawLeave(actor, { userId: e.userId, status: e.status, from: today }, today))
         throw new ConflictException(LEAVE_STATE_CHANGED);
+      if (e.startDate < today) throw new ConflictException(LEAVE_STARTED);
       await transition(
         manager,
         { id, status: e.status },

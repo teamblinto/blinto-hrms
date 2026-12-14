@@ -19,7 +19,10 @@ import { ScoresService } from './scores.service';
 import { ViewsService } from './views.service';
 import { WorldService } from './world.service';
 
-/** Leave (WP4, SPEC §7.8-7.12, §7.15). Exports `LeaveQueryService` (§5.2). */
+/**
+ * Leave (WP4, SPEC §7.8-7.12, §7.15). Exports `LeaveQueryService` (§5.2), plus `WorldService` and
+ * `RolloverService` for the holiday editor's recalculation.
+ */
 @Module({
   imports: [TypeOrmModule.forFeature([FileEntity]), FilesModule, AttendanceModule],
   controllers: [LeaveIntegrationController, LeaveRulesController, LeaveRequestsController],
@@ -36,6 +39,6 @@ import { WorldService } from './world.service';
     ScoresService,
     LeaveQueryService,
   ],
-  exports: [LeaveQueryService],
+  exports: [LeaveQueryService, WorldService, RolloverService],
 })
 export class LeaveModule {}
