@@ -351,9 +351,34 @@ describe('V2 migrations on a V1-shaped database', () => {
     );
   });
 
+  it('sick leave needs approval: a new rules version that changes only sickFree', async () => {
+    const versions: { id: string; version: number; rules: Record<string, unknown> }[] =
+      await db.query(`SELECT id, version, rules FROM leave_rule_versions ORDER BY version`);
+    expect(versions.map((v) => [v.version, v.rules.sickFree])).toEqual([
+      [1, 1],
+      [2, 0],
+    ]);
+    expect(versions[1]?.rules).toEqual({ ...versions[0]?.rules, sickFree: 0 });
+    expect(
+      await db.query(`SELECT version_id, rule, before_text, after_text FROM leave_rule_changes`),
+    ).toEqual([
+      {
+        version_id: versions[1]?.id,
+        rule: 'Sick leave: days in a row without approval',
+        before_text: '1',
+        after_text: '0',
+      },
+    ]);
+    // A decision made under the new version must not block the revert below.
+    await db.query(
+      `UPDATE leave_requests SET rules_version_id = $1 WHERE rules_version_id IS NOT NULL`,
+      [versions[1]?.id],
+    );
+  });
+
   it('T8/T11: rules version 1, event type default, holiday and read-state tables', async () => {
     const rules = await one<{ version: number; rules: { entitlement: { ANNUAL: number } } }>(
-      `SELECT version, rules FROM leave_rule_versions`,
+      `SELECT version, rules FROM leave_rule_versions ORDER BY version LIMIT 1`,
     );
     expect(rules.version).toBe(1);
     expect(rules.rules.entitlement.ANNUAL).toBe(14);
@@ -366,7 +391,7 @@ describe('V2 migrations on a V1-shaped database', () => {
   });
 
   it('reverts to the last V1 migration', async () => {
-    for (let i = 0; i < 11; i += 1) {
+    for (let i = 0; i < 12; i += 1) {
       await db.undoLastMigration({ transaction: 'each' });
     }
 

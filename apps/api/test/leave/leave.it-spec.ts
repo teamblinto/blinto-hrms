@@ -1,4 +1,4 @@
-import type { LeaveRequestItem, LeaveScore } from '@repo/types';
+import type { LeaveRequestItem, LeaveRules, LeaveScore } from '@repo/types';
 import request from 'supertest';
 import type TestAgent from 'supertest/lib/agent';
 
@@ -394,7 +394,39 @@ describe('leave (integration)', () => {
     expect(body.statusOptions).toContain('Withdrawn');
   });
 
-  it('short sickness on probation is approved automatically', async () => {
+  /** HR changes "Days in a row without approval" on the leave rules page. */
+  const setSickFree = async (sickFree: number): Promise<void> => {
+    const { rules, notes } = (await as.hr.get('/api/v1/leave/rules').expect(200)).body;
+    await as.hr
+      .put('/api/v1/leave/rules')
+      .send({ rules: { ...rules, sickFree }, notes })
+      .expect(200);
+  };
+
+  it.each([
+    ['solo', { type: 'SICK', from: '2026-11-03', to: '2026-11-03' }, 'PENDING_FINAL'],
+    ['solo', { type: 'SICK', half: 'AM', from: '2026-11-10', to: '2026-11-10' }, 'PENDING_FINAL'],
+    ['solo', { type: 'SICK', from: '2026-11-17', to: '2026-11-19' }, 'PENDING_FINAL'],
+    [
+      'trial',
+      { type: 'CASUAL', urgency: 'SICKNESS', from: '2026-11-03', to: '2026-11-03' },
+      'PENDING_MANAGER',
+    ],
+  ] as const)('sick leave always needs approval: %s %o', async (who, dates, status) => {
+    const preview = await as[who]
+      .post('/api/v1/leave/preview')
+      .send({ half: null, urgency: 'REGULAR', ...dates })
+      .expect(200);
+    expect(preview.body.autoApproved).toBe(false);
+    expect(JSON.stringify(preview.body.calls)).not.toContain('any approval');
+    const sent = await submit(who, dates);
+    expect(sent).toMatchObject({ autoApproved: false, request: { status, autoApproved: false } });
+    expect((await audits(sent.request.id)).map((a) => a.action)).toEqual(['LEAVE_SUBMITTED']);
+    await as[who].post(`/api/v1/leave/requests/${sent.request.id}/withdraw`).expect(200);
+  });
+
+  it('short sickness on probation is approved automatically once HR allows it', async () => {
+    await setSickFree(1);
     const preview = await as.trial
       .post('/api/v1/leave/preview')
       .send({ type: null, half: null, from: '2026-11-03', to: '2026-11-03', urgency: 'SICKNESS' })
@@ -423,6 +455,7 @@ describe('leave (integration)', () => {
       auto: true,
       autoText: 'No approval needed for this time off for sickness.',
     });
+    await setSickFree(0);
 
     // Over the 3 paid days: a warning, never a block.
     const over = await as.trial
@@ -676,8 +709,9 @@ describe('leave (integration)', () => {
 
   it('leave rules: everyone reads, HR saves a new version with a change log', async () => {
     const before = await as.emp.get('/api/v1/leave/rules').expect(200);
-    expect(before.body).toMatchObject({ version: 1, canEdit: false, changes: [] });
-    const rules = before.body.rules;
+    expect(before.body).toMatchObject({ rules: { sickFree: 0 }, canEdit: false, changes: [] });
+    const { rules, version } = before.body as { rules: LeaveRules; version: number };
+    const logged = (await as.hr.get('/api/v1/leave/rules').expect(200)).body.changes.length;
     await as.emp.put('/api/v1/leave/rules').send({ rules, notes: [] }).expect(403);
 
     const bad = await as.hr
@@ -696,13 +730,13 @@ describe('leave (integration)', () => {
       .put('/api/v1/leave/rules')
       .send({ rules, notes: before.body.notes })
       .expect(200);
-    expect(same.body.version).toBe(1);
+    expect(same.body.version).toBe(version);
 
     const saved = await as.hr
       .put('/api/v1/leave/rules')
       .send({ rules: { ...rules, maxCasualPerMonth: 2.5 }, notes: ['Plan ahead.'] })
       .expect(200);
-    expect(saved.body.version).toBe(2);
+    expect(saved.body.version).toBe(version + 1);
     expect(
       (
         saved.body.changes as {
@@ -711,12 +745,14 @@ describe('leave (integration)', () => {
           after: string;
           changedByName: string;
         }[]
-      ).map((c: { rule: string; before: string; after: string; changedByName: string }) => [
-        c.rule,
-        c.before,
-        c.after,
-        c.changedByName,
-      ]),
+      )
+        .slice(0, -logged)
+        .map((c: { rule: string; before: string; after: string; changedByName: string }) => [
+          c.rule,
+          c.before,
+          c.after,
+          c.changedByName,
+        ]),
     ).toEqual([
       [
         'Good to know',
@@ -879,9 +915,9 @@ describe('leave (integration)', () => {
     expect(mine.some((i) => i.status === 'WITHDRAWN')).toBe(false);
 
     const changes = await q.recentRuleChanges(30);
-    expect(changes).toHaveLength(1);
+    // The migration's change (2), the two sick leave edits above and HR's save (5).
+    expect(changes.map((c) => c.version)).toEqual([5, 4, 3, 2]);
     expect(changes[0]).toMatchObject({
-      version: 2,
       employmentTypes: expect.arrayContaining([null, 'FULL_TIME']),
     });
   });
