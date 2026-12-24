@@ -1997,7 +1997,7 @@ Table cells (`attendance.js:83`, `117`): Clock in `clock(in)` or "None"; Clock o
 - deletes the draft; navigates to `/leaves`.
   Submission takes `pg_advisory_xact_lock(hashtext(user_id))` so balance/overlap checks are consistent.
 
-**noApproval** (port `ui.js:67-76`): eligible type (`trial ? CASUAL+SICKNESS : SICK`); `0 < n ≤ sickFree`; `balance[type].left − pending ≥ n`; no day of the request already covered by another of the user's sick requests (`isSick = SICK or CASUAL+SICKNESS`, status not REJECTED/WITHDRAWN/DRAFT); `n + run(back) + run(forward) ≤ sickFree`, where runs step over off days through adjacent sick days (cap 60).
+**noApproval** (port `ui.js:67-76`): eligible type (`trial ? CASUAL+SICKNESS : SICK`); `0 < n ≤ sickFree`; `balance[type].left − pending ≥ n`; no day of the request already covered by another of the user's sick requests (`isSick = SICK or CASUAL+SICKNESS`, status not REJECTED/WITHDRAWN/DRAFT); `n + run(back) + run(forward) ≤ sickFree`, where runs step over off days through adjacent sick days (cap 60). Since migration `SickLeaveNeedsApproval` the live rules have `sickFree = 0`, so all sick leave needs approval unless HR raises it.
 
 **Statuses and transitions:**
 
