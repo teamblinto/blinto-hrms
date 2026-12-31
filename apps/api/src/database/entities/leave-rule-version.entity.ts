@@ -10,6 +10,7 @@ export class LeaveRuleVersionEntity {
   @Column({ type: 'int', unique: true })
   version!: number;
 
+  /** Versions from before January 2027 also hold `entitlement` and `sickFree`, now unused. */
   @Column({ type: 'jsonb' })
   rules!: LeaveRules;
 

@@ -1,4 +1,5 @@
 import { range, typeLabel, wd } from '@repo/domain';
+import { UNPAID_LEAVE, UNPAID_LEAVE_NAME } from '@repo/types';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 
 import type { DialogRouteProps } from '@/app/dialog-url';
@@ -6,10 +7,11 @@ import { Button } from '@/design/button';
 import { Call } from '@/design/call';
 import { Chip } from '@/design/chip';
 import { Dialog } from '@/design/dialog';
+import { FileLink } from '@/design/file-viewer';
 import { useToast } from '@/design/toast-context';
 import { ApiError } from '@/lib/api-client';
 
-import { useLeavePreview, useSubmitLeave } from './api';
+import { useLeaveOverview, useLeavePreview, useSubmitLeave } from './api';
 import { leaveFormStore, useLeaveFormSnapshot } from './form-store';
 
 const PART = { FULL: 'Full day', AM: 'First half', PM: 'Second half' } as const;
@@ -31,12 +33,16 @@ export default function LeaveSummaryDialog({
       from: d?.from ?? null,
       to: d?.to ?? null,
       urgency: d?.urgency ?? 'REGULAR',
+      hasAttachment: !!d?.attachment,
     },
     ready,
   );
+  const types = useLeaveOverview('me').data?.types;
   const s = preview.data?.summary;
-  if (!d?.type || !d.from || !d.to || !s) return null;
+  if (!d?.type || !d.from || !d.to || !s || !types) return null;
   const { type, from, to } = d;
+  const name =
+    type === UNPAID_LEAVE ? UNPAID_LEAVE_NAME : (types.find((t) => t.type === type)?.name ?? type);
   const days = s.breakdown;
   const edit = (
     <Link className="link" to={pathname}>
@@ -49,11 +55,7 @@ export default function LeaveSummaryDialog({
       const res = await submit.mutateAsync({ ...d, type, from, to });
       leaveFormStore.clear();
       void navigate('/leaves');
-      toast(
-        res.autoApproved
-          ? 'Sick leave recorded. No approval needed.'
-          : `Request sent to ${res.sentTo}`,
-      );
+      toast(`Request sent to ${res.sentTo}`);
     } catch (cause) {
       toast(cause instanceof ApiError ? cause.message : String(cause));
       onClose();
@@ -78,7 +80,7 @@ export default function LeaveSummaryDialog({
       <div className="stack sum">
         <div className="sumtop">
           <div>
-            <b>{typeLabel(type)}</b>
+            <b>{typeLabel(name)}</b>
             <span>
               {range({ from, to, half: d.half })}
               {d.urgency === 'EMERGENCY'
@@ -120,16 +122,12 @@ export default function LeaveSummaryDialog({
             <p>{d.handover}</p>
           </section>
         ) : null}
-        {d.certificate ? (
-          <section>
-            <h3>Medical certificate {edit}</h3>
-            <p>{d.certificate.name}</p>
-          </section>
-        ) : null}
         {d.attachment ? (
           <section>
             <h3>Attachment {edit}</h3>
-            <p>{d.attachment.name}</p>
+            <p>
+              {d.attachment.name} <FileLink file={d.attachment} />
+            </p>
           </section>
         ) : null}
         {s.checks.length ? (

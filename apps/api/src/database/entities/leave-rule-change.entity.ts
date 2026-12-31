@@ -22,6 +22,10 @@ export class LeaveRuleChangeEntity {
   @Column({ type: 'varchar', length: 12, nullable: true })
   employmentType!: EmploymentType | null;
 
+  /** The leave category this line is about; null = a rule. */
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  categoryCode!: string | null;
+
   @Column({ type: 'boolean' })
   isNote!: boolean;
 

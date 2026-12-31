@@ -2,9 +2,8 @@ import type { IsoDate, LeaveScoreValue } from '@repo/types';
 
 import { dayLabel, paidDays, period } from '../format';
 import { daysBetween, workingDays } from '../time';
-import { isBalanceType, openingOf, yearTotal } from './balance';
-import { monthName, monthsOf, needsCert, noticeFor, sickCertText, unpaidDays } from './checks';
-import { reqDays } from './days';
+import { monthName, monthsOf, needsCert, noticeFor, sickCertText, trialUnpaidDays } from './checks';
+import { leaveDays } from './days';
 import {
   appliedBefore,
   isLive,
@@ -13,20 +12,20 @@ import {
   personOf,
   requestsOf,
   trialPeriodAt,
-  yearOf,
 } from './world';
 
 /**
  * Scored policy breaks (home.js:22-36): rules the employee controls, judged with the rules the
  * request was decided under and only against requests applied before it. Team overlap is not
- * a break.
+ * a break, and neither is going over a balance: those days move to the next balance or become
+ * leave without pay.
  */
 export function policyBreaks(world: LeaveWorld, r: LeaveReq): string[] {
   const ru = r.rules ?? world.rules;
   const p = personOf(world, r.userId);
   const tt = trialPeriodAt(p, r.from);
   const out: string[] = [];
-  const n = reqDays(r, world.holidays);
+  const n = leaveDays(world, r);
   const need = tt && r.type === 'CASUAL' ? 0 : noticeFor(ru, r.type);
   const notice = daysBetween(r.appliedOn ?? world.today, r.from);
   const before = requestsOf(world, r.userId).filter(
@@ -66,23 +65,11 @@ export function policyBreaks(world: LeaveWorld, r: LeaveReq): string[] {
     out.push(`No medical certificate. ${sickCertText(ru.sickCert)}`);
   }
   if (tt) {
-    const u = unpaidDays(world, r, tt, ru);
+    const u = trialUnpaidDays(world, r, tt, ru);
     if (u)
       out.push(
         `${dayLabel(u)} over the ${paidDays(ru.trial[tt.type])} for the ${period(tt.type)} period.`,
       );
-    return out;
-  }
-  if (isBalanceType(r.type)) {
-    const year = yearOf(r.from);
-    const total = yearTotal(world, p, year, r.type, ru);
-    const used =
-      (openingOf(world, p.id, year, r.type)?.openingUsedDays ?? 0) +
-      before
-        .filter((q) => q.from.slice(0, 4) === r.from.slice(0, 4))
-        .reduce((x, q) => x + reqDays(q, world.holidays), 0);
-    if (total && used + n > total)
-      out.push(`${dayLabel(used + n - total)} over the yearly balance.`);
   }
 
   return out;
@@ -100,14 +87,14 @@ export const scoredRequests = (
       r.status !== 'WITHDRAWN' && r.appliedOn !== null && r.appliedOn >= from && r.appliedOn <= to,
   );
 
-/** Leave score (home.js:38-41): share of the year's requests that followed policy. */
+/** Leave score (home.js): share of the year's requests that followed policy, 100 before any. */
 export function leaveScore(world: LeaveWorld, userId: string, year: number): LeaveScoreValue {
   const reqs = scoredRequests(world, userId, `${String(year)}-01-01`, `${String(year)}-12-31`);
   const broke = reqs.filter((r) => !r.excused && policyBreaks(world, r).length > 0).length;
   const good = reqs.length - broke;
 
   return {
-    score: reqs.length ? Math.round((good / reqs.length) * 100) : null,
+    score: reqs.length ? Math.round((good / reqs.length) * 100) : 100,
     good,
     broke,
     total: reqs.length,

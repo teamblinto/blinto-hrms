@@ -1,29 +1,39 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  adjustmentPair,
   balance,
+  canHave,
   carryOf,
+  categorySummary,
+  categoryWho,
   checks,
   daysInside,
   diffRules,
   goodToKnow,
   hasChanges,
+  leaveDays,
   type LeaveOpening,
   type LeavePerson,
   leavePreview,
   type LeaveReq,
   leaveScore,
   type LeaveWorld,
-  noApproval,
+  needsCert,
   notCounted,
   policyBreaks,
   reqDays,
   ruleChangeLines,
   ruleLines,
   rulesConfirmText,
+  servedMonths,
+  splitOf,
+  splitText,
   statusText,
   teamAvailability,
   trialPeriodAt,
+  typesFor,
+  unpaidDays,
   validateRules,
 } from '.';
 import { FIXTURE } from './prototype.fixture';
@@ -38,6 +48,8 @@ function world(over: Partial<LeaveWorld> = {}): LeaveWorld {
     people: new Map((clone(FIXTURE.people) as LeavePerson[]).map((p) => [p.id, p])),
     requests: clone(FIXTURE.requests) as LeaveReq[],
     openings: [],
+    categories: clone(FIXTURE.categories) as LeaveWorld['categories'],
+    adjustments: clone(FIXTURE.adjustments) as LeaveWorld['adjustments'],
     ...over,
   };
 }
@@ -69,7 +81,7 @@ describe('prototype parity (data.js fixture, oracle outputs)', () => {
     expect(
       Object.fromEntries(
         rows.map((r) => [
-          r.type[0] + r.type.slice(1).toLowerCase(),
+          r.type,
           {
             total: r.total,
             used: r.used,
@@ -83,6 +95,19 @@ describe('prototype parity (data.js fixture, oracle outputs)', () => {
     ).toEqual(expected);
   });
 
+  it.each(Object.keys(FIXTURE.expect.splits))('split, days and unpaid days (%s)', (id) => {
+    const k = id as keyof typeof FIXTURE.expect.splits;
+    expect(splitText(W, req(id))).toBe(FIXTURE.expect.splits[k]);
+    expect(leaveDays(W, req(id))).toBe(FIXTURE.expect.days[k]);
+    expect(unpaidDays(W, req(id))).toBe(FIXTURE.expect.unpaid[k]);
+  });
+
+  it.each(Object.keys(FIXTURE.expect.types))('typesFor(%s)', (id) => {
+    expect(typesFor(W, W.people.get(id)!).map((x) => x.type)).toEqual(
+      FIXTURE.expect.types[id as keyof typeof FIXTURE.expect.types],
+    );
+  });
+
   it.each(Object.keys(FIXTURE.expect.scores))('leaveScore(%s)', (id) => {
     expect(leaveScore(W, id, 2026)).toEqual(
       FIXTURE.expect.scores[id as keyof typeof FIXTURE.expect.scores],
@@ -91,45 +116,41 @@ describe('prototype parity (data.js fixture, oracle outputs)', () => {
 
   it.each(FIXTURE.expect.drafts.map((d, i) => [i, d] as const))('draft %i', (_, d) => {
     const draft = d.draft as unknown as LeaveReq;
-    const p = leavePreview(W, { ...draft, userId: draft.userId });
-    const cells = d.check.cells.map(([, v, label]) => [label, v]);
-    const ours = p.strip
-      ? [
-          [p.strip.daysSelected === 1 ? 'Day selected' : 'Days selected', p.strip.daysSelected],
-          [p.strip.weekendDays === 1 ? 'Weekend day' : 'Weekend days', p.strip.weekendDays],
-          [
-            p.strip.publicHolidays === 1 ? 'Public holiday' : 'Public holidays',
-            p.strip.publicHolidays,
-          ],
-          [
-            p.strip.leaveDays === 1 || p.strip.leaveDays === 0.5 ? 'Leave day' : 'Leave days',
-            p.strip.leaveDays,
-          ],
-          ...(p.strip.daysWithoutPay
-            ? [
-                [
-                  p.strip.daysWithoutPay === 1 || p.strip.daysWithoutPay === 0.5
-                    ? 'Day without pay'
-                    : 'Days without pay',
-                  p.strip.daysWithoutPay,
-                ],
-              ]
-            : []),
-          ...(p.strip.leftAfter === null ? [] : [[p.strip.leftAfterLabel, p.strip.leftAfter]]),
-        ]
-      : [];
+    const p = leavePreview(W, { ...draft, hasAttachment: draft.hasCertificate });
+    const word = (n: number, one: string, many: string): string =>
+      n === 1 || n === 0.5 ? one : many;
+    const s = p.strip!;
+    const ours = [
+      [s.daysSelected === 1 ? 'Day selected' : 'Days selected', s.daysSelected],
+      ...(s.weekendDays === null
+        ? []
+        : [[s.weekendDays === 1 ? 'Weekend day' : 'Weekend days', s.weekendDays]]),
+      ...(s.publicHolidays === null
+        ? []
+        : [[s.publicHolidays === 1 ? 'Public holiday' : 'Public holidays', s.publicHolidays]]),
+      [word(s.leaveDays, 'Leave day', 'Leave days'), s.leaveDays],
+      ...(s.daysWithoutPay
+        ? [[word(s.daysWithoutPay, 'Day without pay', 'Days without pay'), s.daysWithoutPay]]
+        : []),
+      ...(s.leftAfter === null ? [] : [[s.leftAfterLabel, s.leftAfter]]),
+    ];
 
-    expect(ours).toEqual(cells);
-    expect(p.holidaysNote).toBe(d.check.note);
-    expect(p.calls).toEqual(asCalls(d.check.calls));
-    expect(p.autoApproved).toBe(d.noApproval);
-    expect(noApproval(W, draft)).toBe(d.noApproval);
+    expect(ours).toEqual(d.cells);
+    expect(p.holidaysNote).toBe(d.notes[0] ?? '');
+    expect(p.calls).toEqual(asCalls(d.calls));
     expect(checks(W, draft)).toEqual(asCalls(d.checks));
-    expect(notCounted(draft, W.holidays)).toBe(d.notCounted);
+    expect(splitOf(W, draft)).toEqual(d.split);
+    expect(splitText(W, draft)).toBe(d.splitText);
+    expect(unpaidDays(W, draft)).toBe(d.unpaid);
+    expect(needsCert(draft, W, W.rules)).toBe(d.needsCert);
+    expect(leaveDays(W, draft)).toBe(d.days);
+    expect(notCounted(W, draft)).toBe(d.notCounted);
     expect(p.summary?.notCounted).toBe(d.notCounted);
   });
+});
 
-  it.each(Object.keys(FIXTURE.expect.availability))('teamAvailability(%s)', (id) => {
+describe('team availability', () => {
+  it.each(Object.keys(FIXTURE.expect.availability))('matches the prototype (%s)', (id) => {
     const e = FIXTURE.expect.availability[id as keyof typeof FIXTURE.expect.availability];
     const a = teamAvailability(W, req(id));
     const chip = { ON_LEAVE: 'On leave', PENDING: 'Leave pending', AVAILABLE: 'Available' };
@@ -152,36 +173,30 @@ describe('day counting', () => {
     expect(reqDays({ from: '2026-12-19', to: '2026-12-20' }, hol)).toBe(0);
   });
 
+  const w = { categories: FIXTURE.categories as LeaveWorld['categories'], holidays: hol };
+  const annual = (from: string, to: string, half: 'AM' | null = null) => ({
+    type: 'ANNUAL',
+    from,
+    to,
+    half,
+  });
+
   it('explains weekends and holidays', () => {
-    expect(notCounted({ from: '2026-12-14', to: '2026-12-20' }, hol)).toBe(
+    expect(notCounted(w, annual('2026-12-14', '2026-12-20'))).toBe(
       'Victory Day (Dec 16) is a public holiday and is not counted. 2 weekend days are not counted.',
     );
-    expect(notCounted({ from: '2026-12-19', to: '2026-12-19' }, hol)).toBe(
-      '1 weekend day is not counted.',
-    );
-    expect(notCounted({ from: '2026-12-14', to: '2026-12-15' }, hol)).toBe('');
+    expect(notCounted(w, annual('2026-12-19', '2026-12-19'))).toBe('1 weekend day is not counted.');
+    expect(notCounted(w, annual('2026-12-14', '2026-12-15'))).toBe('');
   });
 
   it('counts the part of a request inside a month', () => {
-    expect(
-      daysInside({ from: '2026-11-27', to: '2026-12-02' }, '2026-12-01', '2026-12-31', hol),
-    ).toBe(2);
-    expect(
-      daysInside(
-        { from: '2026-11-30', to: '2026-11-30', half: 'AM' },
-        '2026-12-01',
-        '2026-12-31',
-        hol,
-      ),
-    ).toBe(0);
-    expect(
-      daysInside(
-        { from: '2026-12-01', to: '2026-12-01', half: 'AM' },
-        '2026-12-01',
-        '2026-12-31',
-        hol,
-      ),
-    ).toBe(0.5);
+    const dec = ['2026-12-01', '2026-12-31'] as const;
+    expect(daysInside(w, annual('2026-11-27', '2026-12-02'), ...dec)).toBe(2);
+    expect(daysInside(w, annual('2026-11-30', '2026-11-30', 'AM'), ...dec)).toBe(0);
+    expect(daysInside(w, annual('2026-12-01', '2026-12-01', 'AM'), ...dec)).toBe(0.5);
+    expect(daysInside(w, { type: 'MATERNITY', from: '2026-12-10', to: '2027-02-01' }, ...dec)).toBe(
+      22,
+    );
   });
 });
 
@@ -198,6 +213,7 @@ describe('balances (D4, D5)', () => {
 
   it('uses the 2026 opening figures and carried days', () => {
     const w = world({
+      adjustments: [],
       openings: [
         opening({ entitledDays: 18, openingUsedDays: 3 }),
         opening({ year: 2027, carriedDays: 6 }),
@@ -218,15 +234,30 @@ describe('balances (D4, D5)', () => {
   });
 
   it('floors left at zero and reports days over', () => {
-    const w = world({ openings: [opening({ entitledDays: 4 })] });
+    const w = world({ openings: [opening({ entitledDays: 4, openingUsedDays: 5 })] });
     expect(balance(w, 'p01', 2026).rows[0]).toMatchObject({ total: 4, used: 5, left: 0, over: 1 });
+  });
+
+  it('days a balance does not cover become leave without pay, not days over', () => {
+    const w = world({ openings: [opening({ entitledDays: 4 })] });
+    expect(balance(w, 'p01', 2026).rows[0]).toMatchObject({ total: 4, used: 4, left: 0, over: 0 });
   });
 
   it('trial staff have one casual row counted from the start of the trial', () => {
     const b = balance(W, 'p16', 2026);
     expect(b.kind).toBe('TRIAL');
     expect(b.rows).toEqual([
-      { type: 'CASUAL', total: 3, used: 2, booked: 0, pending: 0, left: 1, over: 0 },
+      {
+        type: 'CASUAL',
+        name: 'Casual',
+        carried: 0,
+        total: 3,
+        used: 2,
+        booked: 0,
+        pending: 0,
+        left: 1,
+        over: 0,
+      },
     ]);
     const later = world();
     later.people.get('p16')!.employmentTypeSince = '2026-11-01';
@@ -251,59 +282,174 @@ describe('balances (D4, D5)', () => {
   });
 });
 
-describe('auto-approval (noApproval)', () => {
-  const sick = (from: string, to = from, extra: Partial<LeaveReq> = {}): LeaveReq => ({
-    id: null,
-    userId: 'p11',
-    type: 'SICK',
-    from,
-    to,
-    half: null,
-    urgency: 'REGULAR',
-    status: 'DRAFT',
-    appliedOn: null,
-    seq: '',
-    hasCertificate: false,
-    excused: false,
-    rules: null,
-    ...extra,
+describe("a person's own days (entitle.js)", () => {
+  const change = (o: Partial<LeaveWorld['adjustments'][number]>) => ({
+    id: 'a1',
+    userId: 'p02',
+    type: 'ANNUAL',
+    before: 14,
+    after: 16,
+    startsOn: '2026-11-01',
+    employmentType: 'FULL_TIME' as const,
+    removed: false,
+    ...o,
+  });
+  const annual = (adjustments: LeaveWorld['adjustments'], year = 2026) =>
+    balance(world({ adjustments }), 'p02', year).rows.find((r) => r.type === 'ANNUAL')?.total;
+
+  it('adds the difference, so a later policy change still reaches the person', () => {
+    expect(annual([change({})])).toBe(16);
+    const w = world({ adjustments: [change({})] });
+    w.categories.find((c) => c.code === 'ANNUAL')!.days = 20;
+    expect(balance(w, 'p02', 2026).rows[0]?.total).toBe(22);
   });
 
-  it('a single sick day needs no approval', () => {
-    expect(noApproval(W, sick('2026-11-25'))).toBe(true);
+  it('ignores removed and planned changes, and ones made for another employment type', () => {
+    expect(annual([change({ removed: true })])).toBe(14);
+    expect(annual([change({ startsOn: '2027-01-01' })])).toBe(14);
+    expect(annual([change({ startsOn: '2027-01-01' })], 2027)).toBe(16);
+    expect(annual([change({ employmentType: 'PROBATION' })])).toBe(14);
   });
 
-  it('days next to another sick leave count together, across a weekend', () => {
-    // p11 has sick leave on Mon 2026-11-16; Fri 2026-11-13 is adjacent over the weekend.
-    expect(noApproval(W, sick('2026-11-13'))).toBe(false);
-    expect(noApproval(W, sick('2026-11-17'))).toBe(false);
-    expect(noApproval(W, sick('2026-11-18'))).toBe(true);
-    expect(noApproval(W, sick('2026-11-16'))).toBe(false); // already covered
+  it('shows a planned change against the days on the day it starts', () => {
+    const planned = change({ id: 'a2', before: 14, after: 16, startsOn: '2027-01-01' });
+    const w = world({ adjustments: [change({ after: 15 }), planned] });
+    expect(adjustmentPair(w, planned)).toEqual([15, 17]);
+    expect(adjustmentPair(w, { ...planned, removed: true })).toEqual([14, 16]);
+  });
+});
+
+describe('leave categories (entitle.js)', () => {
+  it('counts full months of service', () => {
+    expect(servedMonths('2026-05-24', '2026-11-24')).toBe(6);
+    expect(servedMonths('2026-05-25', '2026-11-24')).toBe(5);
+    expect(servedMonths('2024-11-24', '2026-11-24')).toBe(24);
   });
 
-  it('respects sickFree, the balance and the type', () => {
-    const generous = world();
-    generous.rules.sickFree = 2;
-    expect(noApproval(generous, sick('2026-11-13'))).toBe(true);
-    expect(noApproval(W, sick('2026-11-25', '2026-11-26'))).toBe(false);
-    expect(noApproval(W, sick('2026-11-25', '2026-11-25', { type: 'CASUAL' }))).toBe(false);
-    expect(
-      noApproval(
-        world({
-          openings: [
-            {
-              userId: 'p11',
-              year: 2026,
-              type: 'SICK',
-              entitledDays: 1,
-              openingUsedDays: 0,
-              carriedDays: 0,
-            },
-          ],
-        }),
-        sick('2026-11-25'),
-      ),
-    ).toBe(false);
+  it('checks service, employment type, who HR added, and whether it is on', () => {
+    const w = world();
+    const p = w.people.get('p02')!;
+    const study = {
+      ...w.categories[0]!,
+      code: 'STUDY',
+      name: 'Study',
+      core: false,
+      monthsOfService: 12,
+    };
+    expect(canHave(w, { ...p, joinedOn: '2025-11-24' }, study)).toBe(true);
+    expect(canHave(w, { ...p, joinedOn: '2025-11-25' }, study)).toBe(false);
+    expect(canHave(w, p, { ...study, active: false })).toBe(false);
+    expect(canHave(w, p, { ...study, assignedOnly: true })).toBe(false);
+    expect(canHave(w, { ...p, categories: ['STUDY'] }, { ...study, assignedOnly: true })).toBe(
+      true,
+    );
+    expect(canHave(w, { ...p, employmentType: 'INTERN' }, study)).toBe(false);
+  });
+
+  it('describes a category', () => {
+    const [annual, , , maternity] = world().categories;
+    expect(categorySummary(annual!)).toBe('14 days every year');
+    expect(categorySummary(maternity!)).toBe('120 days each time, every calendar day counts');
+    expect(categoryWho(maternity!, 2)).toBe('Only people HR adds (2)');
+    expect(categoryWho({ ...annual!, monthsOfService: 1 }, 0)).toBe('Full time, after 1 month');
+  });
+
+  it('a yearly category HR adds only uses its own balance', () => {
+    const w = world();
+    (w.categories as LeaveWorld['categories'][number][]).push({
+      ...w.categories[0]!,
+      code: 'STUDY',
+      name: 'Study',
+      days: 2,
+      core: false,
+    });
+    const r: LeaveReq = {
+      ...req('h3'),
+      id: null,
+      userId: 'p02',
+      type: 'STUDY',
+      status: 'DRAFT',
+      from: '2026-12-07',
+      to: '2026-12-09',
+    };
+    expect(splitOf(w, r)).toEqual({ STUDY: 2, UNPAID: 1 });
+    expect(splitText(w, r)).toBe('Paid from 2 study, 1 without pay');
+  });
+});
+
+describe('days another leave took', () => {
+  it('lower the annual days carried to the next year', () => {
+    const w = world({
+      openings: [
+        {
+          userId: 'p02',
+          year: 2026,
+          type: 'SICK',
+          entitledDays: 0,
+          openingUsedDays: 0,
+          carriedDays: 0,
+        },
+        {
+          userId: 'p02',
+          year: 2026,
+          type: 'CASUAL',
+          entitledDays: 0,
+          openingUsedDays: 0,
+          carriedDays: 0,
+        },
+      ],
+    });
+    const before = carryOf(w, 'p02', 2026);
+    const sick: LeaveReq = {
+      ...req('h3'),
+      id: 'x9',
+      userId: 'p02',
+      type: 'SICK',
+      status: 'APPROVED',
+      from: '2026-11-17',
+      to: '2026-11-18',
+      half: null,
+      seq: '9999',
+    };
+    const after = { ...w, requests: [...w.requests, sick] };
+    expect(splitText(after, sick)).toBe('Paid from 2 annual');
+    expect(carryOf(after, 'p02', 2026)).toBe(before - 2);
+  });
+
+  it('leaves the years before the rule started as people saw them', () => {
+    const sick: LeaveReq = {
+      ...req('h3'),
+      id: 'over',
+      userId: 'p02',
+      type: 'SICK',
+      from: '2026-11-02',
+      to: '2026-11-30',
+      half: null,
+      status: 'APPROVED',
+    };
+    const w = {
+      requests: [...W.requests.filter((r) => r.userId !== 'p02'), sick],
+      openings: [
+        {
+          userId: 'p02',
+          year: 2026,
+          type: 'CASUAL',
+          entitledDays: 0,
+          openingUsedDays: 0,
+          carriedDays: 0,
+        },
+      ],
+    };
+    const row = (x: LeaveWorld, type: string) =>
+      balance(x, 'p02', 2026).rows.find((b) => b.type === type)!;
+    const old = world({ ...w, coverFromYear: 2027 });
+    expect(row(old, 'SICK').over).toBeGreaterThan(0);
+    expect(row(old, 'ANNUAL').used).toBe(0);
+    expect(splitText(old, sick)).toBe('');
+    expect(carryOf(old, 'p02', 2026)).toBeGreaterThan(carryOf(world(w), 'p02', 2026));
+    // From its first year on, the next balance pays.
+    expect(row(world({ ...w, coverFromYear: 2026 }), 'SICK').over).toBe(0);
+    expect(row(world({ ...w, coverFromYear: 2026 }), 'ANNUAL').used).toBeGreaterThan(0);
   });
 });
 
@@ -334,37 +480,23 @@ describe('policy breaks', () => {
     expect(policyBreaks(w, r)).toEqual(['1 day over the 3 paid days for the probation period.']);
   });
 
-  it('flags a missing medical certificate and the yearly balance', () => {
+  it('flags a missing medical certificate, but not going over a balance', () => {
     const w = world();
     const r: LeaveReq = {
       ...req('h3'),
       id: 'x2',
       from: '2026-11-25',
-      to: '2026-11-26',
+      to: '2026-11-27',
       appliedOn: '2026-11-25',
       seq: '9999',
+      hasCertificate: false,
     };
     (w.requests as LeaveReq[]).push(r);
     expect(policyBreaks(w, r)).toEqual([
-      'No medical certificate. 2 or more sick days in a row need a medical certificate.',
+      'No medical certificate. 3 or more sick days in a row need a medical certificate.',
     ]);
     expect(policyBreaks(w, { ...r, hasCertificate: true })).toEqual([]);
-    const tight = world({
-      openings: [
-        {
-          userId: 'p01',
-          year: 2026,
-          type: 'SICK',
-          entitledDays: 3,
-          openingUsedDays: 0,
-          carriedDays: 0,
-        },
-      ],
-    });
-    (tight.requests as LeaveReq[]).push({ ...r, hasCertificate: true });
-    expect(policyBreaks(tight, { ...r, hasCertificate: true })).toEqual([
-      '1 day over the yearly balance.',
-    ]);
+    expect(policyBreaks(w, { ...r, to: '2026-12-31', hasCertificate: true })).toEqual([]);
   });
 
   it('an excused break does not lower the score', () => {
@@ -392,12 +524,12 @@ describe('leave rules', () => {
     expect(
       validateRules({
         ...rules,
-        sickFree: 1.5,
-        entitlement: { ...rules.entitlement, ANNUAL: 400 },
+        sickCert: 1.5,
+        trial: { ...rules.trial, INTERN: 400 },
       }),
     ).toEqual({
-      ftANNUAL: 'Enter 0 to 365, in half day steps.',
-      sickFree: 'Enter a whole number from 0 to 365.',
+      trINTERN: 'Enter 0 to 365, in half day steps.',
+      sickCert: 'Enter a whole number from 0 to 365.',
     });
     expect(
       validateRules({ ...rules, maxCasualPerMonth: 2.5, trial: { PROBATION: 0.25, INTERN: 3 } }),
@@ -407,17 +539,18 @@ describe('leave rules', () => {
   });
 
   it('diffs fields and notes into the change log and confirm text', () => {
-    const next = { ...clone(rules), sickCert: 3, maxCasualPerMonth: 2.5 };
+    const next = { ...clone(rules), sickCert: 4, maxCasualPerMonth: 2.5 };
     const d = diffRules(rules, ['Old note'], next, ['  New note ', '']);
     expect(hasChanges(d)).toBe(true);
     expect(rulesConfirmText(d)).toBe(
-      'Sick leave: medical certificate needed from: 2 to 3. Casual leave in a month: 2 to 2.5. Good to know notes change. Leave balances update now. Leave that is already decided does not change.',
+      'Sick leave: medical certificate needed from: 3 to 4. Casual leave in a month: 2 to 2.5. Good to know notes change. Leave balances update now. Leave that is already decided does not change.',
     );
+    expect(rulesConfirmText(d, '2027-02-01')).toContain('Starts on Feb 1, 2027.');
     expect(ruleChangeLines(d)).toEqual([
       {
         rule: 'Sick leave: medical certificate needed from',
-        before: '2',
-        after: '3',
+        before: '3',
+        after: '4',
         employmentType: null,
         isNote: false,
       },
@@ -448,18 +581,16 @@ describe('leave rules', () => {
 
   it('writes the policy lines from the rules', () => {
     expect(ruleLines(rules, false, 'HR')).toEqual([
-      '1 day of sick leave does not need any approval.',
-      '2 or more sick days in a row need a medical certificate.',
+      '3 or more sick days in a row need a medical certificate.',
       'Weekends and public holidays are not counted.',
-      'A request outside these rules is not blocked. HR reviews it.',
+      'A request outside the other rules is not blocked. HR reviews it.',
     ]);
-    expect(goodToKnow({ ...rules, sickFree: 3, sickCert: 1 }, ['Note.'], true, 'Admin')).toEqual([
-      'Up to 3 days off for sickness in a row do not need any approval.',
+    expect(goodToKnow({ ...rules, sickCert: 1 }, ['Note.'], true, 'Admin')).toEqual([
       'Sick leave needs a medical certificate.',
       'Weekends and public holidays are not counted.',
-      'A request outside these rules is not blocked. Admin reviews it. Days over your paid leave are normally without pay.',
+      'A request outside the other rules is not blocked. Admin reviews it. Days over your paid leave are normally without pay.',
       'Note.',
     ]);
-    expect(ruleLines({ sickFree: 0, sickCert: 0 }, false, 'HR')).toHaveLength(2);
+    expect(ruleLines({ sickCert: 0 }, false, 'HR')).toHaveLength(2);
   });
 });

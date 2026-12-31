@@ -1,12 +1,12 @@
 import type { Half, IsoDate, LeavePreview, LeaveType, PolicyCall, Urgency } from '@repo/types';
 
-import { dayLabel, leaveTypeName, md } from '../format';
+import { md } from '../format';
 import { eachDay, isWeekend, workingDays } from '../time';
-import { noApproval } from './auto-approval';
-import { balance, balanceRow } from './balance';
-import { checks, needsCert, sickFreeText, unpaidDays } from './checks';
-import { notCounted, reqDays } from './days';
-import { currentTrial, type LeaveReq, type LeaveWorld, personOf, trialOf, yearOf } from './world';
+import { balance, balanceRow, splitOf, splitText } from './balance';
+import { everyDay, typeName } from './categories';
+import { checks, needsCert, unpaidDays } from './checks';
+import { leaveDays, notCounted } from './days';
+import { type LeaveReq, type LeaveWorld, personOf, trialOf, yearOf } from './world';
 
 export interface LeaveForm {
   userId: string;
@@ -15,6 +15,7 @@ export interface LeaveForm {
   from: IsoDate | null;
   to: IsoDate | null;
   urgency: Urgency;
+  hasAttachment?: boolean;
 }
 
 /** The form as an unsaved request applied today. */
@@ -32,7 +33,7 @@ export const formRequest = (
   status: 'DRAFT',
   appliedOn: world.today,
   seq: '',
-  hasCertificate: false,
+  hasCertificate: d.hasAttachment ?? false,
   excused: false,
   rules: null,
 });
@@ -50,7 +51,6 @@ export function leavePreview(world: LeaveWorld, d: LeaveForm): Preview {
     calls: [],
     needsCertificate: false,
     hasDatesWarning: false,
-    autoApproved: false,
     summary: null,
   };
   if (!d.from && !d.to) return empty;
@@ -79,58 +79,50 @@ export function leavePreview(world: LeaveWorld, d: LeaveForm): Preview {
   const days = eachDay(d.from, to);
   const hol = days.filter((x) => world.holidays.has(x));
   const wk = days.filter((x) => !world.holidays.has(x) && isWeekend(x)).length;
-  const span = { from: d.from, to, half: d.half };
-  const n = reqDays(span, world.holidays);
+  const span = { type: d.type, from: d.from, to, half: d.half };
+  const n = leaveDays(world, span);
   const r = d.type ? formRequest(world, { ...d, type: d.type, from: d.from, to }) : null;
   const b = d.type ? balanceRow(balance(world, p.id, yearOf(d.from)), d.type) : undefined;
   const avail = b ? b.left - b.pending : 0;
-  const unpaid = r ? unpaidDays(world, r, currentTrial(p), world.rules) : 0;
-  const over = !!b && !tr && n > avail;
-  const auto = r ? noApproval(world, r) : false;
-
-  const calls: PolicyCall[] = [];
-  if (!n)
-    calls.push({
-      kind: 'bad',
-      text: 'All selected dates are weekends or public holidays. Choose at least one working day.',
-    });
-  if (over && b && d.type) {
-    calls.push({
-      kind: 'bad',
-      text: `You selected ${dayLabel(n)}, but only ${dayLabel(Math.max(0, avail))} of ${leaveTypeName(d.type).toLowerCase()} leave ${avail === 1 ? 'is' : 'are'} available${b.pending ? `. Another ${dayLabel(b.pending)} ${b.pending === 1 ? 'is' : 'are'} pending` : ''}.`,
-    });
-  }
-  if (auto) calls.push({ kind: 'ok', text: sickFreeText(world.rules.sickFree, d.type !== 'SICK') });
+  const every = everyDay(world, d.type);
+  const taken = r && !tr ? (splitOf(world, r)[r.type] ?? 0) : n;
   const all = r ? checks(world, r) : [];
-  if (n && r) calls.push(...all.filter((c) => c.kind !== 'bad'));
+  const calls: PolicyCall[] = n
+    ? all.filter((c) => c.kind !== 'bad')
+    : [
+        {
+          kind: 'bad',
+          text: 'All selected dates are weekends or public holidays. Choose at least one working day.',
+        },
+      ];
 
   return {
     strip: {
       daysSelected: days.length,
-      weekendDays: wk,
-      publicHolidays: hol.length,
+      weekendDays: every ? null : wk,
+      publicHolidays: every ? null : hol.length,
       leaveDays: n,
-      daysWithoutPay: unpaid,
-      leftAfter: b ? (tr ? Math.max(0, avail - n) : avail - n) : null,
+      daysWithoutPay: r ? unpaidDays(world, r) : 0,
+      leftAfter: b ? Math.max(0, avail - taken) : null,
       leftAfterLabel:
-        b && d.type ? (tr ? 'Paid left after' : `${leaveTypeName(d.type)} left after`) : '',
-      overBalance: over,
+        b && d.type ? (tr ? 'Paid left after' : `${typeName(world, d.type)} left after`) : '',
     },
-    holidaysNote: hol.length
-      ? `Not counted: ${hol.map((x) => `${world.holidays.get(x) ?? ''} (${md(x)})`).join(', ')}.`
-      : '',
+    holidaysNote: every
+      ? 'Every calendar day counts for this leave.'
+      : hol.length
+        ? `Not counted: ${hol.map((x) => `${world.holidays.get(x) ?? ''} (${md(x)})`).join(', ')}.`
+        : '',
     calls,
     needsCertificate: !!r && (r.type === 'SICK' || !!tr) && needsCert(r, world, world.rules),
     hasDatesWarning: calls.some((c) => c.kind === 'warn' || c.kind === 'bad'),
-    autoApproved: auto,
     summary: r
       ? {
           days: n,
-          breakdown: workingDays(d.from, to, world.holidays).map((date) => ({
-            date,
-            part: d.half ?? ('FULL' as const),
-          })),
-          notCounted: notCounted(span, world.holidays),
+          splitText: splitText(world, r),
+          breakdown: (every ? eachDay(d.from, to) : workingDays(d.from, to, world.holidays)).map(
+            (date) => ({ date, part: d.half ?? ('FULL' as const) }),
+          ),
+          notCounted: notCounted(world, span),
           checks: all,
         }
       : null,

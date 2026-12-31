@@ -17,18 +17,28 @@ export const queryKeys = {
   departments: ['departments'],
   attendance: ['attendance'],
   leave: ['leave'],
+  onboarding: ['onboarding'],
   calendar: ['calendar'],
   notifications: ['notifications'],
   navCounts: ['navCounts'],
 } as const satisfies Record<string, QueryKey>;
 
-export type MutationDomain = 'attendance' | 'leave' | 'people' | 'calendar' | 'holidays';
+export type MutationDomain =
+  'attendance' | 'leave' | 'people' | 'calendar' | 'holidays' | 'onboarding';
 
 /** What each domain's mutations make stale, besides notifications and nav counts. */
 const STALE_AFTER: Record<MutationDomain, readonly QueryKey[]> = {
   attendance: [queryKeys.attendance],
   leave: [queryKeys.leave, queryKeys.calendar],
-  people: [queryKeys.people, queryKeys.departments, queryKeys.session],
+  people: [
+    queryKeys.people,
+    queryKeys.departments,
+    queryKeys.session,
+    queryKeys.onboarding,
+    queryKeys.calendar,
+  ],
+  // The session says whether the HRMS is open for a new employee.
+  onboarding: [queryKeys.onboarding, queryKeys.session],
   calendar: [queryKeys.calendar],
   // Holidays change leave day counts, balances and scores, and attendance working days.
   holidays: [queryKeys.calendar, queryKeys.leave, queryKeys.attendance],

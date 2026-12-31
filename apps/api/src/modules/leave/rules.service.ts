@@ -10,7 +10,7 @@ import {
   MAX_NOTE_LENGTH,
   MAX_NOTES,
   RULE_FIELDS,
-  ruleChangeLines,
+  rulesSaid,
   validateRules,
 } from '@repo/domain';
 import {
@@ -25,12 +25,19 @@ import { DataSource, type EntityManager, In } from 'typeorm';
 import { lockPerson } from '../../common/locks';
 import { FORBIDDEN } from '../../common/actor';
 import { businessDate } from '../../common/time/business-date';
-import { LeaveRuleChangeEntity, LeaveRuleVersionEntity, UserEntity } from '../../database/entities';
+import {
+  LeaveRuleChangeEntity,
+  LeaveScheduledChangeEntity,
+  UserEntity,
+} from '../../database/entities';
 import { AuditService } from '../audit/audit.service';
 import { DirectoryService, fullNameOf } from '../core/directory.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
+import { CategoriesService } from './categories.service';
 import type { SaveLeaveRulesDto } from './dto/leave.dto';
 import { invalid } from './leave-tx';
+import { publishRules } from './publish-rules';
+import { ScheduledChangesService } from './scheduled-changes.service';
 import { currentVersion } from './world.service';
 
 /** Reads every RULE_FIELDS value from untrusted input (NaN when missing). */
@@ -56,6 +63,8 @@ export class RulesService {
     private readonly directory: DirectoryService,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
+    private readonly categories: CategoriesService,
+    private readonly scheduled: ScheduledChangesService,
   ) {}
 
   async view(actor: Actor): Promise<LeaveRulesView> {
@@ -75,6 +84,8 @@ export class RulesService {
       changes: canManage(actor) ? await this.changes(manager) : [],
       peopleCounts,
       canEdit: canEditLeaveRules(actor),
+      categories: canManage(actor) ? await this.categories.list(manager) : [],
+      scheduled: canManage(actor) ? await this.scheduled.list(manager) : [],
     };
   }
 
@@ -92,31 +103,39 @@ export class RulesService {
       }
       if (Object.keys(errors).length) throw invalid(errors);
 
+      const startsOn = dto.startsOn ?? null;
+      if (startsOn !== null && startsOn <= (await this.settings.today()))
+        throw invalid({ startsOn: 'Choose a date after today.' });
+
       const diff = diffRules(current.rules, current.notes, rules, notes);
       if (!hasChanges(diff)) return;
-
-      const version = await manager.getRepository(LeaveRuleVersionEntity).save(
-        manager.getRepository(LeaveRuleVersionEntity).create({
-          version: current.version + 1,
-          rules,
-          notes,
-          createdById: actor.id,
-        }),
-      );
-      const at = Date.now();
-      // Staggered by a millisecond so the log keeps the prototype's newest-first order.
-      await manager.getRepository(LeaveRuleChangeEntity).insert(
-        ruleChangeLines(diff).map((line, i) => ({
-          versionId: version.id,
-          rule: line.rule,
-          beforeText: line.before,
-          afterText: line.after,
-          employmentType: line.employmentType,
-          isNote: line.isNote,
-          changedById: actor.id,
-          changedAt: new Date(at + i),
-        })),
-      );
+      if (startsOn !== null) {
+        const only = [...new Set(diff.fields.map((x) => x.field.employmentType))];
+        const row = await manager.getRepository(LeaveScheduledChangeEntity).save({
+          kind: 'RULES' as const,
+          payload: {
+            fields: Object.fromEntries(diff.fields.map((x) => [x.field.key, x.after])),
+            notes: diff.notesChanged ? notes : null,
+          },
+          text: rulesSaid(diff) || 'Good to know notes change',
+          employmentType: !diff.notesChanged && only.length === 1 ? (only[0] ?? null) : null,
+          startsOn,
+          setById: actor.id,
+        });
+        await this.audit.record(
+          {
+            actorUserId: actor.id,
+            action: 'LEAVE_CHANGE_SCHEDULED',
+            entityType: 'leave_scheduled_change',
+            entityId: row.id,
+            newValues: { text: row.text, startsOn },
+          },
+          manager,
+        );
+        return;
+      }
+      const version = await publishRules(manager, current, rules, notes, actor.id);
+      if (!version) return;
       await this.audit.record(
         {
           actorUserId: actor.id,
@@ -143,7 +162,12 @@ export class RulesService {
     manager: EntityManager,
     versionIds?: string[],
   ): Promise<
-    { versionId: string; employmentType: EmploymentType | null; change: LeaveRuleChange }[]
+    {
+      versionId: string;
+      employmentType: EmploymentType | null;
+      categoryCode: string | null;
+      change: LeaveRuleChange;
+    }[]
   > {
     const rows = await manager.getRepository(LeaveRuleChangeEntity).find({
       where: versionIds ? { versionId: In(versionIds) } : {},
@@ -163,6 +187,7 @@ export class RulesService {
       return {
         versionId: r.versionId,
         employmentType: r.employmentType,
+        categoryCode: r.categoryCode,
         change: {
           id: r.id,
           rule: r.rule,

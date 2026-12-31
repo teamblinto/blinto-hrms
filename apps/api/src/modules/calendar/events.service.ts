@@ -7,7 +7,7 @@ import {
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { type Actor, canManage, canManageEvents, clock, toMinutes } from '@repo/domain';
 import type { CalendarEvent, IsoDate } from '@repo/types';
-import { DataSource, Repository, type SelectQueryBuilder } from 'typeorm';
+import { DataSource, IsNull, Repository, type SelectQueryBuilder } from 'typeorm';
 
 import { FORBIDDEN, NOT_FOUND } from '../../common/actor';
 import { CompanyEventEntity } from '../../database/entities';
@@ -38,13 +38,22 @@ export function toCalendarEvent(
     timeText: timeText(row.startTime, row.endTime),
     placeText: row.location ?? 'To be confirmed',
     audienceText:
-      row.visibilityScope === 'DEPARTMENT' && departmentName ? departmentName : 'All departments',
+      row.visibilityScope === 'LEADS'
+        ? 'Department leads'
+        : row.visibilityScope === 'DEPARTMENT' && departmentName
+          ? departmentName
+          : 'All departments',
     description: row.description,
     canEdit,
+    startTime: row.startTime ? toMinutes(row.startTime) : null,
+    endTime: row.endTime ? toMinutes(row.endTime) : null,
+    place: row.location,
+    audience: row.visibilityScope,
+    departmentId: row.departmentId,
   };
 }
 
-/** Company events: visibility, create and edit (SPEC §7.17, D9). No delete (DB-only). */
+/** Company events: who sees them, create, edit and delete (SPEC §7.17). */
 @Injectable()
 export class EventsService {
   constructor(
@@ -54,14 +63,18 @@ export class EventsService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Not cancelled; department-scoped (V1) events only for that department and `canManage`. */
+  /** Not deleted; events for leads or one department only for them and `canManage`. */
   private visible(actor: Actor): SelectQueryBuilder<CompanyEventEntity> {
     const query = this.events.createQueryBuilder('e').where('e.cancelled_at IS NULL');
 
     if (!canManage(actor)) {
-      query.andWhere("(e.visibility_scope = 'ALL' OR e.department_id = :dept)", {
-        dept: actor.departmentId,
-      });
+      query.andWhere(
+        `(e.visibility_scope = 'ALL'
+          OR (e.visibility_scope = 'LEADS' AND CAST(:leads AS uuid) IS NOT NULL)
+          OR e.department_id IN (CAST(:dept AS uuid), CAST(:leads AS uuid))
+          OR e.department_id IN (SELECT department_id FROM user_departments WHERE user_id = :me))`,
+        { dept: actor.departmentId, leads: actor.leadsDepartmentId, me: actor.id },
+      );
     }
 
     return query;
@@ -112,11 +125,7 @@ export class EventsService {
           startDate: dto.startDate,
           endDate: dto.endDate,
           description: dto.description ?? null,
-          startTime: null,
-          endTime: null,
-          location: null,
-          visibilityScope: 'ALL',
-          departmentId: null,
+          ...detailsOf(dto),
           createdById: actor.id,
         }),
       );
@@ -151,6 +160,7 @@ export class EventsService {
         startDate: dto.startDate,
         endDate: dto.endDate,
         description: dto.description ?? null,
+        ...detailsOf(dto),
       });
       const after = fieldsOf(row);
       const changed = Object.keys(after).filter(
@@ -175,6 +185,26 @@ export class EventsService {
     return this.get(actor, id);
   }
 
+  /** The event leaves everyone's calendar; the row stays for the records. */
+  async remove(actor: Actor, id: string): Promise<void> {
+    if (!canManageEvents(actor)) throw new ForbiddenException(FORBIDDEN);
+    await this.dataSource.transaction(async (manager) => {
+      const done = await manager
+        .getRepository(CompanyEventEntity)
+        .update({ id, cancelledAt: IsNull() }, { cancelledAt: new Date() });
+      if (!done.affected) throw new NotFoundException(NOT_FOUND);
+      await this.audit.record(
+        {
+          actorUserId: actor.id,
+          action: 'EVENT_DELETED',
+          entityType: 'company_event',
+          entityId: id,
+        },
+        manager,
+      );
+    });
+  }
+
   private assertCanSave(actor: Actor, dto: SaveEventDto): void {
     if (!canManageEvents(actor)) throw new ForbiddenException(FORBIDDEN);
     if (dto.endDate < dto.startDate) {
@@ -184,8 +214,36 @@ export class EventsService {
         details: { endDate: [END_BEFORE_START] },
       });
     }
+    const details: Record<string, string> = {};
+    const { startTime = null, endTime = null } = dto;
+    if (startTime !== null && endTime === null) details.endTime = 'Enter when it ends.';
+    if (startTime === null && endTime !== null) details.startTime = 'Enter when it starts.';
+    if (startTime !== null && endTime !== null && endTime <= startTime)
+      details.endTime = 'End time must be after the start time.';
+    if (dto.audience === 'DEPARTMENT' && !dto.departmentId)
+      details.departmentId = 'Choose a department.';
+    const [message] = Object.values(details);
+    if (message)
+      throw new BadRequestException({
+        code: 'VALIDATION_FAILED',
+        message,
+        details: Object.fromEntries(Object.entries(details).map(([k, v]) => [k, [v]])),
+      });
   }
 }
+
+const time = (m: number | null | undefined): string | null =>
+  m === null || m === undefined
+    ? null
+    : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}:00`;
+
+const detailsOf = (dto: SaveEventDto) => ({
+  startTime: time(dto.startTime),
+  endTime: time(dto.endTime),
+  location: dto.place ?? null,
+  visibilityScope: dto.audience,
+  departmentId: dto.audience === 'DEPARTMENT' ? dto.departmentId : null,
+});
 
 const fieldsOf = (row: CompanyEventEntity) => ({
   title: row.title,
@@ -193,4 +251,9 @@ const fieldsOf = (row: CompanyEventEntity) => ({
   startDate: row.startDate,
   endDate: row.endDate,
   description: row.description,
+  startTime: row.startTime,
+  endTime: row.endTime,
+  location: row.location,
+  visibilityScope: row.visibilityScope,
+  departmentId: row.departmentId,
 });

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { canAssignLeads, finalBy, fmt } from '@repo/domain';
-import { EMPLOYMENT_TYPES, type MemberDetail } from '@repo/types';
+import { EMPLOYMENT_TYPES, type MemberDetail, ROLES } from '@repo/types';
 import { useRef } from 'react';
 import { Controller, type FieldPath, useForm, useWatch } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -19,18 +19,32 @@ import { Select } from '@/design/select';
 import { useToast } from '@/design/toast-context';
 import { useActor } from '@/features/auth';
 import { useLeaveRules } from '@/features/leave';
+import { useOnboardingSetup } from '@/features/onboarding';
 import { ApiError } from '@/lib/api-client';
 import { useToday } from '@/lib/clock';
 
-import { useCreateMember, useMember, useUpdateMember } from './api';
+import { useCreateMember, useMember, useNextCode, useUpdateMember } from './api';
 import { useDepartments } from './index';
-import { defaultEnd, endLabel, TYPE_LABEL, TYPES, typeHelp } from './people-text';
+import { OffboardingCard } from './offboarding';
+import { ACCESS_LABEL, defaultEnd, endLabel, TYPE_LABEL, TYPES, typeHelp } from './people-text';
 
 const END_AFTER_JOIN = 'End date must be after the joining date.';
+
+/** `BLT-0018`: letters, a dash and a number (people.js `CODE_RE`). */
+const CODE = /^[A-Za-z]{2,5}-\d{3,6}$/;
+/** The checklist that fits the job. */
+const MATCH = 'MATCH';
 
 const schema = z
   .object({
     fullName: z.string().trim().min(1, MESSAGES.required),
+    employeeCode: z
+      .string()
+      .trim()
+      .min(1, MESSAGES.required)
+      .regex(CODE, 'Use letters, a dash and a number, like BLT-0018.'),
+    role: z.enum(ROLES),
+    checklist: z.string(),
     email: z.string().trim().min(1, MESSAGES.required).email(MESSAGES.email),
     phone: z.string(),
     jobTitle: z.string().trim().min(1, MESSAGES.required),
@@ -51,6 +65,8 @@ const schema = z
 type MemberForm = z.infer<typeof schema>;
 const FIELDS = [
   'fullName',
+  'employeeCode',
+  'role',
   'email',
   'phone',
   'jobTitle',
@@ -64,8 +80,9 @@ const FIELDS = [
 export default function MemberFormPage(): React.JSX.Element | null {
   const { id } = useParams();
   const member = useMember(id);
+  const next = useNextCode(!id);
 
-  if (!id) return <MemberForm />;
+  if (!id) return next.isPending ? null : <MemberForm code={next.data?.code ?? ''} />;
   if (member.isPending) return null;
   if (!member.data) {
     return (
@@ -90,13 +107,14 @@ export default function MemberFormPage(): React.JSX.Element | null {
   return <MemberForm p={member.data} />;
 }
 
-function MemberForm({ p }: { p?: MemberDetail }): React.JSX.Element {
+function MemberForm({ p, code = '' }: { p?: MemberDetail; code?: string }): React.JSX.Element {
   const actor = useActor();
   const today = useToday();
   const toast = useToast();
   const navigate = useNavigate();
   const { data: departments = [] } = useDepartments();
   const { data: rules } = useLeaveRules();
+  const { data: setup } = useOnboardingSetup(!p);
   const create = useCreateMember();
   const update = useUpdateMember(p?.id ?? '');
   const owner = p?.role === 'OWNER';
@@ -116,7 +134,10 @@ function MemberForm({ p }: { p?: MemberDetail }): React.JSX.Element {
   } = useForm<MemberForm>({
     resolver: zodResolver(schema),
     defaultValues: {
-      fullName: p?.fullName ?? '',
+      fullName: p?.legalName ?? '',
+      employeeCode: p?.employeeCode ?? code,
+      role: p?.role ?? 'EMPLOYEE',
+      checklist: MATCH,
       email: p?.email ?? '',
       phone: p?.phone ?? '',
       jobTitle: p?.jobTitle ?? '',
@@ -150,6 +171,7 @@ function MemberForm({ p }: { p?: MemberDetail }): React.JSX.Element {
       phone: v.phone.trim() || null,
       jobTitle: v.jobTitle.trim(),
       departmentId: v.departmentId,
+      employeeCode: v.employeeCode.trim().toUpperCase(),
       employmentType: v.employmentType,
       joinedOn: v.joinedOn,
       trialEndsOn: v.employmentType === 'FULL_TIME' ? null : v.trialEndsOn,
@@ -157,10 +179,19 @@ function MemberForm({ p }: { p?: MemberDetail }): React.JSX.Element {
     try {
       if (p) {
         // The server ignores employment fields when they are locked (self, owner).
-        await update.mutateAsync(body);
+        await update.mutateAsync({
+          ...body,
+          ...(p.accessChoices.length && v.role !== p.role ? { role: v.role } : {}),
+        });
         toast('Changes saved');
       } else {
-        await create.mutateAsync(body);
+        // The suggested ID may be taken by now; left as it is, the server gives the next free one.
+        const { employeeCode, ...rest } = body;
+        await create.mutateAsync({
+          ...rest,
+          ...(employeeCode === code ? {} : { employeeCode }),
+          onboardingTemplateId: v.checklist === MATCH ? null : v.checklist,
+        });
         toast(`${body.fullName} added to the team`);
       }
       void navigate('/workforce');
@@ -186,8 +217,17 @@ function MemberForm({ p }: { p?: MemberDetail }): React.JSX.Element {
       <form className="stack pform" noValidate onSubmit={(e) => void submit(e)}>
         <Card title="Personal details">
           <div className="body form">
-            <Field label="Full name" full error={errors.fullName?.message}>
+            <Field label="Full name" error={errors.fullName?.message}>
               <Input required {...register('fullName')} />
+            </Field>
+            <Field
+              label="Employee ID"
+              error={errors.employeeCode?.message}
+              help={
+                p ? undefined : 'Next free number. Change it to match an existing ID if needed.'
+              }
+            >
+              <Input required placeholder="BLT-0000" {...register('employeeCode')} />
             </Field>
             <Field label="Work email" error={errors.email?.message}>
               <Input type="email" required placeholder="name@company.com" {...register('email')} />
@@ -202,6 +242,40 @@ function MemberForm({ p }: { p?: MemberDetail }): React.JSX.Element {
             <Field label="Job title" error={errors.jobTitle?.message}>
               <Input required {...register('jobTitle')} />
             </Field>
+            {!p ? null : p.accessChoices.length ? (
+              <Field
+                label="System access"
+                error={errors.role?.message}
+                help="HR and Admin can manage people, leave and attendance. Line managers come from department leads."
+              >
+                <Controller
+                  control={control}
+                  name="role"
+                  render={({ field }) => (
+                    <Select
+                      options={p.accessChoices.map((r) => ({ value: r, label: ACCESS_LABEL[r] }))}
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      name={field.name}
+                    />
+                  )}
+                />
+              </Field>
+            ) : (
+              <Field
+                label="System access"
+                help={
+                  owner
+                    ? undefined
+                    : p.id === actor.id
+                      ? 'You cannot change your own access.'
+                      : 'Admin or the Owner sets access.'
+                }
+              >
+                <Input value={ACCESS_LABEL[p.role]} readOnly />
+              </Field>
+            )}
             <Field
               label="Department"
               error={errors.departmentId?.message}
@@ -255,7 +329,7 @@ function MemberForm({ p }: { p?: MemberDetail }): React.JSX.Element {
                   ))}
                 </div>
                 <span className="help">
-                  {rules ? typeHelp(t, rules.rules) : ''}
+                  {rules ? typeHelp(t, rules) : ''}
                   {p && t !== p.employmentType
                     ? ` Changes from ${TYPE_LABEL[p.employmentType]} when you save.`
                     : ''}
@@ -319,6 +393,34 @@ function MemberForm({ p }: { p?: MemberDetail }): React.JSX.Element {
             </div>
           </Card>
         )}
+        {p ? null : (
+          <Card title="Onboarding">
+            <div className="body form">
+              <Field
+                label="Checklist"
+                help="They get their own copy. The HRMS opens after they fill in their information and finish this checklist."
+              >
+                <Controller
+                  control={control}
+                  name="checklist"
+                  render={({ field }) => (
+                    <Select
+                      options={[
+                        { value: MATCH, label: 'Match department and job title' },
+                        ...(setup?.templates ?? []).map((x) => ({ value: x.id, label: x.name })),
+                      ]}
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      name={field.name}
+                    />
+                  )}
+                />
+              </Field>
+            </div>
+          </Card>
+        )}
+        {p ? <OffboardingCard p={p} /> : null}
         <div className="actions-row">
           <Button href="/workforce">Cancel</Button>
           <Button cls="pri" type="submit" disabled={isSubmitting}>

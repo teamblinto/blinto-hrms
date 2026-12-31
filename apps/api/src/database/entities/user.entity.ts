@@ -4,6 +4,8 @@ import {
   CreateDateColumn,
   Entity,
   JoinColumn,
+  JoinTable,
+  ManyToMany,
   ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
@@ -75,6 +77,36 @@ export class UserEntity {
 
   @Column({ type: 'uuid', nullable: true })
   avatarFileId!: string | null;
+
+  /** Other departments this person works in, besides the main one. */
+  @ManyToMany(() => DepartmentEntity)
+  @JoinTable({
+    name: 'user_departments',
+    joinColumn: { name: 'user_id' },
+    inverseJoinColumn: { name: 'department_id' },
+  })
+  otherDepartments?: DepartmentEntity[];
+
+  /** What colleagues call this person; shown instead of the full name. */
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  nickname!: string | null;
+
+  /** A new employee who has not finished the first day items; the HRMS stays closed for them. */
+  @Column({ type: 'boolean', default: false })
+  firstDayLock!: boolean;
+
+  /** Offboarding: sign-in stops after this day. */
+  @Column({ type: 'date', nullable: true })
+  lastWorkingDay!: string | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  offboardNote!: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  offboardedAt!: Date | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  offboardedById!: string | null;
 
   @Column({ type: 'boolean', default: false })
   mustChangePassword!: boolean;

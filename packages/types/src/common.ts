@@ -9,6 +9,11 @@ export const EMPLOYMENT_TYPES = ['FULL_TIME', 'PROBATION', 'INTERN'] as const;
 export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 
 /** Everything a list row, avatar or picker needs about a person. */
+export interface DepartmentRef {
+  id: string;
+  name: string;
+}
+
 export interface PersonRef {
   id: string;
   employeeCode: string; // 'BLT-####' (4+ digits), shown as "Employee ID"
@@ -21,6 +26,7 @@ export interface PersonRef {
   departmentName: string | null;
   avatarFileId: string | null; // GET /api/v1/files/:id ; null → initials avatar
   joinedOn: IsoDate;
+  otherDepartments?: DepartmentRef[]; // besides the main one; left out when none
 }
 
 export interface ApiErrorResponse {

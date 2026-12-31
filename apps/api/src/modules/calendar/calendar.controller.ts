@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type {
+  OkResponse,
   CalendarEvent,
   CalendarMonth,
   Holiday,
@@ -99,5 +100,14 @@ export class CalendarController {
     @Body() dto: SaveEventDto,
   ): Promise<CalendarEvent> {
     return this.events.update(user, id, dto);
+  }
+
+  @Delete('events/:id')
+  async remove(
+    @CurrentUser() user: UserPrincipal,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<OkResponse> {
+    await this.events.remove(user, id);
+    return { ok: true };
   }
 }

@@ -6,22 +6,30 @@ import type { IconName } from '@/design/icons';
 /** The prototype's page keys (first hash segment), used for counts and `aria-current`. */
 export type PageKey =
   | 'dashboard'
+  | 'inbox'
   | 'attendance'
   | 'teamattendance'
   | 'team'
   | 'leaves'
   | 'calendar'
   | 'workforce'
+  | 'onboarding'
+  | 'information'
+  | 'reading'
   | 'profile';
 
 export const PATH: Record<PageKey, string> = {
   dashboard: '/dashboard',
+  inbox: '/inbox',
   attendance: '/attendance',
   teamattendance: '/team-attendance',
   team: '/team',
   leaves: '/leaves',
   calendar: '/calendar',
   workforce: '/workforce',
+  onboarding: '/onboarding',
+  information: '/information',
+  reading: '/reading',
   profile: '/profile',
 };
 
@@ -33,35 +41,45 @@ export interface NavItem {
 
 const item = (key: PageKey, label: string, icon: IconName): NavItem => ({ key, label, icon });
 const DASHBOARD = item('dashboard', 'Dashboard', 'home');
+const INBOX = item('inbox', 'Inbox', 'inbox');
 const MY_ATTENDANCE = item('attendance', 'My Attendance', 'timesheet');
 const TEAM_ATTENDANCE = item('teamattendance', 'Team attendance', 'team');
 const MY_LEAVE = item('leaves', 'My Leave', 'leave');
 const CALENDAR = item('calendar', 'Calendar', 'event');
+const ONBOARDING = item('onboarding', 'Onboarding', 'tasks');
 
-/** Sidebar items (`navFor`, app.js:9; SPEC §6.2). */
-export function navFor(a: Actor): NavItem[] {
+/**
+ * Sidebar items (`navFor`, app.js:9; SPEC §6.2). Employees see Onboarding only until the HRMS
+ * opens for them (`first`); a later item opens from its Inbox message.
+ */
+export function navFor(a: Actor, first = false): NavItem[] {
+  const own = first ? [ONBOARDING] : [];
   const leave = canApplyLeave(a) ? [MY_LEAVE] : [];
   if (canManage(a))
     return [
       DASHBOARD,
+      INBOX,
       MY_ATTENDANCE,
       TEAM_ATTENDANCE,
       item('team', 'Leave management', 'managed'),
       ...leave,
       CALENDAR,
-      item('workforce', 'Team members', 'team'),
+      item('workforce', 'Team members', 'department'),
+      ONBOARDING,
     ];
   if (isLead(a))
     return [
       DASHBOARD,
+      INBOX,
       MY_ATTENDANCE,
       TEAM_ATTENDANCE,
       item('team', 'Team leave', 'managed'),
       ...leave,
       CALENDAR,
+      ...own,
     ];
 
-  return [DASHBOARD, MY_ATTENDANCE, ...leave, CALENDAR];
+  return [DASHBOARD, INBOX, MY_ATTENDANCE, ...leave, CALENDAR, ...own];
 }
 
 export interface TabItem {
@@ -80,17 +98,17 @@ const tab = (key: PageKey, label: string, icon: IconName): TabItem => ({
 /** Phone tab bar (`bottomBar`, mobile.js:38-41). Apply lives on My Leave as a phone-only button. */
 export function tabsFor(a: Actor): TabItem[] {
   const home = tab('dashboard', 'Dashboard', 'home');
+  const inbox = tab('inbox', 'Inbox', 'inbox');
   const att = tab('attendance', 'Attendance', 'timesheet');
   const mine = tab('leaves', 'My Leave', 'leave');
   const cal = tab('calendar', 'Calendar', 'event');
   const requests = tab('team', 'Requests', 'managed');
   // The Owner, and system accounts that cannot apply, get no My Leave (app.js:27).
-  if (a.role === 'OWNER' || !canApplyLeave(a))
-    return [home, att, requests, cal, tab('workforce', 'Team', 'team')];
-  if (canManage(a)) return [home, att, requests, { ...cal, label: 'Events' }];
-  if (isLead(a)) return [home, att, tab('team', 'Team leave', 'managed'), mine];
+  if (a.role === 'OWNER' || !canApplyLeave(a)) return [home, inbox, att, requests, cal];
+  if (canManage(a)) return [home, inbox, att, requests, { ...cal, label: 'Events' }];
+  if (isLead(a)) return [home, inbox, att, tab('team', 'Team leave', 'managed'), mine];
 
-  return [home, att, mine, cal];
+  return [home, inbox, att, mine, cal];
 }
 
 const ROLE_LABEL = { HR: 'Human Resources', ADMIN: 'Admin', OWNER: 'Owner' } as const;
@@ -113,13 +131,18 @@ export function pageOf(pathname: string): PageKey | null {
   return hit ? hit[0] : null;
 }
 
-/** Page title for `document.title`: the nav label, else "My Leave" or "Profile" (app.js:27-28). */
+const TITLE: Partial<Record<PageKey, string>> = {
+  leaves: 'My Leave',
+  onboarding: 'Onboarding',
+  information: 'Your information',
+  reading: 'Your first day',
+};
+
+/** Page title for `document.title`: the nav label, else its own, else "Profile" (app.js:27-28). */
 export function titleFor(pathname: string, a: Actor): string {
   const page = pageOf(pathname);
 
-  return (
-    navFor(a).find((n) => n.key === page)?.label ?? (page === 'leaves' ? 'My Leave' : 'Profile')
-  );
+  return navFor(a).find((n) => n.key === page)?.label ?? (page && TITLE[page]) ?? 'Profile';
 }
 
 /** Screens with their own bottom action bar hide the tab bar (`ownActions`, mobile.js:44). */

@@ -142,7 +142,12 @@ export class LeaveRequestsController {
     @Param('id', uuid) id: string,
     @Body() dto: DecideLeaveDto,
   ): Promise<LeaveRequestItem> {
-    return this.decisions.approve(actorOf(req), id, dto.note ?? null);
+    return this.decisions.approve(
+      actorOf(req),
+      id,
+      dto.note ?? null,
+      dto.handoverConfirmed === true,
+    );
   }
 
   @Post('requests/:id/reject')

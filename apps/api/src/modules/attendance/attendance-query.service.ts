@@ -1,20 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Actor } from '@repo/domain';
-import type {
-  AttendanceDay,
-  CorrectionRow,
-  IsoDate,
-  Minutes,
-  OfficeTime,
-  PersonRef,
-} from '@repo/types';
+import type { AttendanceDay, CorrectionRow, IsoDate, OfficeTime } from '@repo/types';
 import { In, MoreThanOrEqual, Repository } from 'typeorm';
 
 import { NOT_FOUND } from '../../common/actor';
 import { businessDate } from '../../common/time/business-date';
-import { AttendanceCorrectionEntity, AttendanceRecordEntity } from '../../database/entities';
-import { DirectoryService, personRef } from '../core/directory.service';
+import { AttendanceCorrectionEntity } from '../../database/entities';
+import { DirectoryService } from '../core/directory.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { ClockService } from './clock.service';
 import { CorrectionsService } from './corrections.service';
@@ -30,8 +23,6 @@ const DAY_MS = 86_400_000;
 @Injectable()
 export class AttendanceQueryService {
   constructor(
-    @InjectRepository(AttendanceRecordEntity)
-    private readonly records: Repository<AttendanceRecordEntity>,
     @InjectRepository(AttendanceCorrectionEntity)
     private readonly corrections: Repository<AttendanceCorrectionEntity>,
     private readonly settings: OrganizationSettingsService,
@@ -48,32 +39,6 @@ export class AttendanceQueryService {
     if (!user) throw new NotFoundException(NOT_FOUND);
 
     return (await this.clock.todayOf(user, null)).day;
-  }
-
-  /** Clock-in/out minutes today for every active staff member (no times reach the wire here). */
-  async clockEventsToday(): Promise<
-    { person: PersonRef; inAt: Minutes | null; outAt: Minutes | null }[]
-  > {
-    const today = await this.settings.today();
-    const staff = await this.directory.activeStaff(today);
-    const rows = staff.length
-      ? await this.records.find({
-          where: { userId: In(staff.map((u) => u.id)), attendanceDate: today },
-        })
-      : [];
-    const byUser = new Map(rows.map((r) => [r.userId, r]));
-
-    return Promise.all(
-      staff.map(async (u) => {
-        const r = byUser.get(u.id);
-
-        return {
-          person: personRef(u),
-          inAt: r?.clockInAt ? await this.settings.minutesOf(r.clockInAt) : null,
-          outAt: r?.clockOutAt ? await this.settings.minutesOf(r.clockOutAt) : null,
-        };
-      }),
-    );
   }
 
   /** PENDING corrections of active staff that `actor` can decide. */

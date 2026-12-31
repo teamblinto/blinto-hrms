@@ -12,7 +12,7 @@ import { useActor, useSession } from '@/features/auth';
 import { useLeaveOverview } from '@/features/leave';
 import { useNowMinutes, useToday } from '@/lib/clock';
 
-import { firstName } from './first-name';
+import { firstName } from '@/lib/first-name';
 
 function Tile({
   label,

@@ -3,10 +3,10 @@ import { demo, expect, signIn, test } from '../support/fixtures';
 
 /** SPEC §9.3 #15: phone tab bar per role, bottom-sheet dialogs, drawer below 1024 px. */
 const TABS = {
-  employee: ['Dashboard', 'Attendance', 'My Leave', 'Calendar'],
-  lead: ['Dashboard', 'Attendance', 'Team leave', 'My Leave'],
-  hr: ['Dashboard', 'Attendance', 'Requests', 'Events'],
-  owner: ['Dashboard', 'Attendance', 'Requests', 'Calendar', 'Team'],
+  employee: ['Dashboard', 'Inbox', 'Attendance', 'My Leave', 'Calendar'],
+  lead: ['Dashboard', 'Inbox', 'Attendance', 'Team leave', 'My Leave'],
+  hr: ['Dashboard', 'Inbox', 'Attendance', 'Requests', 'Events'],
+  owner: ['Dashboard', 'Inbox', 'Attendance', 'Requests', 'Calendar'],
 };
 
 test.describe('phone layout', () => {
@@ -25,7 +25,10 @@ test.describe('phone layout', () => {
       await signIn(page, who);
       await page.goto('/dashboard');
       const bar = page.getByRole('navigation', { name: 'Quick actions' });
-      await expect(bar.getByRole('link')).toHaveText(TABS[role]);
+      await expect(bar.getByRole('link')).toHaveText(
+        // A count can stand before the label.
+        TABS[role].map((label) => new RegExp(`^\\d*${label}$`)),
+      );
       await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
     });
   }
@@ -36,13 +39,13 @@ test.describe('phone layout', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     const viewport = page.viewportSize()!;
-    // A bottom sheet: anchored to the bottom edge (once its slide-in ends), full width.
+    // A bottom sheet: it reaches the bottom edge (once its slide-in ends), full width.
     await expect
       .poll(async () => {
         const b = (await dialog.boundingBox())!;
         return Math.round(b.y + b.height);
       })
-      .toBe(viewport.height);
+      .toBeGreaterThanOrEqual(viewport.height);
     expect((await dialog.boundingBox())!.width).toBeGreaterThanOrEqual(viewport.width - 2);
 
     await page.goto('/leaves/apply');

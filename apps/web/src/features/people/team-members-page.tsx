@@ -1,5 +1,5 @@
 import { canAddMember, canAssignLeads, fmt } from '@repo/domain';
-import type { EmploymentType, MemberListItem } from '@repo/types';
+import type { MemberListItem } from '@repo/types';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
@@ -15,6 +15,7 @@ import { Table } from '@/design/table';
 import { Who } from '@/design/who';
 import { useActor } from '@/features/auth';
 import { useToday } from '@/lib/clock';
+import { departmentNames } from '@/lib/departments';
 
 import { useMembers } from './api';
 import { useDepartments } from './index';
@@ -29,12 +30,13 @@ export default function TeamMembersPage(): React.JSX.Element {
   const { data: members = [] } = useMembers();
   const [f, setF] = useState<MemberFilters>({ q: '', dept: '', type: '' });
   const list = filterMembers(members, f);
-  const departments = [
-    ...new Set(members.map((p) => p.departmentName).filter((d): d is string => !!d)),
-  ];
+  const active = members.filter((p) => !p.former);
+  const of = f.type === 'FORMER' ? members.length - active.length : active.length;
 
   const employment = (p: MemberListItem) =>
-    p.role === 'OWNER' ? (
+    p.former ? (
+      <Chip kind="bad">{p.lastWorkingDay ? `Left ${fmt(p.lastWorkingDay)}` : 'Former member'}</Chip>
+    ) : p.role === 'OWNER' ? (
       <Chip kind="neutral">Owner</Chip>
     ) : (
       <>
@@ -77,7 +79,7 @@ export default function TeamMembersPage(): React.JSX.Element {
         filter
         label="Department"
         placeholder="All departments"
-        options={departments}
+        options={departmentNames(active)}
         value={f.dept}
         onChange={(dept) => {
           setF({ ...f, dept });
@@ -87,10 +89,13 @@ export default function TeamMembersPage(): React.JSX.Element {
         filter
         label="Employment type"
         placeholder="All types"
-        options={TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] }))}
+        options={[
+          ...TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] })),
+          { value: 'FORMER', label: 'Former members' },
+        ]}
         value={f.type}
         onChange={(type) => {
-          setF({ ...f, type: type as EmploymentType | '' });
+          setF({ ...f, type: type as MemberFilters['type'] });
         }}
       />
     </>
@@ -101,6 +106,11 @@ export default function TeamMembersPage(): React.JSX.Element {
     <div className="head wfhead">
       <h1>Team members</h1>
       <div className="right">
+        {dep && canAssignLeads(actor) ? (
+          <Button cls="pri" icon="plus" href="/workforce?d=dept&tab=depts">
+            Add department
+          </Button>
+        ) : null}
         {!dep && canAddMember(actor) ? (
           <Button cls="pri" icon="addperson" href="/workforce/new">
             Add team member
@@ -135,7 +145,7 @@ export default function TeamMembersPage(): React.JSX.Element {
     <>
       {head}
       <div className="pills">
-        <Pill label="Total" value={members.length} />
+        <Pill label="Total" value={active.length} />
         <Pill label="Full time" value={typeCount(members, 'FULL_TIME')} />
         <Pill label="Probation" value={typeCount(members, 'PROBATION')} />
         <Pill label="Intern" value={typeCount(members, 'INTERN')} />
@@ -164,7 +174,16 @@ export default function TeamMembersPage(): React.JSX.Element {
                 >
                   <Who person={p} sub={p.jobTitle} />
                 </Link>,
-                p.departmentName,
+                p.otherDepartments?.length ? (
+                  <div key="dept">
+                    {p.departmentName}
+                    <small className="also">
+                      Also {p.otherDepartments.map((d) => d.name).join(', ')}
+                    </small>
+                  </div>
+                ) : (
+                  p.departmentName
+                ),
                 p.lineManager?.fullName ?? 'None',
                 <div key="type">{employment(p)}</div>,
                 `${p.joinedOn > today ? 'Starts ' : ''}${fmt(p.joinedOn)}`,
@@ -184,7 +203,7 @@ export default function TeamMembersPage(): React.JSX.Element {
             empty="No matching team members"
           />
           <div className="foot">
-            Showing {list.length} of {members.length} team members
+            Showing {list.length} of {of} {f.type === 'FORMER' ? 'former' : 'team'} members
           </div>
         </Card>
       </div>
@@ -210,7 +229,7 @@ function LeadsCard(): React.JSX.Element {
           { label: 'Department' },
           { label: 'Lead' },
           { label: 'Team members' },
-          ...(canLead ? [{ label: 'Action', className: 'num', hidden: true }] : []),
+          { label: 'Action', className: 'num', hidden: true },
         ]}
         rows={departments.map((d) => ({
           key: d.id,
@@ -223,27 +242,26 @@ function LeadsCard(): React.JSX.Element {
                 No lead yet
               </Chip>
             ),
-            // The API count leaves out the lead; the prototype counts everyone in the department.
-            String(d.memberCount + (d.lead?.departmentId === d.id ? 1 : 0)),
-            ...(canLead
-              ? [
-                  d.leadCandidates.length ? (
-                    <span key="acts" className="acts">
-                      <Button
-                        cls="sm"
-                        href={dialog.href('lead', { id: d.id, tab: 'depts' })}
-                        aria-label={`${d.lead ? 'Change' : 'Assign'} lead for ${d.name}`}
-                      >
-                        {d.lead ? 'Change lead' : 'Assign lead'}
-                      </Button>
-                    </span>
-                  ) : (
-                    <span key="none" className="small">
-                      No other full time member
-                    </span>
-                  ),
-                ]
-              : []),
+            String(d.memberCount),
+            <span key="acts" className="acts">
+              <Button
+                cls="sm"
+                icon="addperson"
+                href={dialog.href('dmem', { id: d.id, tab: 'depts' })}
+                aria-label={`Members of ${d.name}`}
+              >
+                Members
+              </Button>
+              {canLead ? (
+                <Button
+                  cls="sm"
+                  href={dialog.href('lead', { id: d.id, tab: 'depts' })}
+                  aria-label={`${d.lead ? 'Change' : 'Assign'} lead for ${d.name}`}
+                >
+                  {d.lead ? 'Change lead' : 'Assign lead'}
+                </Button>
+              ) : null}
+            </span>,
           ],
         }))}
       />

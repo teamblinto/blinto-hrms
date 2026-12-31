@@ -35,9 +35,7 @@ export function attendanceScore(days: readonly DayRecord[], today: IsoDate): Sco
 /** My Attendance KPIs (attendance.js:33-36) and the overview counts (attendance.js:48-56). */
 export function monthKpis(days: readonly DayRecord[], today: IsoDate) {
   const withIn = days.filter((d) => d.clockIn !== null);
-  const full = withIn.filter(
-    (d) => !d.live && d.result !== 'HALF_DAY_LEAVE' && d.workedMinutes !== null,
-  );
+  const full = withIn.filter((d) => !d.live && !d.half && d.workedMinutes !== null);
   const score = attendanceScore(days, today);
 
   return {

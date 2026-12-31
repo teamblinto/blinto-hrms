@@ -1,4 +1,12 @@
-import { canEditLeaveRules, finalBy, fmt, goodToKnow, Period } from '@repo/domain';
+import {
+  canEditLeaveRules,
+  dayLabel,
+  finalBy,
+  fmt,
+  goodToKnow,
+  Period,
+  typeLabel,
+} from '@repo/domain';
 import { Link } from 'react-router-dom';
 
 import type { DialogRouteProps } from '@/app/dialog-url';
@@ -6,7 +14,7 @@ import { Dialog } from '@/design/dialog';
 import { useActor, useSession } from '@/features/auth';
 import { useToday } from '@/lib/clock';
 
-import { useLeaveRules } from './api';
+import { useLeaveOverview, useLeaveRules } from './api';
 
 const days = (n: number): string => (n === 1 ? '1 day' : `${String(n)} days`);
 
@@ -16,10 +24,11 @@ function Section({
   rows,
 }: {
   title: string;
-  at?: 'limits' | 'notes';
+  at?: 'cats' | 'limits' | 'notes';
   rows: [string, string][];
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const actor = useActor();
+  if (!rows.length) return null;
   return (
     <section>
       <h3>
@@ -55,7 +64,8 @@ export default function LeavePolicyDialog({ onClose }: DialogRouteProps): React.
   const actor = useActor();
   const today = useToday();
   const rules = useLeaveRules().data;
-  if (!rules) return null;
+  const o = useLeaveOverview('me').data;
+  if (!rules || !o) return null;
   const R = rules.rules;
   const tr = user.employmentType === 'FULL_TIME' ? null : user.employmentType;
   const fin = finalBy(user);
@@ -69,12 +79,29 @@ export default function LeavePolicyDialog({ onClose }: DialogRouteProps): React.
             title="Your leave"
             rows={[
               ['Leave type', 'Casual'],
-              ['Paid leave in total', days(R.trial[tr])],
+              ['Paid leave in total', days(o.balances[0]?.total ?? R.trial[tr])],
               ['For', 'Emergency or sickness'],
               [`${Period(tr)} ${ends < today ? 'ended' : 'ends'}`, ends ? fmt(ends) : ''],
             ]}
           />
-        ) : (
+        ) : null}
+        <Section
+          title="Leave you can take"
+          at="cats"
+          rows={[
+            ...(tr
+              ? []
+              : o.balances.map((b): [string, string] => [
+                  typeLabel(b.name),
+                  `${dayLabel(b.total - b.carried)} a year`,
+                ])),
+            ...o.events.map((e): [string, string] => [
+              typeLabel(e.name),
+              `${dayLabel(e.days)} each time`,
+            ]),
+          ]}
+        />
+        {tr ? null : (
           <>
             <Section
               title="Notice"
@@ -95,6 +122,13 @@ export default function LeavePolicyDialog({ onClose }: DialogRouteProps): React.
             />
           </>
         )}
+        <Section
+          title="Leave approval"
+          rows={[
+            ...(o.hasManagerStep ? [['First approval', 'Line manager'] as [string, string]] : []),
+            ['Final approval', fin],
+          ]}
+        />
         <section>
           <h3>
             Good to know

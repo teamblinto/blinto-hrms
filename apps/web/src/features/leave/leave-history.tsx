@@ -1,4 +1,4 @@
-import { dayLabel, finalBy, fmt, leaveTypeName, range, typeLabel } from '@repo/domain';
+import { dayLabel, finalBy, fmt, range, typeLabel } from '@repo/domain';
 import type { LeaveRequestItem, PersonRef } from '@repo/types';
 import { useState } from 'react';
 
@@ -13,19 +13,8 @@ import { errorText } from '@/lib/api-client';
 
 import { useLeaveHistory, useLeaveOverview, useRequestAction } from './api';
 import { FilterSelect, SearchBox } from './filters';
-import { BalanceRows, PolicyCellView, SickTag, StatusChip } from './parts';
+import { BalanceRows, PolicyCellView, SickTag, SplitNote, StatusChip } from './parts';
 import { decisionOf } from './text';
-
-const TYPES = [
-  'Annual',
-  'Casual',
-  'Sick',
-  'Maternity',
-  'Paternity',
-  'Bereavement',
-  'Wedding',
-  'Leave without pay',
-];
 
 /** Note column (leave.js:76). */
 function note(r: LeaveRequestItem, own: boolean): React.JSX.Element | string {
@@ -134,16 +123,15 @@ export function LeaveHistory({
   const own = p.id === me.id;
   const history = useLeaveHistory(p.id);
   const overview = useLeaveOverview(own ? 'me' : p.id);
-  const types = p.employmentType === 'FULL_TIME' ? TYPES : ['Casual'];
+  const types = (overview.data?.types ?? []).map((t) => t.name);
   const all = history.data ?? [];
   const years = [...new Set(all.map((r) => r.from.slice(0, 4)))].sort().reverse();
   const list = all.filter(
     (r) =>
       (!ly || r.from.startsWith(ly)) &&
-      (!lt || leaveTypeName(r.type) === lt) &&
+      (!lt || r.typeName === lt) &&
       (!st || r.statusText === st) &&
-      (!q ||
-        `${leaveTypeName(r.type)} ${r.reason} ${range(r)}`.toLowerCase().includes(q.toLowerCase())),
+      (!q || `${r.typeName} ${r.reason} ${range(r)}`.toLowerCase().includes(q.toLowerCase())),
   );
 
   return (
@@ -161,8 +149,7 @@ export function LeaveHistory({
               value={own ? '' : p.id}
               onChange={(x) => {
                 setLemp(x);
-                if (x && !team.find((y) => y.id === x && y.employmentType === 'FULL_TIME'))
-                  setLt('');
+                setLt('');
               }}
             />
           ) : null}
@@ -209,12 +196,15 @@ export function LeaveHistory({
             key: r.id,
             cells: [
               <>
-                <strong>{typeLabel(r.type)}</strong>
+                <strong>{typeLabel(r.typeName)}</strong>
                 <small>Applied {r.appliedOn ? fmt(r.appliedOn) : ''}</small>
                 <SickTag r={r} />
               </>,
               range(r),
-              r.half ? 'Half day' : dayLabel(r.days),
+              <>
+                {r.half ? 'Half day' : dayLabel(r.days)}
+                <SplitNote r={r} />
+              </>,
               <StatusChip key="s" status={r.status} text={r.statusText} />,
               <PolicyCellView
                 key="p"

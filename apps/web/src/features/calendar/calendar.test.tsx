@@ -36,6 +36,11 @@ const event = (over: Partial<CalendarEvent> = {}): CalendarEvent => ({
   audienceText: 'All departments',
   description: null,
   canEdit: false,
+  startTime: null,
+  endTime: null,
+  place: null,
+  audience: 'ALL',
+  departmentId: null,
   ...over,
 });
 
@@ -49,6 +54,8 @@ const month = (manage: boolean): CalendarMonth => ({
       id: 'l1',
       person: person('ana', 'Md Ana Rahman'),
       type: manage ? 'SICK' : null,
+      typeName: manage ? 'Sick' : null,
+      everyDay: false,
       from: '2026-12-04',
       to: '2026-12-07',
       half: null,
@@ -57,6 +64,8 @@ const month = (manage: boolean): CalendarMonth => ({
       id: 'l2',
       person: person('u-employee', 'Employee Person'),
       type: 'ANNUAL',
+      typeName: 'Annual',
+      everyDay: false,
       from: '2026-12-09',
       to: '2026-12-09',
       half: null,
@@ -243,8 +252,59 @@ describe('EventDialog', () => {
       startDate: '2026-12-14',
       endDate: '2026-12-15',
       description: 'Old',
+      startTime: null,
+      endTime: null,
+      place: null,
+      audience: 'ALL',
+      departmentId: null,
     });
     expect(await screen.findByText('Event saved')).toBeInTheDocument();
+  });
+
+  it('checks the time, sends place and audience, and can delete the event', async () => {
+    const day = { startDate: '2026-12-14', endDate: '2026-12-14' };
+    const fetchMock = stubApi({
+      ...routes(true),
+      '/departments': [{ id: 'd-design', name: 'Design', lead: null }],
+      '/calendar/events/e1': event({ canEdit: true, ...day, startTime: 600, endTime: 690 }),
+    });
+    const sent = (method: string) =>
+      fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === method);
+    renderWithApp(
+      <EventDialog d="event" params={new URLSearchParams({ id: 'e1' })} onClose={vi.fn()} />,
+      { user: makeUser({ role: 'HR' }), path: '/calendar?d=event&id=e1' },
+    );
+    const user = userEvent.setup();
+    const end = await screen.findByRole('combobox', { name: /^End time/ });
+    expect(screen.getByRole('combobox', { name: /^Start time/ })).toHaveValue('10:00 AM');
+    await user.clear(end);
+    await user.type(end, '9:00 AM');
+    await user.click(screen.getByRole('button', { name: 'Save event' }));
+    expect(await screen.findByText('End time must be after the start time.')).toBeInTheDocument();
+
+    await user.clear(end);
+    await user.type(end, '11:00 AM');
+    await user.type(screen.getByRole('textbox', { name: /^Place/ }), 'Room 2');
+    await user.click(screen.getByRole('button', { name: /^Visible to:/ }));
+    await user.click(await screen.findByRole('option', { name: 'Design' }));
+    await user.click(screen.getByRole('button', { name: 'Save event' }));
+    await waitFor(() => {
+      expect(sent('PATCH')).toBeDefined();
+    });
+    expect(JSON.parse((sent('PATCH')?.[1] as RequestInit).body as string)).toMatchObject({
+      startTime: 600,
+      endTime: 660,
+      place: 'Room 2',
+      audience: 'DEPARTMENT',
+      departmentId: 'd-design',
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(/This cannot be undone/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete event' }));
+    await waitFor(() => {
+      expect(sent('DELETE')).toBeDefined();
+    });
   });
 });
 

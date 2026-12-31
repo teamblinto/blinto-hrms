@@ -7,6 +7,7 @@ import { Who } from '@/design/who';
 import { useActor } from '@/features/auth';
 
 import { useLeaveQueue } from './api';
+import { SplitNote } from './parts';
 
 /**
  * Body of the dashboard card "Team leave waiting for you" (home.js:69-73): the requests waiting
@@ -33,7 +34,7 @@ export function TeamLeaveTable(): React.JSX.Element {
         cells: [
           <Who key="w" person={r.person} sub={r.person.jobTitle ?? ''} />,
           <>
-            {typeLabel(r.type)}
+            {typeLabel(r.typeName)}
             {r.urgency === 'EMERGENCY' ? (
               <>
                 {' '}
@@ -42,7 +43,10 @@ export function TeamLeaveTable(): React.JSX.Element {
             ) : null}
           </>,
           range(r),
-          dayLabel(r.days),
+          <>
+            {dayLabel(r.days)}
+            <SplitNote r={r} />
+          </>,
           r.openChecksCount ? (
             <Chip key="c" kind="warn">{`${String(r.openChecksCount)} to review`}</Chip>
           ) : (

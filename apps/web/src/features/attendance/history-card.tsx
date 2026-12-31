@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { useDialog } from '@/app/dialog-url';
 import { Card } from '@/design/card';
 import { Chip } from '@/design/chip';
+import { FileLink } from '@/design/file-viewer';
 import { Kpi } from '@/design/kpi';
 import { Meter } from '@/design/meter';
 import { Table } from '@/design/table';
@@ -69,7 +70,17 @@ export function ResultCell({
           <Chip kind="info">Corrected</Chip>
         </>
       ) : null}
-      {day.exception ? <small className="pnote">{day.exception.note}</small> : null}
+      {day.exception ? (
+        <small className="pnote">
+          {day.exception.note}
+          {day.exception.evidence ? (
+            <>
+              {' '}
+              <FileLink file={day.exception.evidence} />
+            </>
+          ) : null}
+        </small>
+      ) : null}
       {!own && day.canMarkException && markHref ? (
         <Link className="link pfix" to={markHref}>
           Mark as exception
@@ -144,7 +155,7 @@ export function AttendanceHistoryCard({
             <strong key="d">{wd(d.date)}</strong>,
             inText(d),
             outText(d),
-            { content: workedText(d), className: 'wk' },
+            { content: workedText(d) || 'None', className: 'wk' },
             <ResultCell
               key="r"
               day={d}

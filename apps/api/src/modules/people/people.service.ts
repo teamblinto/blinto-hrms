@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
+  accessChoices,
   type Actor,
   canAddMember,
   canAssignLeads,
@@ -15,7 +16,7 @@ import {
   employmentLocked,
 } from '@repo/domain';
 import type { MemberDetail, MemberListItem, PersonRef } from '@repo/types';
-import { DataSource, type EntityManager, IsNull, Repository } from 'typeorm';
+import { DataSource, type EntityManager, In, IsNull, Repository } from 'typeorm';
 
 import { FORBIDDEN, NOT_FOUND } from '../../common/actor';
 import { databaseErrorConstraint } from '../../database/database-error';
@@ -27,7 +28,14 @@ import {
   UserEntity,
 } from '../../database/entities';
 import { AuditService } from '../audit/audit.service';
-import { DirectoryService, fullNameOf, personRef, subjectOf } from '../core/directory.service';
+import {
+  DirectoryService,
+  fullNameOf,
+  legalNameOf,
+  personRef,
+  subjectOf,
+} from '../core/directory.service';
+import { OnboardingService } from '../onboarding/onboarding.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import type { CreateMemberDto, UpdateMemberDto } from './dto/people.dto';
 import {
@@ -62,9 +70,10 @@ export class PeopleService {
     private readonly directory: DirectoryService,
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
+    private readonly onboarding: OnboardingService,
   ) {}
 
-  /** Active members incl. the owner and people who have not joined yet; no system accounts. */
+  /** Active members incl. the owner and people who have not joined yet, then former members. */
   async list(actor: Actor): Promise<MemberListItem[]> {
     if (!canViewMembers(actor)) {
       throw new ForbiddenException(FORBIDDEN);
@@ -72,12 +81,12 @@ export class PeopleService {
 
     const [members, departments] = await Promise.all([
       this.users.find({
-        where: { status: 'ACTIVE', isSystemAccount: false },
-        relations: { department: true },
+        where: { status: In(['ACTIVE', 'SUSPENDED']), isSystemAccount: false },
+        relations: { department: true, otherDepartments: true },
       }),
       this.directory.departmentsById(),
     ]);
-    const byId = new Map(members.map((u) => [u.id, u]));
+    const byId = new Map(members.filter((u) => u.status === 'ACTIVE').map((u) => [u.id, u]));
 
     return members
       .sort((a, b) => fullNameOf(a).localeCompare(fullNameOf(b)))
@@ -88,7 +97,9 @@ export class PeopleService {
         return {
           ...personRef(u),
           lineManager: lead ? personRef(lead) : null,
-          canEdit: canEditMember(actor, subjectOf(u)),
+          canEdit: u.status === 'ACTIVE' && canEditMember(actor, subjectOf(u)),
+          former: u.status !== 'ACTIVE',
+          lastWorkingDay: u.lastWorkingDay,
         };
       });
   }
@@ -108,7 +119,23 @@ export class PeopleService {
     return this.detailOf(actor, await this.findMember(id));
   }
 
-  /** Role EMPLOYEE, ACTIVE, a new BLT code and no password (Google or `set-password`). */
+  /** The number after the highest Employee ID in use, for the add form (`nextCode`, ui.js). */
+  async nextCode(actor: Actor): Promise<string> {
+    if (!canAddMember(actor)) throw new ForbiddenException(FORBIDDEN);
+    const rows = await this.dataSource.manager.query<{ prefix: string; n: number }[]>(
+      `SELECT s.employee_code_prefix AS prefix, COALESCE((
+           SELECT max(split_part(u.employee_code, '-', 2)::int) FROM users u
+            WHERE u.employee_code ~ ('^' || s.employee_code_prefix || '-[0-9]+$')), 0) + 1 AS n
+         FROM organization_settings s LIMIT 1`,
+    );
+
+    return `${rows[0]?.prefix ?? 'BLT'}-${String(rows[0]?.n ?? 1).padStart(4, '0')}`;
+  }
+
+  /**
+   * Role EMPLOYEE, ACTIVE and no password: they sign in with Google. The HRMS opens after their
+   * information and first day items (`firstDayLock`).
+   */
   async create(actor: Actor, dto: CreateMemberDto): Promise<MemberDetail> {
     if (!canAddMember(actor)) {
       throw new ForbiddenException(FORBIDDEN);
@@ -123,11 +150,13 @@ export class PeopleService {
     const id = await this.write(async (manager) => {
       await this.assertDepartment(manager, dto.departmentId);
       await this.assertEmailFree(manager, dto.email, null);
+      if (dto.employeeCode) await this.assertCodeFree(manager, dto.employeeCode, null);
 
       const repository = manager.getRepository(UserEntity);
       const user = await repository.save(
         repository.create({
-          employeeCode: await nextEmployeeCode(manager),
+          employeeCode: dto.employeeCode ?? (await this.freeCode(manager)),
+          firstDayLock: true,
           email: dto.email,
           ...splitFullName(dto.fullName),
           phone: dto.phone ?? null,
@@ -151,10 +180,11 @@ export class PeopleService {
           action: 'MEMBER_CREATED',
           entityType: 'user',
           entityId: user.id,
-          newValues: { ...snapshot(user), employeeCode: user.employeeCode },
+          newValues: snapshot(user),
         },
         manager,
       );
+      await this.onboarding.start(manager, user, dto.onboardingTemplateId ?? null, actor.id);
 
       return user.id;
     });
@@ -207,6 +237,11 @@ export class PeopleService {
       if (emailChanged) {
         await this.assertEmailFree(manager, dto.email, user.id);
       }
+      if (dto.employeeCode && dto.employeeCode !== user.employeeCode)
+        await this.assertCodeFree(manager, dto.employeeCode, user.id);
+      const role = dto.role ?? user.role;
+      if (role !== user.role && !accessChoices(actor, subject).includes(role))
+        throw new ForbiddenException(FORBIDDEN);
 
       const before = snapshot(user);
       // ENGINEERING H1: a new address never inherits the old Google link, and when someone
@@ -227,7 +262,14 @@ export class PeopleService {
         phone: dto.phone ?? null,
         jobTitle: dto.jobTitle,
         departmentId: dto.departmentId,
+        employeeCode: dto.employeeCode ?? user.employeeCode,
+        role,
       });
+      // The main department is never listed as another one too.
+      await manager.query(
+        'DELETE FROM user_departments WHERE user_id = $1 AND department_id = $2',
+        [user.id, dto.departmentId],
+      );
 
       const result = employmentLocked(actor, subject)
         ? null
@@ -303,9 +345,9 @@ export class PeopleService {
   }
 
   private async findMember(id: string): Promise<UserEntity> {
-    const user = await this.directory.findActive(id);
+    const user = (await this.directory.usersById([id])).get(id);
 
-    if (!user) {
+    if (!user || user.isSystemAccount || user.status === 'PENDING') {
       throw new NotFoundException(NOT_FOUND);
     }
 
@@ -341,8 +383,13 @@ export class PeopleService {
             effectiveOn: last.effectiveOn,
           }
         : null,
-      canEdit: canEditMember(actor, subject),
+      canEdit: user.status === 'ACTIVE' && canEditMember(actor, subject),
       employmentLocked: employmentLocked(actor, subject),
+      legalName: legalNameOf(user),
+      nickname: user.nickname,
+      former: user.status !== 'ACTIVE',
+      lastWorkingDay: user.lastWorkingDay,
+      accessChoices: canEditMember(actor, subject) ? accessChoices(actor, subject) : [],
     };
   }
 
@@ -374,6 +421,24 @@ export class PeopleService {
     }
   }
 
+  private async assertCodeFree(
+    manager: EntityManager,
+    employeeCode: string,
+    exceptId: string | null,
+  ): Promise<void> {
+    const taken = await manager.getRepository(UserEntity).findOneBy({ employeeCode });
+    if (taken && taken.id !== exceptId)
+      throw fieldError('employeeCode', 'Another team member has this ID.');
+  }
+
+  /** The next number of the sequence that nobody got by hand. */
+  private async freeCode(manager: EntityManager): Promise<string> {
+    for (;;) {
+      const code = await nextEmployeeCode(manager);
+      if (!(await manager.getRepository(UserEntity).existsBy({ employeeCode: code }))) return code;
+    }
+  }
+
   /** A transaction; a racing duplicate email (unique index) becomes the same 409. */
   private async write<T>(fn: (manager: EntityManager) => Promise<T>): Promise<T> {
     try {
@@ -397,7 +462,9 @@ const emailTaken = (): ConflictException =>
 /** The editable fields, for audit old/new values. */
 function snapshot(user: UserEntity): Record<string, unknown> {
   return {
-    fullName: fullNameOf(user),
+    fullName: legalNameOf(user),
+    employeeCode: user.employeeCode,
+    role: user.role,
     email: user.email,
     phone: user.phone,
     jobTitle: user.jobTitle,

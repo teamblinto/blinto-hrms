@@ -58,13 +58,19 @@ describe('authorization: principals and integration shapes (integration)', () =>
     await signIn(w.systemMember.email).expect(200);
     const hr = await w.as(w.users.hr);
 
-    const people = (await hr.get('/api/v1/people').expect(200)).body as { id: string }[];
+    const people = (await hr.get('/api/v1/people').expect(200)).body as {
+      id: string;
+      former: boolean;
+    }[];
     const roster = (await hr.get(`/api/v1/attendance/roster?date=${TODAY}`).expect(200)).body;
     const ids = people.map((p) => p.id);
 
     expect(ids).toContain(w.users.emp.id);
     expect(ids).not.toContain(w.systemMember.id);
-    expect(ids).not.toContain(w.formerMember.id);
+    expect(people.find((p) => p.id === w.formerMember.id)).toMatchObject({
+      former: true,
+      canEdit: false,
+    });
     expect(JSON.stringify(roster)).not.toContain(w.systemMember.id);
     expect(JSON.stringify(roster)).not.toContain(w.formerMember.id);
   });

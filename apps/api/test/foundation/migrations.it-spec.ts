@@ -366,12 +366,12 @@ describe('V2 migrations on a V1-shaped database', () => {
   });
 
   it('reverts to the last V1 migration', async () => {
-    for (let i = 0; i < 11; i += 1) {
+    const newest = async (): Promise<number> =>
+      Number((await one<{ t: string }>(`SELECT max(timestamp)::text AS t FROM migrations`)).t);
+    for (let i = 0; i < 50 && (await newest()) > LAST_V1_MIGRATION; i += 1) {
       await db.undoLastMigration({ transaction: 'each' });
     }
-
-    const last = await one<{ t: string }>(`SELECT max(timestamp)::text AS t FROM migrations`);
-    expect(Number(last.t)).toBe(LAST_V1_MIGRATION);
+    expect(await newest()).toBe(LAST_V1_MIGRATION);
 
     const types = await db.query<{ column_name: string; udt_name: string }[]>(
       `SELECT column_name, udt_name FROM information_schema.columns

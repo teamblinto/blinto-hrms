@@ -63,6 +63,7 @@ function build(user: Partial<typeof ACTIVE> | null, emailChangedByOthers = false
     settings as never,
     audit as never,
     files as never,
+    { gate: vi.fn().mockResolvedValue(null) } as never,
     config,
   );
 

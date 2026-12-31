@@ -1,8 +1,11 @@
+import { dayLabel, fmt, typeLabel } from '@repo/domain';
+import type { LeaveOverview } from '@repo/types';
 import { Link } from 'react-router-dom';
 
 import { useDialog } from '@/app/dialog-url';
 import { Breadcrumb } from '@/design/breadcrumb';
 import { Button } from '@/design/button';
+import { Call } from '@/design/call';
 import { Card } from '@/design/card';
 import { Kpi } from '@/design/kpi';
 import { Meter } from '@/design/meter';
@@ -28,7 +31,7 @@ function LeaveKpis(): React.JSX.Element {
     <div className="kpis lkpis">
       <Kpi
         label="Leave score"
-        value={s?.score === null || !s ? 'No data' : `${String(s.score)}%`}
+        value={s ? `${String(s.score)}%` : ''}
         note={
           reqs ? (
             <button
@@ -43,18 +46,49 @@ function LeaveKpis(): React.JSX.Element {
           ) : undefined
         }
       >
-        {reqs ? (
-          <Meter
-            parts={[['c-blue', s?.good ?? 0, 'Followed policy']]}
-            total={reqs}
-            label="Requests that followed policy"
-          />
-        ) : null}
+        <Meter
+          parts={[['c-blue', reqs ? (s?.good ?? 0) : 1, 'Followed policy']]}
+          total={reqs || 1}
+          label="Requests that followed policy"
+        />
       </Kpi>
       <Kpi label="Days left" value={`${String(sum('left'))} of ${String(sum('total'))}`} />
       <Kpi label="Days taken" value={sum('used') + sum('booked')} />
       <Kpi label="Requests waiting" value={o?.waiting ?? 0} />
     </div>
+  );
+}
+
+/** `leaveBalances()` (leave.js): the balances, planned changes and leave given each time. */
+function LeaveBalances({ o }: { o: LeaveOverview | undefined }): React.JSX.Element {
+  return (
+    <Card title="Leave balances">
+      <div className="body lbal">
+        <BalanceRows rows={o?.balances ?? []} />
+      </div>
+      {o?.planned.length ? (
+        <div className="lnext">
+          {o.planned.map((x) => (
+            <Call key={x.type} kind="info">
+              {`${typeLabel(x.name)} changes from ${String(x.before)} to ${dayLabel(x.after)} on ${fmt(x.startsOn)}.`}
+            </Call>
+          ))}
+        </div>
+      ) : null}
+      {o?.events.length ? (
+        <div className="lother">
+          <h3>Other leave you can take</h3>
+          <ul>
+            {o.events.map((c) => (
+              <li key={c.type}>
+                <span>{typeLabel(c.name)}</span>
+                <b>{dayLabel(c.days)} each time</b>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </Card>
   );
 }
 
@@ -102,11 +136,7 @@ export default function MyLeavePage({
       </div>
       <LeaveKpis />
       <div className="grid g-leave">
-        <Card title="Leave balances">
-          <div className="body lbal">
-            <BalanceRows rows={overview.data?.balances ?? []} />
-          </div>
-        </Card>
+        <LeaveBalances o={overview.data} />
         {applying ? null : (
           <div className="ponly mapply">
             <Button cls="pri" icon="plus" href="/leaves/apply">
@@ -114,10 +144,11 @@ export default function MyLeavePage({
             </Button>
           </div>
         )}
-        {draft.isPending ? null : (
+        {draft.isPending || !overview.data ? null : (
           <LeaveForm
             key={generation}
             trial={user.employmentType !== 'FULL_TIME'}
+            types={overview.data.types}
             draft={draft.data ?? null}
           />
         )}

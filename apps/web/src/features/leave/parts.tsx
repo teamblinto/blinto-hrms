@@ -3,6 +3,7 @@ import type { BalanceRow, LeaveRequestItem, LeaveStatus, PolicyCell } from '@rep
 import { Link } from 'react-router-dom';
 
 import { Chip } from '@/design/chip';
+import { FileLink } from '@/design/file-viewer';
 import { Icon } from '@/design/icons';
 import { tip } from '@/design/tip';
 
@@ -14,8 +15,8 @@ export function BalanceRows({ rows }: { rows: readonly BalanceRow[] }): React.JS
   return (
     <>
       {rows.map((x) => {
-        const name = typeLabel(x.type);
-        const short = name.replace(/ leave$/, '');
+        const name = typeLabel(x.name);
+        const short = x.name;
         return (
           <div key={x.type} className={`lb-${x.type.toLowerCase()}`}>
             <div className="row">
@@ -43,6 +44,10 @@ export function BalanceRows({ rows }: { rows: readonly BalanceRow[] }): React.JS
     </>
   );
 }
+
+/** `splitNote(r)` (ui.js): "Paid from 1 sick + 2 casual, 1 without pay". */
+export const SplitNote = ({ r }: { r: Pick<LeaveRequestItem, 'splitText'> }) =>
+  r.splitText ? <small className="lsplit">{r.splitText}</small> : null;
 
 /** `statusChip(r)` (leave.js:14). */
 export const StatusChip = ({
@@ -113,7 +118,15 @@ export function PolicyCellView({
           <Chip kind="info">Exception</Chip>
           <PolicyInfo why={breaks} />
         </span>
-        <small className="pnote">{policy.exceptionNote}</small>
+        <small className="pnote">
+          {policy.exceptionNote}
+          {policy.exceptionEvidence ? (
+            <>
+              {' '}
+              <FileLink file={policy.exceptionEvidence} />
+            </>
+          ) : null}
+        </small>
       </>
     );
 

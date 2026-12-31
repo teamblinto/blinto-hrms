@@ -33,6 +33,7 @@ const request = (id: string, who: PersonRef, extra: Partial<LeaveRequestItem> = 
     id,
     person: who,
     type: 'ANNUAL',
+    typeName: 'Annual',
     from: '2026-12-10',
     to: '2026-12-11',
     half: null,
@@ -53,6 +54,24 @@ const officeTime: OfficeTime = {
   monthlyLateLimit: 2,
 };
 
+const ONBOARDING: NotificationInput['onboarding'] = {
+  toCheck: [],
+  mine: {
+    status: 'DONE',
+    sentOn: null,
+    askedNote: null,
+    askedOn: null,
+    approvedByName: null,
+    approvedOn: null,
+    remindedOn: null,
+    n: 0,
+  },
+  completed: [],
+  open: null,
+  followUps: [],
+  overdue: [],
+};
+
 function input(over: Partial<NotificationInput> = {}): NotificationInput {
   return {
     me: {
@@ -69,7 +88,6 @@ function input(over: Partial<NotificationInput> = {}): NotificationInput {
     reviews: [],
     corrections: [],
     trials: [],
-    autoSick: [],
     myRequests: [],
     myCorrections: [],
     ruleChanges: [],
@@ -77,7 +95,10 @@ function input(over: Partial<NotificationInput> = {}): NotificationInput {
     leadChange: null,
     employmentChange: null,
     events: [],
-    clockEvents: [],
+    leave: { adjustments: [], categories: [], scheduled: [], usable: [], daysLeft: 'Annual 10' },
+    late: { limit: 2, mine: [], warnedThisMonth: false, myWarnings: [], team: [], toDecide: [] },
+    onboarding: ONBOARDING,
+    announcements: [],
     ...over,
   };
 }
@@ -113,6 +134,7 @@ describe('buildNotifications (§7.14)', () => {
           request('r2', ben, {
             status: 'PENDING_FINAL',
             type: 'UNPAID',
+            typeName: 'Leave without pay',
             from: '2026-12-03',
             to: '2026-12-03',
             half: 'AM',
@@ -143,11 +165,6 @@ describe('buildNotifications (§7.14)', () => {
       keys({
         decidable: [request('r1', gone)],
         reviews: [request('r2', gone)],
-        autoSick: [request('r3', gone, { autoApproved: true })],
-        clockEvents: [
-          { person: gone, inAt: 500, outAt: 900 },
-          { person: person('me', 'My Self'), inAt: 500, outAt: null },
-        ],
       }),
     ).toEqual([]);
   });
@@ -226,38 +243,7 @@ describe('buildNotifications (§7.14)', () => {
     expect(keys({ trials, activeIds, me: { ...input().me, role: 'EMPLOYEE' } })).toEqual([]);
   });
 
-  it('shows auto-approved sick leave still running', () => {
-    const items = buildNotifications(
-      input({
-        autoSick: [
-          request('s1', ana, {
-            type: 'SICK',
-            from: '2026-12-02',
-            to: '2026-12-02',
-            autoApproved: true,
-          }),
-          request('s2', ben, {
-            type: 'SICK',
-            from: '2026-11-20',
-            to: '2026-12-01',
-            autoApproved: true,
-          }),
-        ],
-      }),
-    );
-
-    expect(items).toEqual([
-      expect.objectContaining({
-        key: 's:s1',
-        kind: 'info',
-        title: 'Md Ana Rahman is on sick leave', // full name, topbar.js:5
-        text: 'Dec 2, 2026. No approval needed.',
-        cta: null,
-      }),
-    ]);
-  });
-
-  it('puts trial decisions after sick leave and my correction results (topbar.js:12-16)', () => {
+  it('puts trial decisions after my correction results', () => {
     const due = person('ana', 'Ana Rahman', 'EMPLOYEE', {
       employmentType: 'PROBATION',
       trialEndsOn: '2026-12-10',
@@ -265,11 +251,10 @@ describe('buildNotifications (§7.14)', () => {
     expect(
       keys({
         trials: [due],
-        autoSick: [request('s1', ben, { type: 'SICK', to: TODAY, autoApproved: true })],
         myCorrections: [{ id: 'x', date: '2026-12-01', status: 'APPROVED', appliedOn: TODAY }],
         activeIds: new Set(['me', 'ana', 'ben']),
       }),
-    ).toEqual(['s:s1', 'cr:x', 'e:ana:2026-12-10']);
+    ).toEqual(['cr:x', 'e:ana:2026-12-10']);
   });
 
   it('tracks my own requests by status and skips drafts and withdrawals', () => {
@@ -281,7 +266,7 @@ describe('buildNotifications (§7.14)', () => {
         myRequests: [
           request('a', mine),
           request('b', mine, { status: 'PENDING_FINAL' }),
-          request('c', mine, { status: 'APPROVED' }),
+          request('c', mine, { status: 'APPROVED', finalNote: 'Enjoy.' }),
           request('d', mine, { status: 'WITHDRAWN' }),
           request('e', mine, { status: 'DRAFT' }),
         ],
@@ -293,6 +278,7 @@ describe('buildNotifications (§7.14)', () => {
       ['m:b:PENDING_FINAL', 'Leave request waiting for HR', '/leaves'],
       ['m:c:APPROVED', 'Leave request approved', '/leaves'],
     ]);
+    expect(items.at(-1)?.text).toBe('Annual leave, Dec 10 to Dec 11, 2026. Enjoy.');
   });
 
   it('reports my decided corrections', () => {
@@ -313,7 +299,12 @@ describe('buildNotifications (§7.14)', () => {
   });
 
   it('shows the latest rules change that touches my employment type, never to the owner', () => {
-    const line = (rule: string, isNote = false) => ({
+    const line = (
+      rule: string,
+      employmentType: string | null = null,
+      isNote = false,
+      over: object = {},
+    ) => ({
       id: rule,
       rule,
       before: '10',
@@ -321,21 +312,29 @@ describe('buildNotifications (§7.14)', () => {
       changedByName: 'X',
       date: TODAY,
       isNote,
+      employmentType,
+      category: null,
+      ...over,
     });
     const ruleChanges = [
-      { version: 3, on: '2026-11-20', lines: [line('Casual leave')], employmentTypes: [null] },
+      { version: 3, on: '2026-11-20', lines: [line('Casual leave')] },
       {
         version: 4,
         on: TODAY,
-        lines: [line('Paid leave days'), line('Annual leave'), line('n', true), line('Sick')],
-        employmentTypes: ['INTERN', 'FULL_TIME', null, null],
+        lines: [
+          line('Paid leave days', 'INTERN'),
+          line('Paternity leave: days', null, false, { category: 'PATERNITY' }),
+          line('Annual leave', 'FULL_TIME'),
+          line('n', null, true),
+          line('Sick'),
+        ],
       },
     ] as NotificationInput['ruleChanges'];
 
     expect(buildNotifications(input({ ruleChanges }))).toEqual([
       expect.objectContaining({
         key: 'rules:4',
-        text: 'Annual leave, 10 to 12. Good to know notes changed',
+        text: 'Annual leave, 10 to 12. Good to know notes changed. Days left now: Annual 10.',
         when: 'Dec 2, 2026',
       }),
     ]);
@@ -380,7 +379,7 @@ describe('buildNotifications (§7.14)', () => {
     ]);
   });
 
-  it('lists upcoming events and colleagues clocking in and out without times (D11)', () => {
+  it('lists upcoming events', () => {
     const items = buildNotifications(
       input({
         events: [
@@ -395,23 +394,204 @@ describe('buildNotifications (§7.14)', () => {
             audienceText: 'All departments',
             description: null,
             canEdit: true,
+            startTime: null,
+            endTime: null,
+            place: null,
+            audience: 'ALL',
+            departmentId: null,
           },
         ],
-        clockEvents: [
-          { person: ana, inAt: 530, outAt: 1000 },
-          { person: ben, inAt: 545, outAt: null },
-          { person: person('cid', 'Cid Absent'), inAt: null, outAt: null },
-        ],
-        activeIds: new Set(['me', 'ana', 'ben', 'cid']),
       }),
     );
 
     expect(items.map((n) => [n.key, n.title, n.text, n.when])).toEqual([
       ['ev:ev1', 'Town hall', 'Thu, Dec 3, All day', 'Upcoming'],
-      [`in:ana:${TODAY}`, 'Md Ana Rahman clocked in', '', 'Today'],
-      [`in:ben:${TODAY}`, 'Ben Karim clocked in', '', 'Today'],
-      [`out:ana:${TODAY}`, 'Md Ana Rahman clocked out', '', 'Today'],
     ]);
-    expect(items.some((n) => /\d:\d\d/.test(n.text + n.title))).toBe(false);
+  });
+
+  it('tells me about late days past the allowance, HR about people to warn', () => {
+    const items = buildNotifications(
+      input({
+        late: {
+          limit: 2,
+          mine: [1, 2, 3, 4, 5].map((n) => ({ date: `2026-12-0${String(n)}`, n })),
+          warnedThisMonth: false,
+          myWarnings: [],
+          team: [
+            { person: ana, count: 5, last: '2026-12-01', due: true, canWarn: true },
+            { person: ben, count: 4, last: '2026-12-01', due: false, canWarn: true },
+          ],
+          toDecide: [],
+        },
+      }),
+    );
+    expect(items.map((n) => [n.title, n.kind, n.cta])).toEqual([
+      ['Late arrival reminder', 'info', null],
+      ['Coaching notice', 'info', null],
+      ['Formal warning due', 'info', null],
+      ['Formal warning to issue', 'action', 'Review'],
+      ['Coaching notice', 'info', null],
+    ]);
+    expect(items[0]?.text).toBe('3 late arrivals this month. Latest on Thu, Dec 3.');
+    expect(items[3]).toMatchObject({
+      text: 'Md Ana Rahman, 5 late arrivals this month.',
+      href: '/team-attendance/late/ana',
+    });
+  });
+
+  it('shows a warning to the employee at each step, and the answer to HR', () => {
+    const event = (kind: string, text: string) => ({ kind, byName: 'X', on: '2026-12-01', text });
+    const warning = (status: string, events: object[], over = {}) =>
+      ({
+        id: 'w1',
+        person: ana,
+        month: '2026-11',
+        lateDays: 5,
+        status,
+        acknowledged: false,
+        events,
+        days: [],
+        canDecide: true,
+        ...over,
+      }) as never;
+    const late = { ...input().late };
+    const issued = event('ISSUED', 'Please be on time.');
+    const answered = event('RESPONDED', 'Road work.');
+    const mine = (w: never) => buildNotifications(input({ late: { ...late, myWarnings: [w] } }));
+    expect(mine(warning('ISSUED', [issued]))).toEqual([
+      expect.objectContaining({
+        kind: 'action',
+        title: 'Attendance warning issued',
+        text: 'Please be on time.',
+        href: '/attendance?d=warnreply&id=w1',
+        cta: 'Respond',
+      }),
+    ]);
+    expect(mine(warning('EXPLAINED', [issued, answered]))[0]).toMatchObject({ kind: 'info' });
+    const confirmed = [issued, answered, event('CONFIRMED', '')];
+    expect(mine(warning('CONFIRMED', confirmed))[0]).toMatchObject({
+      kind: 'action',
+      title: 'Attendance warning confirmed',
+      text: '5 days late in November 2026.',
+    });
+    expect(mine(warning('CONFIRMED', confirmed, { acknowledged: true }))[0]?.kind).toBe('info');
+    const [decide] = buildNotifications(
+      input({ late: { ...late, toDecide: [warning('EXPLAINED', [issued, answered])] } }),
+    );
+    expect(decide).toMatchObject({
+      key: 'wx:w1',
+      text: 'Md Ana Rahman responded: Road work.',
+      cta: 'Decide',
+    });
+  });
+
+  it('onboarding: information to check, my own state, items, follow-ups and overdue tasks', () => {
+    const items = buildNotifications(
+      input({
+        onboarding: {
+          toCheck: [{ id: 'ana', name: 'Ana', n: 2, on: TODAY, hasBoard: true }],
+          mine: {
+            ...ONBOARDING.mine,
+            status: 'AGAIN',
+            askedNote: 'Add the area.',
+            askedOn: TODAY,
+            n: 3,
+          },
+          completed: [{ id: 'ben', name: 'Ben', on: TODAY }],
+          open: { count: 3, first: 'Attendance Policy', on: TODAY, key: '3:x' },
+          followUps: [{ id: 't1', n: 1, title: 'Handbook', dueOn: TODAY, on: TODAY }],
+          overdue: [{ id: 't2', title: 'NID', dueOn: '2026-12-01' }],
+        },
+      }),
+    );
+    expect(items.map((n) => [n.key, n.title, n.text, n.href])).toEqual([
+      [
+        'in:ana:2',
+        'Employee information to check',
+        'Ana sent their information.',
+        '/onboarding/ana',
+      ],
+      ['ia:3', 'HR needs your information again', 'Add the area.', '/profile?at=info'],
+      ['od:ben', 'Onboarding completed', 'Ben finished every task.', '/onboarding/ben'],
+      ['gv:3:x', 'HR gave you onboarding items', 'Attendance Policy and 2 more.', '/onboarding'],
+      ['of:t1:1', 'Onboarding follow-up', 'Handbook. Due Dec 2, 2026.', '/onboarding'],
+      ['oo:t2', 'Onboarding task overdue', 'NID. Due Dec 1, 2026.', '/onboarding'],
+    ]);
+    const missing = { ...ONBOARDING, mine: { ...ONBOARDING.mine, status: 'MISSING' as const } };
+    expect(keys({ onboarding: missing })).toEqual(['im:']);
+    expect(keys({ onboarding: missing, me: { ...input().me, role: 'OWNER' } })).toEqual([]);
+    expect(keys({ onboarding: missing, me: { ...input().me, isSystemAccount: true } })).toEqual([]);
+  });
+
+  it('explains balance, category and planned rule changes, and shows announcements', () => {
+    const items = buildNotifications(
+      input({
+        leave: {
+          adjustments: [
+            {
+              id: 'a1',
+              name: 'Annual',
+              before: 14,
+              after: 16,
+              startsOn: TODAY,
+              on: TODAY,
+              later: false,
+              planned: false,
+              left: 12,
+              reason: 'Worked two Saturdays.',
+            },
+            {
+              id: 'a2',
+              name: 'Annual',
+              before: 16,
+              after: 14,
+              startsOn: '2027-01-01',
+              on: TODAY,
+              later: true,
+              planned: true,
+              left: 12,
+              reason: 'Back to normal.',
+            },
+          ],
+          categories: [
+            {
+              id: 'c1',
+              name: 'Paternity',
+              added: true,
+              summary: '7 days each time',
+              byName: 'Hana Hr',
+              on: TODAY,
+            },
+          ],
+          scheduled: [
+            {
+              id: 's1',
+              text: 'Annual leave at one time: 7 to 9',
+              startsOn: '2027-01-01',
+              on: TODAY,
+            },
+          ],
+          usable: [],
+          daysLeft: '',
+        },
+        announcements: [
+          { id: 'p1', title: 'Office closed', text: 'On Friday.', on: TODAY, canDelete: true },
+        ],
+      }),
+    );
+    expect(items.map((n) => [n.title, n.text])).toEqual([
+      [
+        'Annual leave balance increased',
+        'Allocated days: 14 to 16. You have 12 days left. Reason: Worked two Saturdays.',
+      ],
+      [
+        'Annual leave balance will change',
+        'Allocated days: 16 to 14 from Jan 1, 2027. Reason: Back to normal.',
+      ],
+      ['You can now use paternity leave', '7 days each time. Added by Hana Hr.'],
+      ['Leave rules change on Jan 1, 2027', 'Annual leave at one time: 7 to 9.'],
+      ['Office closed', 'On Friday.'],
+    ]);
+    expect(items.at(-1)).toMatchObject({ icon: 'horn', href: '', canDelete: true });
   });
 });

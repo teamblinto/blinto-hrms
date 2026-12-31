@@ -1,14 +1,17 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setClockBase } from '@/lib/clock';
 import { makeUser, renderWithApp } from '@/lib/test-utils';
 
+import DepartmentDialog from './department-dialog';
+import DepartmentMembersDialog from './department-members-dialog';
 import LeadDialog from './lead-dialog';
 import MemberDetailPage from './member-detail-page';
 import MemberFormPage from './member-form-page';
+import OffboardDialog from './offboard-dialog';
 import { filterMembers, monthSpan, trialNote, typeCount, typeHelp } from './people-text';
 import TeamMembersPage from './team-members-page';
 import { department, detail, member, mockApi, ref, rulesView } from './test-api';
@@ -57,10 +60,10 @@ describe('people text', () => {
   });
 
   it('writes the prototype help and notes', () => {
-    expect(typeHelp('FULL_TIME', rulesView.rules)).toBe(
+    expect(typeHelp('FULL_TIME', rulesView)).toBe(
       'Leave each year: 14 annual, 10 casual and 14 sick days.',
     );
-    expect(typeHelp('INTERN', rulesView.rules)).toBe(
+    expect(typeHelp('INTERN', rulesView)).toBe(
       'Leave: 3 paid days in total until the end date, for an emergency or sickness.',
     );
     expect(trialNote({ employmentType: 'INTERN', trialEndsOn: '2026-11-30' }, '2026-12-02')).toBe(
@@ -159,15 +162,21 @@ describe('Team members', () => {
       'href',
       '/workforce?d=lead&id=d-design&tab=depts',
     );
-    expect(screen.getByText('No other full time member')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Members of Design' })).toHaveAttribute(
+      'href',
+      '/workforce?d=dmem&id=d-design&tab=depts',
+    );
+    expect(screen.getByRole('link', { name: 'Add department' })).toBeInTheDocument();
     expect(screen.getByText('No lead yet')).toBeInTheDocument();
-    // The lead counts as a member of their department.
-    expect(screen.getByText('Lena Lead').closest('tr')).toHaveTextContent('3');
+    // The lead is not counted, like in the design.
+    expect(screen.getByText('Lena Lead').closest('tr')).toHaveTextContent('2');
     unmount();
 
     renderWithApp(<TeamMembersPage />, { user: hr, path: '/workforce?tab=depts' });
     expect(await screen.findByText('Assigned by Admin or the Owner')).toBeInTheDocument();
     expect(screen.queryByText('Change lead')).not.toBeInTheDocument();
+    expect(screen.queryByText('Add department')).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Members of Design' })).toBeInTheDocument();
   });
 
   it('assigns a lead from the dialog', async () => {
@@ -231,7 +240,11 @@ const form = (
 );
 
 describe('Add / edit team member', () => {
-  const base = { '/departments': [department({ lead })], '/leave/rules': rulesView };
+  const base = {
+    '/departments': [department({ lead })],
+    '/leave/rules': rulesView,
+    '/people/next-code': { code: 'BLT-0042' },
+  };
 
   it('defaults to Probation, today and three months on, and validates', async () => {
     const calls = mockApi({
@@ -251,6 +264,7 @@ describe('Add / edit team member', () => {
 
     expect(await screen.findByRole('radio', { name: 'Probation' })).toBeChecked();
     expect(screen.getByLabelText('Probation end date')).toHaveTextContent(/Mar(ch)? 1, 2027/);
+    expect(screen.getByLabelText('Employee ID')).toHaveValue('BLT-0042');
     expect(
       await screen.findByText(
         'Leave: 3 paid days in total until the end date, for an emergency or sickness.',
@@ -282,10 +296,14 @@ describe('Add / edit team member', () => {
       fullName: 'Nora New',
       email: 'ana@example.test',
       phone: null,
+      onboardingTemplateId: null,
       employmentType: 'PROBATION',
       joinedOn: '2026-12-02',
       trialEndsOn: '2027-03-01',
     });
+
+    // An ID nobody changed is left to the server, so two people adding at once don't clash.
+    expect(calls.find((c) => c.method === 'POST')?.body).not.toHaveProperty('employeeCode');
 
     await user.click(screen.getByRole('radio', { name: 'Full time' }));
     expect(
@@ -385,6 +403,7 @@ describe('Member detail', () => {
         {
           id: 'r1',
           type: 'CASUAL',
+          typeName: 'Casual',
           from: '2026-12-01',
           to: '2026-12-01',
           half: null,
@@ -405,6 +424,7 @@ describe('Member detail', () => {
         {
           id: 'r3',
           type: 'ANNUAL',
+          typeName: 'Annual',
           from: '2026-11-03',
           to: '2026-11-04',
           half: null,
@@ -433,5 +453,132 @@ describe('Member detail', () => {
     expect(within(card).queryByText('Sick leave')).not.toBeInTheDocument();
     expect(within(card).queryByText('Annual leave')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Month:/ })).toHaveTextContent('December');
+  });
+});
+
+describe('departments, access and offboarding (people.js)', () => {
+  const walt = member({ id: 'u-walt', fullName: 'Walt Worker', departmentId: 'd-ops' });
+
+  it('shows other departments, and former members only with their filter', async () => {
+    mockApi({
+      '/people': [
+        member({
+          id: 'u-ana',
+          fullName: 'Ana Person',
+          otherDepartments: [{ id: 'd-ops', name: 'Operations' }],
+        }),
+        member({
+          id: 'u-old',
+          fullName: 'Olga Old',
+          former: true,
+          canEdit: false,
+          lastWorkingDay: '2026-11-03',
+        }),
+      ],
+    });
+    renderWithApp(<TeamMembersPage />, { user: hr, path: '/workforce' });
+    const user = userEvent.setup();
+    expect(await screen.findByText('Also Operations')).toBeInTheDocument();
+    expect(screen.queryByText('Olga Old')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Department:/ }));
+    await user.click(screen.getByRole('option', { name: 'Operations' }));
+    expect(screen.getByText('Ana Person')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Department:/ }));
+    await user.click(screen.getByRole('option', { name: 'All departments' }));
+    await user.click(screen.getByRole('button', { name: /^Employment type:/ }));
+    await user.click(screen.getByRole('option', { name: 'Former members' }));
+    expect(screen.getByText('Olga Old')).toBeInTheDocument();
+    expect(screen.getByText('Left Nov 3, 2026')).toBeInTheDocument();
+    expect(screen.getByText('Showing 1 of 1 former members')).toBeInTheDocument();
+  });
+
+  it('adds a department and sets who else works there', async () => {
+    const calls = mockApi({
+      '/people': [walt, member({ id: 'u-ana', fullName: 'Ana Person' })],
+      '/departments': [department({ lead })],
+      'POST /departments': department({ id: 'd-new', name: 'Success' }),
+      'PUT /departments/d-design/members': { changed: 1 },
+    });
+    const { unmount } = renderWithApp(
+      <DepartmentDialog d="dept" params={new URLSearchParams()} onClose={vi.fn()} />,
+      { user: admin },
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add department' }));
+    expect(await screen.findByText('This field is required.')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Department name'), ' Success ');
+    await user.click(screen.getByRole('button', { name: /^Lead:/ }));
+    await user.click(await screen.findByRole('option', { name: 'Walt Worker' }));
+    await user.click(screen.getByRole('button', { name: 'Add department' }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+        name: 'Success',
+        leadUserId: 'u-walt',
+      });
+    });
+    unmount();
+
+    renderWithApp(
+      <DepartmentMembersDialog
+        d="dmem"
+        params={new URLSearchParams('id=d-design')}
+        onClose={vi.fn()}
+      />,
+      { user: hr },
+    );
+    expect(await screen.findByRole('checkbox', { name: 'Ana Person' })).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'Walt Worker' }));
+    await user.click(screen.getByRole('button', { name: 'Save members' }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ userIds: ['u-walt'] });
+    });
+  });
+
+  it('sets access and the Employee ID on the edit form, and offers offboarding', async () => {
+    const calls = mockApi({
+      '/departments': [department({ lead })],
+      '/leave/rules': rulesView,
+      '/people/u-1': detail({ accessChoices: ['EMPLOYEE', 'HR'], legalName: 'Anamika Person' }),
+      'PATCH /people/u-1': detail(),
+    });
+    renderWithApp(form, { user: admin, path: '/workforce/u-1/edit' });
+    const user = userEvent.setup();
+    expect(await screen.findByLabelText('Full name')).toHaveValue('Anamika Person');
+    expect(screen.getByRole('link', { name: 'Offboard team member' })).toHaveAttribute(
+      'href',
+      '/workforce/u-1/edit?d=offboard&id=u-1',
+    );
+    await user.clear(screen.getByLabelText('Employee ID'));
+    await user.type(screen.getByLabelText('Employee ID'), '18');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(
+      await screen.findByText('Use letters, a dash and a number, like BLT-0018.'),
+    ).toBeInTheDocument();
+    await user.clear(screen.getByLabelText('Employee ID'));
+    await user.type(screen.getByLabelText('Employee ID'), 'blt-0018');
+    await user.click(screen.getByRole('button', { name: /^System access:/ }));
+    await user.click(await screen.findByRole('option', { name: 'HR' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({
+        employeeCode: 'BLT-0018',
+        role: 'HR',
+      });
+    });
+  });
+
+  it('offboards with a last working day', async () => {
+    const calls = mockApi({ '/people/u-1': detail(), 'POST /people/u-1/offboard': detail() });
+    renderWithApp(
+      <OffboardDialog d="offboard" params={new URLSearchParams('id=u-1')} onClose={vi.fn()} />,
+      { user: hr },
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Offboard' }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+        lastWorkingDay: '2026-12-02',
+        note: null,
+      });
+    });
   });
 });

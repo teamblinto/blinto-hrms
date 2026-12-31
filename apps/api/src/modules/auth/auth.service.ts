@@ -14,8 +14,9 @@ import type { UserPrincipal } from '../../common/types/request-user';
 import type { Environment } from '../../config/environment';
 import { AuditLogEntity, UserEntity } from '../../database/entities';
 import { AuditService } from '../audit/audit.service';
-import { DirectoryService, personRef } from '../core/directory.service';
+import { DirectoryService, legalNameOf, personRef } from '../core/directory.service';
 import { FilesService } from '../files/files.service';
+import { FirstDayService } from '../onboarding/first-day.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { AuthErrorCode } from './auth.constants';
 import type { ChangePasswordDto } from './dto/change-password.dto';
@@ -46,6 +47,7 @@ export class AuthService {
     private readonly settings: OrganizationSettingsService,
     private readonly audit: AuditService,
     private readonly files: FilesService,
+    private readonly firstDay: FirstDayService,
     config: ConfigService<Environment, true>,
   ) {
     this.maxFailedAttempts = config.get('AUTH_MAX_FAILED_ATTEMPTS', { infer: true });
@@ -239,11 +241,13 @@ export class AuthService {
   async sessionFor(userId: string): Promise<SessionResponse> {
     const user = await this.users.findOneOrFail({
       where: { id: userId },
-      relations: { department: true },
+      relations: { department: true, otherDepartments: true },
     });
     const led = await this.directory.departmentLedBy(user.id);
     const sessionUser: SessionUser = {
       ...personRef(user),
+      legalName: legalNameOf(user),
+      nickname: user.nickname,
       email: user.email,
       phone: user.phone,
       employmentTypeSince: user.employmentTypeSince,
@@ -256,6 +260,7 @@ export class AuthService {
 
     return {
       user: sessionUser,
+      gate: await this.firstDay.gate(user),
       orgTimezone: await this.settings.timezone(),
       today: await this.settings.today(),
       serverNow: new Date().toISOString(),

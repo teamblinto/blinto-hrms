@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setClockBase } from '@/lib/clock';
@@ -11,6 +12,12 @@ import CorrectionDialog from './correction-dialog';
 import MyAttendancePage from './my-attendance-page';
 import OfficeTimePage from './office-time-page';
 import ReviewCorrectionDialog from './review-correction-dialog';
+import { toCsv } from './csv';
+import IssueWarningDialog from './issue-warning-dialog';
+import LatePage from './late-page';
+import LateRecordPage from './late-record-page';
+import { WarningNotice } from './my-warnings';
+import WarningResponseDialog from './warning-response-dialog';
 import TeamAttendancePage from './team-attendance-page';
 import {
   award,
@@ -21,6 +28,9 @@ import {
   person,
   roster,
   today,
+  lateOverview,
+  lateRecord,
+  warning,
 } from './test-fixtures';
 
 const HR = makeUser({ id: 'u-hr', role: 'HR', fullName: 'Hana Person', departmentId: null });
@@ -214,7 +224,7 @@ describe('My Attendance (attendance.js:128-130)', () => {
 });
 
 describe('Team attendance (attendance.js:97-118)', () => {
-  it('canManage: KPIs, correction requests, follow-ups, roster with Corrected, history picker', async () => {
+  it('canManage: KPIs, corrections and their history, roster with late days, monthly table', async () => {
     stubApi({
       '/people/reports': [person()],
       '/departments': [],
@@ -224,9 +234,34 @@ describe('Team attendance (attendance.js:97-118)', () => {
         correctionRow(),
         correctionRow({ id: 'c-2', canReview: false, reviewerLabel: 'Admin', kind: 'EXCEPTION' }),
       ],
-      '/attendance/late-follow-ups': [
-        { person: person(), lateCount: 3, step: 'Reminder sent', severe: false },
+      '/attendance/corrections/history': [
+        {
+          id: 'h1',
+          person: person(),
+          date: '2026-12-08',
+          type: 'Time correction',
+          recorded: 'No clock in',
+          requested: '8:30 AM to 5:00 PM',
+          decision: 'APPROVED',
+          decidedByName: 'Hana Hr',
+          decidedOn: '2026-12-09',
+          note: 'Checked the gate log.',
+        },
       ],
+      '/attendance/late': lateOverview(),
+      '/attendance/monthly': {
+        month: '2026-12',
+        firstMonth: '2026-01',
+        lastMonth: '2026-12',
+        lateLimit: 2,
+        rows: [
+          {
+            person: person(),
+            counts: { onTime: 4, grace: 1, late: 3, noClockIn: 0, onLeave: 1 },
+          },
+          { person: person({ id: 'u-9', fullName: 'New Person' }), counts: null },
+        ],
+      },
       '/attendance/users/u-employee/month': month(),
     });
     renderWithApp(<TeamAttendancePage />, { user: HR, path: '/team-attendance' });
@@ -239,15 +274,136 @@ describe('Team attendance (attendance.js:97-118)', () => {
       '/team-attendance?d=fixyes&id=c-1',
     );
     expect(screen.getAllByText('10:00 AM to 5:00 PM')).toHaveLength(2);
-    expect(await screen.findByText('Reminder sent')).toHaveClass('chip', 'warn');
+    expect(screen.getByText('1 on time, 0 grace time, 0 late')).toBeInTheDocument();
     expect(
-      screen.getByText(
-        'From the 3rd late arrival in a month: reminder, coaching notice, formal warning, then HR and manager review.',
-      ),
+      await screen.findByText('Hana Hr, Dec 9, 2026: Checked the gate log.'),
     ).toBeInTheDocument();
+    expect(screen.getByText('3 days')).toHaveClass('over');
+    expect(
+      screen.getByRole('link', { name: 'Issue a warning to Employee Person' }),
+    ).toHaveAttribute('href', '/team-attendance?d=warnnew&id=u-employee');
     expect(screen.getByText('Corrected')).toHaveClass('chip', 'info');
     expect(screen.getByText('Showing 1 of 2 employees')).toBeInTheDocument();
     expect(await screen.findByText('Monthly attendance')).toBeInTheDocument();
+    expect(screen.getByText('Not employed yet')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Daily record of Employee Person' }));
+    expect(await screen.findByText('Employee Person, December 2026')).toBeInTheDocument();
+  });
+
+  it('writes a CSV that a spreadsheet cannot run as a formula', () => {
+    expect(
+      toCsv({ month: '2026-12', rows: [['=1+1', 'BLT-1', 'R "and" D', '', '', '', '', 'Late']] }),
+    ).toBe(
+      '"Employee","Employee ID","Department","Date","Clock in","Clock out","Worked","Result"\r\n' +
+        `"'=1+1","BLT-1","R ""and"" D","","","","","Late"`,
+    );
+  });
+
+  it('late arrivals: counts, steps and the filter for people who need a warning', async () => {
+    stubApi({
+      '/attendance/office-time': officeTimeView(),
+      '/attendance/late': lateOverview({ warnings: [warning({ status: 'EXPLAINED' })] }),
+    });
+    renderWithApp(<LatePage />, { user: HR, path: '/team-attendance/late' });
+    expect(await screen.findByText('Warning due')).toHaveClass('chip', 'bad');
+    expect(screen.getByText('5', { selector: '.over' }).parentElement).toHaveTextContent(
+      '5 of 2 allowed',
+    );
+    expect(
+      screen.getByText(
+        'Showing 2 of 2 employees. 2 late days a month are allowed. Then a reminder, a coaching notice, and a formal warning from 5.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('1 warning sent in December 2026: 1 waiting for HR.'),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^Show/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'Needs a warning step' }));
+    expect(screen.queryByText('Second Person')).toBeNull();
+  });
+
+  it('issues a warning, saying when it is earlier than the policy asks', async () => {
+    const fetchMock = stubApi({
+      '/attendance/late/u-employee': lateRecord(),
+      '/attendance/warnings': lateRecord({ canWarn: false }),
+    });
+    renderWithApp(
+      <IssueWarningDialog
+        d="warnnew"
+        params={new URLSearchParams({ id: 'u-employee' })}
+        onClose={vi.fn()}
+      />,
+      { user: HR, path: '/team-attendance' },
+    );
+    expect(await screen.findByText('Dec 9, 9:40 AM')).toBeInTheDocument();
+    expect(screen.getByText(/asks for a formal warning from 5 late days/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Issue warning' }));
+    expect(screen.getByLabelText('Message to the employee')).toHaveAccessibleDescription(
+      'This field is required.',
+    );
+    await userEvent.type(screen.getByLabelText('Message to the employee'), 'Please be on time.');
+    await userEvent.click(screen.getByRole('button', { name: 'Issue warning' }));
+    expect(await screen.findByText('Warning sent to Employee Person')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/team-attendance/late/u-employee');
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit).method === 'POST')).toBe(true);
+  });
+
+  it('shows the record with the steps of a warning, and lets HR decide it', async () => {
+    const w = warning({
+      status: 'EXPLAINED',
+      canDecide: true,
+      events: [
+        ...warning().events,
+        { kind: 'RESPONDED', byName: 'Employee Person', on: '2026-12-10', text: 'Road work.' },
+      ],
+    });
+    stubApi({ '/attendance/late/u-employee': lateRecord({ canWarn: false, warnings: [w] }) });
+    renderWithApp(
+      <Routes>
+        <Route path="/team-attendance/late/:userId" element={<LateRecordPage />} />
+      </Routes>,
+      { user: HR, path: '/team-attendance/late/u-employee' },
+    );
+    expect(await screen.findByText('Road work.')).toBeInTheDocument();
+    expect(screen.getByText('Employee responds').closest('li')).toHaveClass('done');
+    expect(screen.getByText('HR decides').closest('li')).toHaveClass('now');
+    expect(screen.getByText('Late #3 in December')).toBeInTheDocument();
+    expect(screen.getByText('70 min')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Confirm warning' })).toHaveAttribute(
+      'href',
+      '/team-attendance/late/u-employee?d=warn&id=w-1%7Cyes',
+    );
+  });
+
+  it('the employee sees the warning on the dashboard and can respond', async () => {
+    const fetchMock = stubApi({
+      '/attendance/warnings/mine': [warning()],
+      '/attendance/warnings/w-1/response': [warning({ status: 'EXPLAINED' })],
+    });
+    const { unmount } = renderWithApp(<WarningNotice />, { path: '/dashboard' });
+    expect(
+      await screen.findByText(
+        '5 days late in December 2026. Read it and respond before HR decides.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Respond' })).toHaveAttribute(
+      'href',
+      '/dashboard?d=warnreply&id=w-1',
+    );
+    unmount();
+    renderWithApp(
+      <WarningResponseDialog
+        d="warnreply"
+        params={new URLSearchParams({ id: 'w-1' })}
+        onClose={vi.fn()}
+      />,
+      { path: '/dashboard' },
+    );
+    await userEvent.type(await screen.findByLabelText('Your response'), 'Road work.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send to HR' }));
+    expect(await screen.findByText('Response sent to HR')).toBeInTheDocument();
+    const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit).method === 'POST');
+    expect(JSON.parse((post![1] as RequestInit).body as string)).toEqual({ text: 'Road work.' });
   });
 
   it('a lead sees no corrections card and no office-time switch; empty team message', async () => {
@@ -258,7 +414,8 @@ describe('Team attendance (attendance.js:97-118)', () => {
     });
     renderWithApp(<TeamAttendancePage />, { user: makeUser({ leadsDepartmentId: 'd-design' }) });
     expect(await screen.findByText('No team members yet')).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Team attendance view' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Office time' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).not.toBeInTheDocument();
   });
 });
 

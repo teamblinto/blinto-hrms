@@ -9,6 +9,8 @@ export interface UserPrincipal {
   employmentType: EmploymentType;
   isSystemAccount: boolean;
   mustChangePassword: boolean;
+  /** A new employee who can only open their information and first day items. */
+  firstDayLock: boolean;
   hasPassword: boolean;
   sessionId: string;
 }

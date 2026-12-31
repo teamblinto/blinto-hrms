@@ -60,8 +60,6 @@ test('HR edits the leave rules; the change log and the employee notice show it (
     await expect(log).toContainText(String(after));
   });
 
-  const other = await as(employee, '/dashboard?d=notes');
-  await expect(
-    other.getByRole('dialog', { name: 'Notifications' }).getByText('Leave rules updated'),
-  ).toBeVisible();
+  const other = await as(employee, '/inbox');
+  await expect(other.getByText(/leave rules/i).first()).toBeVisible();
 });

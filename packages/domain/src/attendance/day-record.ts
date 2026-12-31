@@ -1,4 +1,12 @@
-import type { DayResult, DayStatus, IsoDate, Minutes, OfficeTime, Whereabouts } from '@repo/types';
+import type {
+  DayResult,
+  DayStatus,
+  Half,
+  IsoDate,
+  Minutes,
+  OfficeTime,
+  Whereabouts,
+} from '@repo/types';
 
 import { span } from '../time';
 import { lateStepText } from './late';
@@ -36,6 +44,8 @@ export interface DayRecord {
   result: DayResult;
   /** The record before any exception could be excused (charts.js:14). */
   excusable: boolean;
+  /** Approved half day leave on a day with a clock in. */
+  half: Half | null;
   /** The exception overlay was applied. */
   excused: boolean;
   lateNo: number | null;
@@ -57,6 +67,20 @@ export function arrival(
     : { status: 'bad', result: 'LATE_REVIEW' };
 }
 
+/**
+ * Arrival on a day with half day leave (`dayRecord`, charts.js): after a morning off, work starts
+ * when the break ends.
+ */
+export function halfDayArrival(
+  inAt: Minutes,
+  half: Half,
+  t: Pick<OfficeTime, 'start' | 'graceMinutes' | 'latestArrival' | 'breakEnd'>,
+): { status: DayStatus; result: DayResult } {
+  if (half === 'PM' || inAt > t.breakEnd + t.graceMinutes) return arrival(inAt, t);
+
+  return { status: 'ok', result: inAt <= t.breakEnd ? 'ON_TIME' : 'GRACE' };
+}
+
 /** charts.js:14: late, or a past working day with no clock-in. */
 export const excusableDay = (
   r: Pick<DayRecord, 'status' | 'result'>,
@@ -69,7 +93,7 @@ export const excusableDay = (
 export function baseDay(i: DayInput, ctx: DayContext): DayRecord {
   const plain = { date: i.date, working: i.working, officeTime: i.officeTime };
   const empty = { clockIn: null, clockOut: null, live: false, workedMinutes: null };
-  const late = { excused: false, lateNo: null, lateStep: null };
+  const late = { half: null, excused: false, lateNo: null, lateStep: null };
 
   if (i.date < ctx.joinedOn)
     return {
@@ -95,7 +119,7 @@ export function baseDay(i: DayInput, ctx: DayContext): DayRecord {
         ? null
         : span(i.clockIn, i.clockOut, i.officeTime);
     const judged = i.leave
-      ? { status: 'ok' as const, result: 'HALF_DAY_LEAVE' as const }
+      ? halfDayArrival(i.clockIn, i.leave, i.officeTime)
       : arrival(i.clockIn, i.officeTime);
 
     r = {
@@ -106,6 +130,7 @@ export function baseDay(i: DayInput, ctx: DayContext): DayRecord {
       workedMinutes: worked,
       ...late,
       ...judged,
+      half: i.leave,
       excusable: false,
     };
   }
@@ -150,11 +175,10 @@ export function dayRecords(inputs: readonly DayInput[], ctx: DayContext): DayRec
 export const RESULT_LABEL: Record<DayResult, string> = {
   ON_TIME: 'On time',
   GRACE: 'Grace time',
-  LATE_ALLOWANCE: 'Late, allowance used',
-  LATE_REVIEW: 'Late, HR review',
+  LATE_ALLOWANCE: 'Late',
+  LATE_REVIEW: 'Late',
   LATE: 'Late',
   ON_LEAVE: 'On leave',
-  HALF_DAY_LEAVE: 'Half day leave',
   EXCEPTION: 'Exception',
   NOT_CLOCKED_IN: 'Not clocked in',
   NOT_EMPLOYED: 'Not employed yet',
@@ -168,7 +192,6 @@ export const RESULT_CHIP: Record<DayResult, 'ok' | 'info' | 'warn' | 'bad' | ''>
   LATE_REVIEW: 'bad',
   LATE: 'warn',
   ON_LEAVE: '',
-  HALF_DAY_LEAVE: 'ok',
   EXCEPTION: 'info',
   NOT_CLOCKED_IN: '',
   NOT_EMPLOYED: '',
@@ -181,3 +204,10 @@ export function whereabouts(r: Pick<DayRecord, 'status' | 'clockIn' | 'live'>): 
 
   return r.live ? 'IN_OFFICE' : 'LEFT';
 }
+
+/** The notes under a result (`dayChip`, `halfNote`, attendance.js): what a late arrival means. */
+export const resultNotes = (r: Pick<DayRecord, 'result' | 'half'>): string[] => [
+  ...(r.result === 'LATE_ALLOWANCE' ? ['Allowance used'] : []),
+  ...(r.result === 'LATE_REVIEW' ? ['HR review'] : []),
+  ...(r.half ? [`Half day, ${r.half === 'AM' ? 'morning' : 'afternoon'}`] : []),
+];

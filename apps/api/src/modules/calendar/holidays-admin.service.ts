@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { type Actor, canManageHolidays, reqDays, yearOf } from '@repo/domain';
+import { type Actor, canManageHolidays, leaveDays, yearOf } from '@repo/domain';
 import type { Holiday, IsoDate, SaveHolidaysResponse } from '@repo/types';
 import { DataSource, type EntityManager, In } from 'typeorm';
 
@@ -163,7 +163,12 @@ export class HolidaysAdminService {
     const world = await this.worlds.load(manager);
     const repo = manager.getRepository(LeaveRequestEntity);
     for (const r of hit) {
-      const days = reqDays({ from: r.startDate, to: r.endDate, half: r.half }, world.holidays);
+      const days = leaveDays(world, {
+        type: r.leaveType,
+        from: r.startDate,
+        to: r.endDate,
+        half: r.half,
+      });
       if (days !== r.requestedDays) await repo.update({ id: r.id }, { requestedDays: days });
     }
     const thisYear = yearOf(world.today);

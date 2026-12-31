@@ -11,6 +11,7 @@ import { useAttendanceMonth, useTodayStatus } from './api';
 import { AwardCard } from './award-card';
 import { AttendanceHistoryCard } from './history-card';
 import { clampMonth } from './format';
+import { OpenWarnings, PastWarnings } from './my-warnings';
 
 /** `myMonthKpis` (attendance.js:33-36): always this month. */
 function MyKpis({ data }: { data: AttendanceMonth }): React.JSX.Element {
@@ -49,11 +50,13 @@ export default function MyAttendancePage(): React.JSX.Element {
   return (
     <>
       <PageHead title="My Attendance" sub={t ? shiftText(t.officeTime) : ' '} />
+      <OpenWarnings />
       {current ? <MyKpis data={current} /> : null}
       <div className="grid">
         {current?.award ? <AwardCard award={current.award} today={today} /> : null}
         {history ? <AttendanceHistoryCard data={history} onMonthChange={setPick} /> : null}
       </div>
+      <PastWarnings />
     </>
   );
 }

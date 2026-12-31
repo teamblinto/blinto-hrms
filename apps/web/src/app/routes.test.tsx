@@ -116,15 +116,14 @@ describe('the shell', () => {
     expect(container.querySelector('.shell')).toHaveClass('ownact');
   });
 
-  it('links Search and Notifications to their ?d= dialogs on the current page', async () => {
+  it('counts unread messages on the Inbox link', async () => {
+    stubApi({ '/notifications': { items: [], unread: 4, actionCount: 0 } });
     renderWithApp(<AppRoutes />, { path: '/calendar' });
-    expect(await screen.findByRole('link', { name: 'Search' })).toHaveAttribute(
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    expect(await within(nav).findByRole('link', { name: 'Inbox4' })).toHaveAttribute(
       'href',
-      '/calendar?d=find',
+      '/inbox',
     );
-    expect(screen.getByRole('link', { name: 'Notifications, 0 unread' })).toHaveAttribute(
-      'href',
-      '/calendar?d=notes',
-    );
+    expect(screen.queryByRole('link', { name: 'Search' })).toBeNull();
   });
 });

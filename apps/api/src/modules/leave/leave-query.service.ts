@@ -4,16 +4,22 @@ import {
   above,
   type Actor,
   addDays,
+  adjustmentPair,
   balance,
+  canApplyLeave,
   canDecideLeave,
+  canHave,
   canManage,
   canOpenLeaveRequest,
   canSeeLeaveQueue,
   canViewPersonRecords,
+  categorySummary,
   isLeadOf,
   isPendingStatus,
   leaveScore,
   queueStatusOptions,
+  typeName,
+  typesFor,
   yearOf,
 } from '@repo/domain';
 import type {
@@ -25,19 +31,59 @@ import type {
   LeaveRuleChange,
   TeamCalendarEntry,
 } from '@repo/types';
-import { DataSource, MoreThanOrEqual } from 'typeorm';
+import { DataSource, IsNull, MoreThanOrEqual } from 'typeorm';
 
 import { FORBIDDEN, NOT_FOUND } from '../../common/actor';
+import { businessDate } from '../../common/time/business-date';
 import {
   type LeaveRequestEntity,
+  LeaveBalanceAdjustmentEntity,
+  LeaveCategoryMemberChangeEntity,
   LeaveRuleVersionEntity,
+  LeaveScheduledChangeEntity,
   type UserEntity,
 } from '../../database/entities';
 import { ApprovedLeaveReader, type ApprovedLeave } from '../core/approved-leave.reader';
-import { personRef, subjectOf } from '../core/directory.service';
+import { fullNameOf, personRef, subjectOf } from '../core/directory.service';
+import { OrganizationSettingsService } from '../settings/organization-settings.service';
+import { eventBalances } from './balances.service';
+import { sendTo } from './preview.service';
 import { RulesService } from './rules.service';
 import { actorOfUser, ViewsService } from './views.service';
 import { isActiveUser, type World, WorldService } from './world.service';
+
+/** One rules version with its lines, for the Inbox. */
+export interface RuleChangeNews {
+  version: number;
+  on: IsoDate;
+  lines: (LeaveRuleChange & { employmentType: EmploymentType | null; category: string | null })[];
+}
+
+export interface LeaveInbox {
+  adjustments: {
+    id: string;
+    name: string;
+    before: number;
+    after: number;
+    startsOn: IsoDate;
+    on: IsoDate;
+    later: boolean; // it starts after the day it was made
+    planned: boolean; // it has not started
+    left: number | null;
+    reason: string;
+  }[];
+  categories: {
+    id: string;
+    name: string;
+    added: boolean;
+    summary: string;
+    byName: string;
+    on: IsoDate;
+  }[];
+  scheduled: { id: string; text: string; startsOn: IsoDate; on: IsoDate }[];
+  usable: string[]; // category codes this person can use, also the ones turned off
+  daysLeft: string; // "Annual 10, Casual 9, Sick 14"
+}
 
 const DAY_MS = 864e5;
 
@@ -83,6 +129,7 @@ export class LeaveQueryService {
     private readonly views: ViewsService,
     private readonly rules: RulesService,
     private readonly approved: ApprovedLeaveReader,
+    private readonly settings: OrganizationSettingsService,
   ) {}
 
   /** `GET /leave/queue` (leave.js:84-92). */
@@ -152,6 +199,7 @@ export class LeaveQueryService {
     if (!canViewPersonRecords(actor, subjectOf(user))) throw new ForbiddenException(FORBIDDEN);
     const year = yearOf(world.today);
     const b = balance(world, userId, year);
+    const p = world.people.get(userId)!;
 
     return {
       person: personRef(user),
@@ -162,6 +210,27 @@ export class LeaveQueryService {
       waiting: [...world.entities.values()].filter(
         (e) => e.userId === userId && isPendingStatus(e.status),
       ).length,
+      hasManagerStep: sendTo(world, user).status === 'PENDING_MANAGER',
+      types: typesFor(world, p),
+      events: eventBalances(world, p).map((e) => ({ type: e.type, name: e.name, days: e.days })),
+      planned: world.adjustments
+        .filter(
+          (x) =>
+            x.userId === userId &&
+            !x.removed &&
+            x.startsOn > world.today &&
+            x.employmentType === p.employmentType,
+        )
+        .map((x) => {
+          const [before, after] = adjustmentPair(world, x);
+          return {
+            type: x.type,
+            name: typeName(world, x.type),
+            before,
+            after,
+            startsOn: x.startsOn,
+          };
+        }),
     };
   }
 
@@ -211,6 +280,7 @@ export class LeaveQueryService {
         id: q.id,
         person: personRef(world.users.get(q.userId)!),
         type: q.leaveType,
+        typeName: typeName(world, q.leaveType),
         status: q.status,
         from: q.startDate,
         to: q.endDate,
@@ -240,19 +310,6 @@ export class LeaveQueryService {
     );
   }
 
-  /** Auto-approved sick leave still running, of people below the actor or in their team. */
-  async autoSickVisibleTo(actor: Actor, today: IsoDate): Promise<LeaveRequestItem[]> {
-    return this.pick(
-      actor,
-      (world, e, u) =>
-        isActiveUser(u) &&
-        e.autoApproved &&
-        e.endDate >= today &&
-        e.userId !== actor.id &&
-        (above(actor, subjectOf(u)) || isLeadOf(actor, subjectOf(u))),
-    );
-  }
-
   /** The person's non-withdrawn requests updated in the last `sinceDays` days. */
   async myRecentRequests(userId: string, sinceDays: number): Promise<LeaveRequestItem[]> {
     const since = new Date(Date.now() - sinceDays * DAY_MS);
@@ -267,14 +324,7 @@ export class LeaveQueryService {
   }
 
   /** Rule versions saved in the last `sinceDays` days with their change lines. */
-  async recentRuleChanges(sinceDays: number): Promise<
-    {
-      version: number;
-      on: IsoDate;
-      lines: LeaveRuleChange[];
-      employmentTypes: (EmploymentType | null)[];
-    }[]
-  > {
+  async recentRuleChanges(sinceDays: number): Promise<RuleChangeNews[]> {
     const manager = this.dataSource.manager;
     const versions = await manager.getRepository(LeaveRuleVersionEntity).find({
       where: { createdAt: MoreThanOrEqual(new Date(Date.now() - sinceDays * DAY_MS)) },
@@ -288,19 +338,100 @@ export class LeaveQueryService {
 
     // The seeded version 1 has no change lines and is not news.
     return versions.flatMap((v) => {
-      const mine = log.filter((x) => x.versionId === v.id);
-      const first = mine[0];
+      const lines = log.filter((x) => x.versionId === v.id);
+      const first = lines[0];
       return first
         ? [
             {
               version: v.version,
               on: first.change.date,
-              lines: mine.map((x) => x.change),
-              employmentTypes: [...new Set(mine.map((x) => x.employmentType))],
+              lines: lines.map((x) => ({
+                ...x.change,
+                employmentType: x.employmentType,
+                category: x.categoryCode,
+              })),
             },
           ]
         : [];
     });
+  }
+
+  /** Balance, category and planned rule changes for one person's Inbox (topbar.js). */
+  async inbox(actor: Actor, sinceDays: number): Promise<LeaveInbox> {
+    const manager = this.dataSource.manager;
+    const world = await this.worlds.load();
+    const p = world.people.get(actor.id);
+    if (!p || !canApplyLeave(actor))
+      return { adjustments: [], categories: [], scheduled: [], usable: [], daysLeft: '' };
+    const tz = await this.settings.timezone();
+    const since = MoreThanOrEqual(new Date(Date.now() - sinceDays * DAY_MS));
+    const rows = balance(world, actor.id, yearOf(world.today)).rows;
+    const [adjustments, categories, scheduled] = await Promise.all([
+      manager.getRepository(LeaveBalanceAdjustmentEntity).find({
+        where: { userId: actor.id, removedAt: IsNull(), changedAt: since },
+        order: { changedAt: 'DESC' },
+      }),
+      manager
+        .getRepository(LeaveCategoryMemberChangeEntity)
+        .find({ where: { userId: actor.id, changedAt: since }, order: { changedAt: 'DESC' } }),
+      manager.getRepository(LeaveScheduledChangeEntity).find({
+        where: { appliedAt: IsNull(), removedAt: IsNull() },
+        order: { startsOn: 'ASC' },
+      }),
+    ]);
+    const nameOf = (id: string | null) => {
+      const u = id ? world.users.get(id) : undefined;
+      return u ? fullNameOf(u) : 'System';
+    };
+
+    return {
+      adjustments: adjustments.map((x) => {
+        const change = world.adjustments.find((a) => a.id === x.id);
+        const [before, after] = change
+          ? adjustmentPair(world, change)
+          : [x.beforeDays, x.afterDays];
+        const on = businessDate(tz, x.changedAt);
+        return {
+          id: x.id,
+          name: typeName(world, x.categoryCode),
+          before,
+          after,
+          startsOn: x.startsOn,
+          on,
+          later: x.startsOn > on,
+          planned: x.startsOn > world.today,
+          left: rows.find((r) => r.type === x.categoryCode)?.left ?? null,
+          reason: x.reason,
+        };
+      }),
+      categories: categories.flatMap((x) => {
+        const c = world.categories.find((y) => y.code === x.categoryCode);
+        return c
+          ? [
+              {
+                id: x.id,
+                name: c.name,
+                added: x.added,
+                summary: categorySummary(c),
+                byName: nameOf(x.changedById),
+                on: businessDate(tz, x.changedAt),
+              },
+            ]
+          : [];
+      }),
+      scheduled: scheduled
+        .filter((x) => !x.employmentType || x.employmentType === p.employmentType)
+        .map((x) => ({
+          id: x.id,
+          text: x.text,
+          startsOn: x.startsOn,
+          on: businessDate(tz, x.setAt),
+        })),
+      usable: world.categories
+        .filter((c) => canHave(world, p, { ...c, active: true }))
+        .map((c) => c.code),
+      daysLeft: rows.map((r) => `${r.name} ${String(r.left)}`).join(', '),
+    };
   }
 
   approvedLeaveBetween(from: IsoDate, to: IsoDate): Promise<ApprovedLeave[]> {

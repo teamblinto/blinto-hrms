@@ -8,7 +8,7 @@ import {
 } from '@repo/types';
 
 import type { UserEntity } from '../../database/entities';
-import { fullNameOf } from '../core/directory.service';
+import { legalNameOf } from '../core/directory.service';
 import { isActiveUser, WorldService } from './world.service';
 
 const line = (
@@ -64,7 +64,7 @@ export class ScoresService {
         employeeCode: u.employeeCode,
         firstName: u.firstName,
         lastName: u.lastName,
-        fullName: fullNameOf(u),
+        fullName: legalNameOf(u),
         designation: u.jobTitle,
         department: u.department?.name ?? null,
         avatarUrl: null,
@@ -79,7 +79,7 @@ export class ScoresService {
       unapprovedLeaveCount: 0,
       approvedDays: world.requests
         .filter((r) => r.userId === u.id && r.status === 'APPROVED')
-        .reduce((n, r) => n + daysInside(r, first, last, world.holidays), 0),
+        .reduce((n, r) => n + daysInside(world, r, first, last), 0),
     };
   }
 }

@@ -16,10 +16,18 @@ describe('what a mutation makes stale (SPEC §6.5)', () => {
     expect(await invalidated('attendance')).toEqual(['attendance', 'navCounts', 'notifications']);
     expect(await invalidated('leave')).toEqual(['calendar', 'leave', 'navCounts', 'notifications']);
     expect(await invalidated('people')).toEqual([
+      'calendar',
       'departments',
       'navCounts',
       'notifications',
+      'onboarding',
       'people',
+      'session',
+    ]);
+    expect(await invalidated('onboarding')).toEqual([
+      'navCounts',
+      'notifications',
+      'onboarding',
       'session',
     ]);
     expect(await invalidated('calendar')).toEqual(['calendar', 'navCounts', 'notifications']);

@@ -1,4 +1,4 @@
-import type { DayStatus, OfficeTime } from '@repo/types';
+import type { DayStatus, IsoDate, LateRow, OfficeTime, WarningStatus } from '@repo/types';
 
 import { clock } from '../format';
 
@@ -6,7 +6,7 @@ import { clock } from '../format';
 export const LATE_STEPS = [
   'Reminder sent',
   'Coaching notice to employee, lead and HR',
-  'Formal warning, waiting for HR review',
+  'Formal warning due',
   'HR and manager review',
 ] as const;
 
@@ -29,32 +29,52 @@ export function lateStepText(
 /** "Late #2: Allowance used" under the result chip. */
 export const lateNote = (n: number, step: string): string => `Late #${String(n)}: ${step}`;
 
-/** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */
-export function ordinal(n: number): string {
-  const tens = n % 100;
-  const suffix =
-    tens >= 11 && tens <= 13
-      ? 'th'
-      : (({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th');
+/** The Attendance Policy asks for a formal warning from this many late days in a month. */
+export const warnFrom = (limit: number): number => limit + 3;
 
-  return `${String(n)}${suffix}`;
+type Step = LateRow['step'];
+
+/** `warnChip(w)` (late.js). */
+export const WARNING_CHIP: Record<WarningStatus, Step> = {
+  ISSUED: { kind: 'warn', text: 'Waiting for employee' },
+  EXPLAINED: { kind: 'warn', text: 'Waiting for HR' },
+  CONFIRMED: { kind: 'bad', text: 'Warning confirmed' },
+  WITHDRAWN: { kind: 'neutral', text: 'Warning withdrawn' },
+};
+
+export const isWarningOpen = (status: WarningStatus): boolean =>
+  status === 'ISSUED' || status === 'EXPLAINED';
+
+/** The step someone is at this month (`stepChip`, late.js). */
+export function lateStage(late: number, limit: number, warning: WarningStatus | null): Step {
+  if (warning) return WARNING_CHIP[warning];
+  const over = late - limit;
+  if (over >= 3) return { kind: 'bad', text: 'Warning due' };
+  if (over === 2) return { kind: 'warn', text: 'Coaching notice sent' };
+  if (over === 1) return { kind: 'warn', text: 'Reminder sent' };
+
+  return late
+    ? { kind: 'neutral', text: 'Within the allowance' }
+    : { kind: 'ok', text: 'No late days' };
 }
-
-/** Follow-ups card footer (attendance.js:74, generalised to the limit). */
-export const followUpFooter = (limit: number): string =>
-  `From the ${ordinal(limit + 1)} late arrival in a month: reminder, coaching notice, formal warning, then HR and manager review.`;
 
 /**
- * A follow-up row when this month's late count is past the limit (attendance.js:72-75).
- * `lates` are the month's late days in date order, each with its step text.
+ * HR can warn someone below them who is past the allowance (`canWarn`, late.js). After a
+ * decision, a new warning needs a new late day.
  */
-export function lateFollowUp(
-  lates: readonly { lateStep: string | null }[],
-  limit: number,
-): { lateCount: number; step: string; severe: boolean } | null {
-  const last = lates.at(-1);
-
-  if (lates.length <= limit || !last) return null;
-
-  return { lateCount: lates.length, step: last.lateStep ?? '', severe: lates.length - limit >= 3 };
-}
+export const canWarn = (i: {
+  /** The actor manages people and is above this person. */
+  manages: boolean;
+  late: number;
+  limit: number;
+  lastLateDay: IsoDate | null;
+  /** This month's latest warning. */
+  warning: { status: WarningStatus; decidedOn: IsoDate | null } | null;
+}): boolean =>
+  i.manages &&
+  i.late > i.limit &&
+  (!i.warning ||
+    (!isWarningOpen(i.warning.status) &&
+      i.lastLateDay !== null &&
+      i.warning.decidedOn !== null &&
+      i.lastLateDay > i.warning.decidedOn));

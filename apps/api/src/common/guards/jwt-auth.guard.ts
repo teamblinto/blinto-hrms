@@ -88,6 +88,7 @@ export class JwtAuthGuard implements CanActivate {
       employmentType: user.employmentType,
       isSystemAccount: user.isSystemAccount,
       mustChangePassword: user.mustChangePassword,
+      firstDayLock: user.firstDayLock,
       hasPassword: user.passwordHash !== null,
       sessionId: claims.sid,
     };

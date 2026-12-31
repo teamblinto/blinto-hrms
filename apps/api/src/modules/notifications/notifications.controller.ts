@@ -23,7 +23,7 @@ export class NotificationsController {
     @CurrentUser() user: UserPrincipal,
     @Body() dto: MarkReadDto,
   ): Promise<OkResponse> {
-    await this.notifications.markRead(user, dto.keys);
+    await this.notifications.mark(user, dto.keys, dto.read !== false);
     return { ok: true };
   }
 

@@ -1,5 +1,5 @@
 import type { Actor } from '@repo/domain';
-import type { IsoDate, IsoDateTime, SessionResponse, SessionUser } from '@repo/types';
+import type { FirstDayGate, IsoDate, IsoDateTime, SessionResponse, SessionUser } from '@repo/types';
 import { createContext, use, useMemo } from 'react';
 
 export interface AuthValue {
@@ -28,6 +28,8 @@ export interface Session {
   today: IsoDate;
   orgTimezone: string;
   serverNow: IsoDateTime;
+  /** The one page a new employee can open now; null once the HRMS is open for them. */
+  gate: FirstDayGate;
 }
 
 /**

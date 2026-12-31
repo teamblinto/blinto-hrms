@@ -59,25 +59,19 @@ export default function CalendarPage(): React.JSX.Element {
               {e.title}
             </button>
           ))}
-        {isOff(d, holidays)
-          ? null
-          : (data?.leave ?? [])
-              .filter((l) => covers(l, d))
-              .map((l) => {
-                const { cls, text } = leaveCell(l);
-                // Photo instead of the name; the name stays in the tooltip and for screen readers.
-                return (
-                  <span
-                    key={l.id}
-                    className={`ev evp ${cls}`}
-                    title={`${l.person.fullName}: ${text}`}
-                  >
-                    <Avatar person={l.person} size="xxs" />
-                    <span className="sr">{l.person.fullName}: </span>
-                    {text}
-                  </span>
-                );
-              })}
+        {(data?.leave ?? [])
+          .filter((l) => covers(l, d) && (l.everyDay || !isOff(d, holidays)))
+          .map((l) => {
+            const { cls, text } = leaveCell(l);
+            // Photo instead of the name; the name stays in the tooltip and for screen readers.
+            return (
+              <span key={l.id} className={`ev evp ${cls}`} title={`${l.person.fullName}: ${text}`}>
+                <Avatar person={l.person} size="xxs" />
+                <span className="sr">{l.person.fullName}: </span>
+                {text}
+              </span>
+            );
+          })}
       </>
     );
   };
@@ -127,7 +121,7 @@ export default function CalendarPage(): React.JSX.Element {
             <Icon name="chevright" />
           </button>
           <div className="right legend">
-            {monthKinds(manage).map(([k, label]) => (
+            {monthKinds(manage, data).map(([k, label]) => (
               <button
                 key={k}
                 type="button"

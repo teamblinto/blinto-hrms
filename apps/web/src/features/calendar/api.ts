@@ -4,6 +4,7 @@ import type {
   Holiday,
   IsoDate,
   MonthKey,
+  OkResponse,
   SaveEventRequest,
   SaveHolidaysResponse,
   UpcomingItem,
@@ -41,6 +42,11 @@ export const useSaveEvent = (id: string | null) =>
       method: id ? 'PATCH' : 'POST',
       body,
     }),
+  );
+
+export const useDeleteEvent = () =>
+  useDomainMutation('calendar', (id: string) =>
+    apiRequest<OkResponse>(`/calendar/events/${id}`, { method: 'DELETE' }),
   );
 
 export const useAddHolidays = () =>

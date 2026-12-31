@@ -13,7 +13,7 @@ test('HR adds a probation member, then makes them full time (SPEC §9.3 #11)', a
   await expect(page).toHaveURL(/\/workforce\/new$/);
   await page.getByLabel('Full name').fill(name);
   await page.getByLabel('Work email').fill(`nora.${last.toLowerCase()}@example.test`);
-  await page.getByLabel('Job title').fill('Designer');
+  await page.getByLabel('Job title', { exact: true }).fill('Designer');
   await choose(page, 'Department', t.name);
   await page.getByRole('radio', { name: 'Probation' }).check();
   // The probation end date defaults from the joining date.
@@ -58,10 +58,8 @@ test('Admin changes a department lead; the new lead leads Team leave (SPEC §9.3
     t.member.fullName,
   );
 
-  const lead = await as(t.member, '/dashboard?d=notes');
-  await expect(
-    lead.getByRole('dialog', { name: 'Notifications' }).getByText(`You now lead ${t.name}`),
-  ).toBeVisible();
+  const lead = await as(t.member, '/inbox');
+  await expect(lead.getByText(`You now lead ${t.name}`).first()).toBeVisible();
   await lead.goto('/team');
   await expect(lead.getByRole('heading', { level: 1, name: 'Team leave requests' })).toBeVisible();
 });

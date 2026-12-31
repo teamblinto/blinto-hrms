@@ -11,10 +11,11 @@ import {
   canAskReview,
   canViewLeaveRequest,
   canWithdrawLeave,
+  canManage,
   canViewPersonRecords,
-  formRequest,
-  noApproval,
-  reqDays,
+  leaveDays,
+  leavePreview,
+  typesFor,
   yearOf,
 } from '@repo/domain';
 import type { LeaveRequestItem, SubmitLeaveResponse } from '@repo/types';
@@ -31,9 +32,8 @@ import type { LeaveDraftDto } from './dto/leave.dto';
 import { normalizeForm } from './form';
 import { invalid, LEAVE_STARTED, LEAVE_STATE_CHANGED, REQUIRED, transition } from './leave-tx';
 import { sendTo } from './preview.service';
-import { RolloverService } from './rollover.service';
 import { ViewsService } from './views.service';
-import { isActiveUser, WorldService } from './world.service';
+import { WorldService } from './world.service';
 
 /** A non-draft request the actor may view, with its requester; else 404 (§3.4). */
 export async function viewable(
@@ -65,7 +65,6 @@ export class RequestsService {
     private readonly worlds: WorldService,
     private readonly views: ViewsService,
     private readonly drafts: DraftsService,
-    private readonly rollover: RolloverService,
     private readonly audit: AuditService,
     private readonly settings: OrganizationSettingsService,
   ) {}
@@ -80,19 +79,23 @@ export class RequestsService {
       const user = world.users.get(actor.id)!;
       const d = normalizeForm(user, input);
       const missing = Object.fromEntries(
-        (['type', 'from', 'to', 'reason'] as const).filter((k) => !d[k]).map((k) => [k, REQUIRED]),
+        (['type', 'from', 'to', 'reason', 'handover'] as const)
+          .filter((k) => !d[k])
+          .map((k) => [k, REQUIRED]),
       );
-      if (!d.type || !d.from || !d.to || !d.reason) throw invalid(missing);
+      if (!d.type || !d.from || !d.to || !d.reason || !d.handover) throw invalid(missing);
+      if (!typesFor(world, world.people.get(actor.id)!).some((t) => t.type === d.type))
+        throw invalid({ type: 'You can no longer use this leave type. Choose another one.' });
       if (d.to < d.from) throw invalid({ to: 'End date must be on or after the start date.' });
-      const days = reqDays({ from: d.from, to: d.to, half: d.half }, world.holidays);
-      if (d.type !== 'MATERNITY' && !days) {
-        throw invalid({ from: 'These dates are all weekends or public holidays.' });
-      }
+      const span = { type: d.type, from: d.from, to: d.to, half: d.half };
+      const days = leaveDays(world, span);
+      if (!days) throw invalid({ from: 'These dates are all weekends or public holidays.' });
+      if (
+        !d.attachmentFileId &&
+        leavePreview(world, { ...span, urgency: d.urgency, userId: actor.id }).needsCertificate
+      )
+        throw invalid({ attachment: 'Add your medical certificate.' });
 
-      const auto = noApproval(
-        world,
-        formRequest(world, { ...d, type: d.type, from: d.from, to: d.to, userId: actor.id }),
-      );
       const route = sendTo(world, user);
       const draft = await this.drafts.find(manager, actor.id);
       const repo = manager.getRepository(LeaveRequestEntity);
@@ -105,14 +108,8 @@ export class RequestsService {
         'LEAVE_ATTACHMENT',
         released,
       );
-      const certificateFileId = await this.drafts.link(
-        manager,
-        actor,
-        draft?.certificateFileId,
-        d.certificateFileId,
-        'MEDICAL_CERTIFICATE',
-        released,
-      );
+      // A draft from before January 2027 may hold a certificate uploaded for HR only.
+      if (draft?.certificateFileId) released.push(draft.certificateFileId);
       const row = await repo.save(
         repo.create({
           userId: actor.id,
@@ -124,14 +121,10 @@ export class RequestsService {
           requestedDays: days,
           urgency: d.urgency,
           reason: d.reason,
-          handover: d.handover || null,
+          handover: d.handover,
           attachmentFileId,
-          certificateFileId,
-          status: auto ? 'APPROVED' : route.status,
+          status: route.status,
           appliedOn: world.today,
-          autoApproved: auto,
-          finalAt: auto ? new Date() : null,
-          rulesVersionId: auto ? world.version.id : null,
         }),
       );
       const values = {
@@ -152,27 +145,12 @@ export class RequestsService {
         },
         manager,
       );
-      if (auto) {
-        await this.audit.record(
-          {
-            actorUserId: null,
-            action: 'LEAVE_AUTO_APPROVED',
-            entityType: 'leave_request',
-            entityId: row.id,
-            newValues: { status: 'APPROVED' },
-          },
-          manager,
-        );
-        if (row.leaveYear < yearOf(world.today))
-          await this.rollover.recompute(manager, actor.id, row.leaveYear);
-      }
-      return { id: row.id, auto, sentTo: route.to };
+      return { id: row.id, sentTo: route.to };
     });
     await this.drafts.release(released);
 
     return {
       request: await this.itemFor(actor, outcome.id),
-      autoApproved: outcome.auto,
       sentTo: outcome.sentTo,
     };
   }
@@ -232,7 +210,9 @@ export class RequestsService {
   async history(actor: Actor, userId: string): Promise<LeaveRequestItem[]> {
     const world = await this.worlds.load();
     const user = world.users.get(userId);
-    if (!user || !isActiveUser(user)) throw new NotFoundException(NOT_FOUND);
+    // The history of a former member stays readable for HR, Admin and the Owner.
+    if (!user || user.isSystemAccount || (user.status !== 'ACTIVE' && !canManage(actor)))
+      throw new NotFoundException(NOT_FOUND);
     if (!canViewPersonRecords(actor, subjectOf(user))) throw new ForbiddenException(FORBIDDEN);
     const list = [...world.entities.values()]
       .filter((e) => e.userId === userId)

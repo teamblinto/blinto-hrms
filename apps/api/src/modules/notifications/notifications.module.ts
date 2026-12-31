@@ -9,9 +9,11 @@ import {
 } from '../../database/entities';
 import { AttendanceQueryService } from '../attendance/attendance-query.service';
 import { AttendanceModule } from '../attendance/attendance.module';
+import { AnnouncementsModule } from '../announcements/announcements.module';
 import { CalendarModule } from '../calendar/calendar.module';
 import { LeaveQueryService } from '../leave/leave-query.service';
 import { LeaveModule } from '../leave/leave.module';
+import { OnboardingModule } from '../onboarding/onboarding.module';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
 import { AttendanceQueries, LeaveQueries } from './query-ports';
@@ -27,9 +29,11 @@ import { ReadsService } from './reads.service';
       EmploymentTypeChangeEntity,
       NotificationReadEntity,
     ]),
+    AnnouncementsModule,
     CalendarModule,
     AttendanceModule,
     LeaveModule,
+    OnboardingModule,
   ],
   controllers: [NotificationsController],
   providers: [

@@ -1,4 +1,4 @@
-import type { Half, IsoDate, LeaveType, Minutes } from '@repo/types';
+import { type Half, type IsoDate, type Minutes, UNPAID_LEAVE_NAME } from '@repo/types';
 
 export const MONTHS = [
   'January',
@@ -43,23 +43,9 @@ export const paidDays = (n: number): string => `${n}${singular(n) ? ' paid day' 
 export const range = (r: { from: IsoDate; to: IsoDate; half?: Half | null }): string =>
   r.from === r.to ? fmt(r.from) + (r.half ? `, ${r.half}` : '') : `${md(r.from)} to ${fmt(r.to)}`;
 
-const LEAVE_TYPE_NAMES: Record<LeaveType, string> = {
-  ANNUAL: 'Annual',
-  CASUAL: 'Casual',
-  SICK: 'Sick',
-  MATERNITY: 'Maternity',
-  PATERNITY: 'Paternity',
-  BEREAVEMENT: 'Bereavement',
-  WEDDING: 'Wedding',
-  UNPAID: 'Leave without pay',
-};
-
-/** Name(type) */
-export const leaveTypeName = (type: LeaveType): string => LEAVE_TYPE_NAMES[type];
-
-/** typeLabel(type): "Annual leave", but "Leave without pay" (D14). */
-export const typeLabel = (type: LeaveType): string =>
-  type === 'UNPAID' ? LEAVE_TYPE_NAMES.UNPAID : `${LEAVE_TYPE_NAMES[type]} leave`;
+/** typeWord (entitle.js): "Annual leave", but "Leave without pay". Takes the category's name. */
+export const typeLabel = (name: string): string =>
+  name === UNPAID_LEAVE_NAME ? name : `${name} leave`;
 
 /** period(type) */
 export const period = (type: 'PROBATION' | 'INTERN'): 'probation' | 'internship' =>

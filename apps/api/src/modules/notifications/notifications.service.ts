@@ -11,6 +11,9 @@ import {
   DepartmentLeadChangeEntity,
   EmploymentTypeChangeEntity,
 } from '../../database/entities';
+import { AnnouncementsService } from '../announcements/announcements.service';
+import { LateService } from '../attendance/late.service';
+import { OnboardingService } from '../onboarding/onboarding.service';
 import { CalendarService } from '../calendar/calendar.service';
 import { ApprovedLeaveReader } from '../core/approved-leave.reader';
 import { DirectoryService, fullNameOf, personRef } from '../core/directory.service';
@@ -20,7 +23,8 @@ import { buildNotifications, type NotificationInput } from './notification-items
 import { AttendanceQueries, LeaveQueries } from './query-ports';
 import { ReadsService } from './reads.service';
 
-const RECENT_DAYS = 30;
+const RECENT_DAYS = 60;
+const OLD_DAYS = 14;
 const EVERYONE = '9999-12-31'; // activeStaff(EVERYONE) = all active staff, whatever the joining date
 
 /** Notifications derived per caller on every request (SPEC §7.14) and nav badge counts. */
@@ -38,6 +42,9 @@ export class NotificationsService {
     private readonly calendar: CalendarService,
     private readonly settings: OrganizationSettingsService,
     private readonly reads: ReadsService,
+    private readonly late: LateService,
+    private readonly announcements: AnnouncementsService,
+    private readonly onboarding: OnboardingService,
     // Bound to WP3/WP4's §5.2 services in notifications.module.ts.
     @Inject(AttendanceQueries) private readonly attendance: AttendanceQueries,
     @Inject(LeaveQueries) private readonly leave: LeaveQueries,
@@ -45,12 +52,15 @@ export class NotificationsService {
 
   async feed(me: UserPrincipal): Promise<NotificationsResponse> {
     const items = buildNotifications(await this.load(me));
-    const read = await this.reads.readKeys(
+    const chosen = await this.reads.states(
       me.id,
       items.map((item) => item.key),
     );
+    const old = Date.parse(addDays(await this.settings.today(), -OLD_DAYS));
 
-    for (const item of items) item.read = read.has(item.key);
+    // Older information starts as read, so a new Inbox is not full of it (inbox.js `isRead`).
+    for (const item of items)
+      item.read = chosen.get(item.key) ?? (item.kind === 'info' && Date.parse(item.when) < old);
 
     return {
       items,
@@ -59,25 +69,32 @@ export class NotificationsService {
     };
   }
 
-  /** Marks the caller's current items read; keys that are not current are ignored. */
-  async markRead(me: UserPrincipal, keys: string[]): Promise<void> {
+  /** Marks the caller's current items read or unread; keys that are not current are ignored. */
+  async mark(me: UserPrincipal, keys: string[], read: boolean): Promise<void> {
     const current = new Set(buildNotifications(await this.load(me)).map((item) => item.key));
-    await this.reads.markRead(
+    await this.reads.mark(
       me.id,
       [...new Set(keys)].filter((key) => current.has(key)),
+      read,
     );
   }
 
   /** app.js:31 badge counts (§7.14). */
   async navCounts(me: UserPrincipal): Promise<NavCounts> {
     const manage = canManage(me);
-    const [decidable, reviews, corrections] = await Promise.all([
+    const [decidable, reviews, corrections, warnings, onboarding] = await Promise.all([
       this.leave.decidableBy(me),
       manage ? this.leave.reviewRequestsFor(me) : [],
       manage ? this.attendance.correctionsReviewableBy(me) : [],
+      this.late.toDecide(me),
+      this.onboarding.navCount(me),
     ]);
 
-    return { team: decidable.length + reviews.length, teamattendance: corrections.length };
+    return {
+      onboarding,
+      team: decidable.length + reviews.length,
+      teamattendance: corrections.length + warnings.length,
+    };
   }
 
   private async load(me: UserPrincipal): Promise<NotificationInput> {
@@ -95,18 +112,20 @@ export class NotificationsService {
       this.leadChange(me.id, recent),
       this.employmentChange(me.id, recent),
     ]);
-    const [decidable, reviews, corrections, autoSick, myRequests, ruleChanges] = await Promise.all([
+    const [decidable, reviews, corrections, myRequests, ruleChanges, leave] = await Promise.all([
       l.decidableBy(me),
       l.reviewRequestsFor(me),
       a.correctionsReviewableBy(me),
-      l.autoSickVisibleTo(me, today),
       l.myRecentRequests(me.id, RECENT_DAYS),
       l.recentRuleChanges(RECENT_DAYS),
+      l.inbox(me, RECENT_DAYS),
     ]);
-    const [myCorrections, officeTimeChange, clockEvents] = await Promise.all([
+    const [myCorrections, officeTimeChange, late, announcements, onboarding] = await Promise.all([
       a.myDecidedCorrections(me.id, RECENT_DAYS),
       a.latestOfficeTimeChange(RECENT_DAYS),
-      a.clockEventsToday(),
+      this.late.inbox(me),
+      this.announcements.visibleTo(me, RECENT_DAYS),
+      this.onboarding.inbox(me),
     ]);
 
     return {
@@ -120,19 +139,21 @@ export class NotificationsService {
       trials: staff
         .filter((user) => user.employmentType !== 'FULL_TIME' && user.joinedOn <= today)
         .map(personRef),
-      autoSick,
       myRequests,
       myCorrections,
       ruleChanges,
+      leave,
+      late,
+      announcements,
+      onboarding,
       officeTimeChange,
       leadChange,
       employmentChange,
       events,
-      clockEvents,
     };
   }
 
-  /** Office start when today is a working day, I have not clocked in and I am not on full-day leave. */
+  /** Office start when today is a working day, I have not clocked in and I am not off this morning. */
   private async clockInBy(me: UserPrincipal, today: IsoDate): Promise<number | null> {
     if (me.isSystemAccount) return null;
     if (isOff(today, await this.holidays.lookup(today, today))) return null;
@@ -141,7 +162,7 @@ export class NotificationsService {
     if (!self || self.joinedOn > today) return null;
 
     const onLeave = (await this.approvedLeave.approvedLeaveBetween(today, today)).some(
-      (leave) => leave.userId === me.id && leave.half === null,
+      (leave) => leave.userId === me.id && leave.half !== 'PM',
     );
     if (onLeave || (await this.attendance.todayFor(me.id)).clockIn !== null) return null;
 

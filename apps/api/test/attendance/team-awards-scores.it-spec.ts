@@ -2,7 +2,11 @@ import type {
   AttendanceMonth,
   AttendanceScore,
   ClockRow,
-  LateFollowUp,
+  AttendanceExport,
+  AttendanceWarning,
+  LateOverview,
+  LateRecord,
+  MonthlyAttendance,
   RosterResponse,
   WhereaboutsRow,
 } from '@repo/types';
@@ -103,14 +107,22 @@ describe('attendance: team views, awards, scores (integration)', () => {
         poolSize: 7,
       });
       expect(roster.rows.map((r) => r.person.id)).toContain(hr.id);
-      expect(roster.kpis).toEqual({ clockedIn: 2, total: 7, late: 0, onLeave: 0, notClockedIn: 5 });
+      expect(roster.kpis).toEqual({
+        clockedIn: 2,
+        total: 7,
+        onTime: 2,
+        grace: 0,
+        late: 0,
+        onLeave: 0,
+        notClockedIn: 5,
+      });
 
       const design = await as.hr
         .get(`/api/v1/attendance/roster?date=${TODAY}&departmentId=${lead.departmentId ?? ''}`)
         .expect(200);
       expect(
         (design.body as RosterResponse).rows.map((r) => r.person.fullName.split(' ')[0]),
-      ).toEqual(['Lars', 'Lena', 'Sara']);
+      ).toEqual(['Sara', 'Lars', 'Lena']); // on time, late, not in yet
       const one = await as.hr
         .get(
           `/api/v1/attendance/roster?departmentId=${lead.departmentId ?? ''}&userId=${steady.id}`,
@@ -127,12 +139,15 @@ describe('attendance: team views, awards, scores (integration)', () => {
       expect(todayRoster.kpis).toEqual({
         clockedIn: 2,
         total: 7,
+        onTime: 1,
+        grace: 0,
         late: 1,
         onLeave: 1,
         notClockedIn: 4,
       });
       expect(todayRoster.nextWorkingDay).toBeNull();
       const lars = todayRoster.rows.find((r) => r.person.id === late.id);
+      expect(lars).toMatchObject({ lateThisMonth: 4, lateAction: 'WARN' });
       expect(lars?.day).toMatchObject({
         live: true,
         result: 'LATE_REVIEW',
@@ -152,34 +167,146 @@ describe('attendance: team views, awards, scores (integration)', () => {
       const roster = res.body as RosterResponse;
       expect(roster.rows.map((r) => r.person.id).sort()).toEqual([late.id, steady.id].sort());
       expect(roster.rows.every((r) => !r.day.canMarkException)).toBe(true);
+      expect(roster.rows.find((r) => r.person.id === late.id)?.lateAction).toBe('VIEW');
       await as.loner.get('/api/v1/attendance/roster').expect(403);
       const future = await as.hr.get('/api/v1/attendance/roster?date=2026-12-11').expect(400);
       expect(future.body.details).toEqual({ date: ['Choose today or an earlier date.'] });
     });
   });
 
-  it('late follow-ups: past the allowance, step of the last late day', async () => {
-    const res = await as.hr.get('/api/v1/attendance/late-follow-ups').expect(200);
-    expect(res.body as LateFollowUp[]).toEqual([
-      expect.objectContaining({
-        person: expect.objectContaining({ id: late.id }),
-        lateCount: 4,
-        step: 'Coaching notice to employee, lead and HR',
-        severe: false,
-      }),
+  it('late arrivals: everyone, the step of each person and the record of one', async () => {
+    const res = (await as.hr.get('/api/v1/attendance/late').expect(200)).body as LateOverview;
+    expect(res).toMatchObject({ limit: 2, warnFrom: 5, warnings: [] });
+    expect(res.rows[0]).toMatchObject({
+      person: { id: late.id },
+      lateThisMonth: 4,
+      lateThisYear: 4,
+      lastLateDay: TODAY,
+      step: { kind: 'warn', text: 'Coaching notice sent' },
+      warningDue: false,
+      lateAction: 'WARN',
+    });
+    expect(res.rows.map((r) => r.person.id)).not.toContain(owner.id);
+    const mine = (await as.lead.get('/api/v1/attendance/late').expect(200)).body as LateOverview;
+    expect(mine.rows.map((r) => r.person.id).sort()).toEqual([late.id, steady.id].sort());
+    await as.loner.get('/api/v1/attendance/late').expect(403);
+
+    const record = (await as.lead.get(`/api/v1/attendance/late/${late.id}`).expect(200))
+      .body as LateRecord;
+    expect(record).toMatchObject({
+      lateThisMonth: 4,
+      canWarn: false,
+      managerName: `${lead.firstName} ${lead.lastName}`,
+    });
+    expect(record.days.map((d) => [d.day.date, d.lateBy, d.day.lateNo])).toEqual([
+      [TODAY, 90, 4],
+      ['2026-12-04', 90, 3],
+      ['2026-12-03', 35, 2],
+      ['2026-12-02', 30, 1],
     ]);
-    expect((await as.lead.get('/api/v1/attendance/late-follow-ups').expect(200)).body).toHaveLength(
-      1,
+    await as.lead.get(`/api/v1/attendance/late/${away.id}`).expect(404);
+    await as.hr.get(`/api/v1/attendance/late/${owner.id}`).expect(404);
+  });
+
+  it('a warning: issued, answered, decided and read, with every step kept', async () => {
+    const asLate = await login(t.app, late);
+    const issue = (agent: TestAgent, userId: string, message = 'Please be on time.') =>
+      agent.post('/api/v1/attendance/warnings').send({ userId, message });
+    await issue(as.lead, late.id).expect(403);
+    await issue(as.hr, late.id, '  ').expect(400);
+    await issue(as.hr, steady.id).expect(409); // nothing late
+    await issue(as.hr, hr.id).expect(403);
+    const record = (await issue(as.hr, late.id).expect(201)).body as LateRecord;
+    const id = record.warnings[0]!.id;
+    expect(record).toMatchObject({ canWarn: false, warnings: [{ status: 'ISSUED', lateDays: 4 }] });
+    expect(record.warnings[0]?.days).toHaveLength(4);
+    await issue(as.hr, late.id).expect(409);
+
+    const mine = (await asLate.get('/api/v1/attendance/warnings/mine').expect(200))
+      .body as AttendanceWarning[];
+    expect(mine).toMatchObject([{ id, status: 'ISSUED', acknowledged: false, canDecide: false }]);
+    expect((await asLate.get('/api/v1/notifications').expect(200)).body.items).toContainEqual(
+      expect.objectContaining({ key: `w:${id}:ISSUED`, cta: 'Respond' }),
     );
-    await as.loner.get('/api/v1/attendance/late-follow-ups').expect(403);
+    const steadyAgent = await login(t.app, steady);
+    await steadyAgent
+      .post(`/api/v1/attendance/warnings/${id}/response`)
+      .send({ text: 'Not mine.' })
+      .expect(404);
+    await asLate
+      .post(`/api/v1/attendance/warnings/${id}/response`)
+      .send({ text: 'Road work on my route.' })
+      .expect(200);
+    await asLate
+      .post(`/api/v1/attendance/warnings/${id}/response`)
+      .send({ text: 'Again.' })
+      .expect(409);
+    expect((await as.hr.get('/api/v1/nav-counts').expect(200)).body).toMatchObject({
+      teamattendance: 1,
+    });
+
+    const decide = (agent: TestAgent, body: object) =>
+      agent.post(`/api/v1/attendance/warnings/${id}/decision`).send(body);
+    await decide(as.lead, { confirm: true, note: null }).expect(403);
+    await decide(as.hr, { confirm: false, note: '' }).expect(400);
+    await decide(as.hr, { confirm: true, note: 'Explanation noted.' }).expect(200);
+    await decide(as.hr, { confirm: false, note: 'Changed my mind.' }).expect(409);
+    const read = (await asLate.post(`/api/v1/attendance/warnings/${id}/read`).expect(200))
+      .body as AttendanceWarning[];
+    expect(read[0]).toMatchObject({ status: 'CONFIRMED', acknowledged: true });
+    expect(read[0]?.events.map((e) => [e.kind, e.byName.split(' ')[0]])).toEqual([
+      ['ISSUED', 'Hana'],
+      ['RESPONDED', 'Lars'],
+      ['CONFIRMED', 'Hana'],
+      ['READ', 'Lars'],
+    ]);
+    const after = (await as.hr.get('/api/v1/attendance/late').expect(200)).body as LateOverview;
+    expect(after.warnings).toHaveLength(1);
+    expect(after.rows[0]).toMatchObject({
+      lateAction: 'VIEW',
+      step: { text: 'Warning confirmed' },
+    });
+  });
+
+  it('monthly counts of everyone, and the export for the CSV', async () => {
+    const m = (await as.hr.get('/api/v1/attendance/monthly').expect(200)).body as MonthlyAttendance;
+    expect(m).toMatchObject({ month: '2026-12', lastMonth: '2026-12', lateLimit: 2 });
+    expect(m.rows.map((r) => r.person.id)).not.toContain(hr.id);
+    expect(m.rows.find((r) => r.person.id === late.id)?.counts).toEqual({
+      onTime: 3,
+      grace: 0,
+      late: 4,
+      noClockIn: 1,
+      onLeave: 0,
+    });
+    expect(m.rows.find((r) => r.person.id === away.id)?.counts?.onLeave).toBe(1);
+    const team = (await as.lead.get('/api/v1/attendance/monthly').expect(200))
+      .body as MonthlyAttendance;
+    expect(team.rows).toHaveLength(2);
+    await as.loner.get('/api/v1/attendance/monthly').expect(403);
+
+    const csv = (await as.hr.get('/api/v1/attendance/export?month=2026-12').expect(200))
+      .body as AttendanceExport;
+    expect(csv.rows).toContainEqual([
+      late.firstName + ' ' + late.lastName,
+      late.employeeCode,
+      'Design',
+      '2026-12-02',
+      '9:00 AM',
+      '5:00 PM',
+      '6h 45m',
+      'Late',
+    ]);
+    await as.lead.get('/api/v1/attendance/export?month=2026-12').expect(403);
+    await as.hr.get('/api/v1/attendance/export').expect(400);
   });
 
   it('workforce: whereabouts without times; clock list only for canManage', async () => {
     const res = await as.lead.get('/api/v1/attendance/workforce').expect(200);
     const rows = res.body as WhereaboutsRow[];
-    expect(rows.map((r) => r.person.id)).not.toContain(lead.id);
-    // Lead's department first, then in office, then name.
-    expect(rows.slice(0, 2).map((r) => [r.person.id, r.where])).toEqual([
+    // Me, my department first, then in office, then name.
+    expect(rows[0]?.person.id).toBe(lead.id);
+    expect(rows.slice(1, 3).map((r) => [r.person.id, r.where])).toEqual([
       [late.id, 'IN_OFFICE'],
       [steady.id, 'LEFT'],
     ]);
@@ -199,10 +326,6 @@ describe('attendance: team views, awards, scores (integration)', () => {
       result: 'LATE_REVIEW',
       canRequestCorrection: false,
     });
-    const events = await query.clockEventsToday();
-    expect(events.find((e) => e.person.id === steady.id)).toMatchObject({ inAt: 505, outAt: 700 });
-    expect(events.find((e) => e.person.id === loner.id)).toMatchObject({ inAt: null, outAt: null });
-
     const created = await (
       await login(t.app, late)
     )

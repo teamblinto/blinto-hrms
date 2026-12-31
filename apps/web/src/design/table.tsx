@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 
 import { Empty } from './empty';
+import { useFitTable } from './fit-table';
 
 export interface Column {
   /** Header text; it is also each cell's phone card label (`data-label`). */
@@ -23,7 +24,11 @@ export interface TableRow {
   cells: readonly (ReactNode | TableCell)[];
   /** A click anywhere on the row opens this, except on its own links and controls (app.js:59). */
   href?: string;
+  /** The same, for something that opens on this page. */
+  onOpen?: () => void;
   className?: string;
+  /** A heading over the rows below it (`.ogrp`); it has no cells. */
+  heading?: ReactNode;
 }
 
 const isCell = (c: unknown): c is TableCell =>
@@ -50,12 +55,13 @@ export function Table({
   className?: string;
 }): React.JSX.Element {
   const navigate = useNavigate();
+  const table = useFitTable(rows);
   if (!rows.length) return <Empty>{empty}</Empty>;
   const r = (role: string) => (cardsOnPhone ? { role } : {});
 
   return (
     <div className="tw">
-      <table className={cn(cardsOnPhone && 'rsp', className)} {...r('table')}>
+      <table ref={table} className={cn(cardsOnPhone && 'rsp', className)} {...r('table')}>
         <thead {...r('rowgroup')}>
           <tr {...r('row')}>
             {columns.map((c) => (
@@ -66,40 +72,50 @@ export function Table({
           </tr>
         </thead>
         <tbody {...r('rowgroup')}>
-          {rows.map((row) => (
-            <tr
-              key={row.key}
-              className={row.className}
-              data-href={row.href}
-              {...r('row')}
-              onClick={
-                row.href
-                  ? (e) => {
-                      if (!(e.target as Element).closest('a, button, input, select, label'))
-                        void navigate(row.href ?? '');
-                    }
-                  : undefined
-              }
-            >
-              {row.cells.map((cell, i) => {
-                const col = columns[i];
-                const content = isCell(cell) ? cell.content : cell;
-                const cls = isCell(cell) ? cell.className : col?.className;
+          {rows.map((row) =>
+            row.heading ? (
+              <tr key={row.key} className="ogrp" {...r('row')}>
+                <th scope="colgroup" colSpan={columns.length} {...r('columnheader')}>
+                  {row.heading}
+                </th>
+              </tr>
+            ) : (
+              <tr
+                key={row.key}
+                className={row.className}
+                data-href={row.href}
+                {...r('row')}
+                onClick={
+                  row.href || row.onOpen
+                    ? (e) => {
+                        if ((e.target as Element).closest('a, button, input, select, label'))
+                          return;
+                        if (row.onOpen) row.onOpen();
+                        else void navigate(row.href ?? '');
+                      }
+                    : undefined
+                }
+              >
+                {row.cells.map((cell, i) => {
+                  const col = columns[i];
+                  const content = isCell(cell) ? cell.content : cell;
+                  const cls = isCell(cell) ? cell.className : col?.className;
 
-                return (
-                  <td
-                    key={col?.label ?? i}
-                    className={cn(cls, cardsOnPhone && blank(content) && 'none') || undefined}
-                    {...(cardsOnPhone
-                      ? { role: 'cell', 'data-label': col && !col.hidden ? col.label : '' }
-                      : {})}
-                  >
-                    {content}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
+                  return (
+                    <td
+                      key={col?.label ?? i}
+                      className={cn(cls, cardsOnPhone && blank(content) && 'none') || undefined}
+                      {...(cardsOnPhone
+                        ? { role: 'cell', 'data-label': col && !col.hidden ? col.label : '' }
+                        : {})}
+                    >
+                      {content}
+                    </td>
+                  );
+                })}
+              </tr>
+            ),
+          )}
         </tbody>
       </table>
     </div>

@@ -73,8 +73,7 @@ export interface GoogleSignInButtonProps {
 }
 
 /**
- * "Continue with Google", signing in through Google Identity Services, followed by the
- * "or log in with email" divider.
+ * "Continue with Google", signing in through Google Identity Services.
  *
  * Nothing renders when no client ID is configured. The build ships with the ID in it, so
  * an absent one means this deployment does not use Google -- and an inert button would be
@@ -214,7 +213,7 @@ export function GoogleSignInButton({
   if (failed) {
     return (
       <p role="alert" className="help">
-        Google sign-in could not load. Check your connection, or sign in with a password.
+        Google sign-in could not load. Check your connection and reload the page.
       </p>
     );
   }
@@ -226,17 +225,12 @@ export function GoogleSignInButton({
    * the visible button shows the focus ring through `:focus-within` (styles/app.css).
    */
   return (
-    <>
-      <div className="gsiw" aria-disabled={disabled || undefined}>
-        <span className="btn lg gbtn" aria-hidden="true">
-          <GoogleMark />
-          Continue with Google
-        </span>
-        <div ref={container} className="gsi" />
-      </div>
-      <div className="ordiv">
-        <span>or log in with email</span>
-      </div>
-    </>
+    <div className="gsiw" aria-disabled={disabled || undefined}>
+      <span className="btn lg gbtn" aria-hidden="true">
+        <GoogleMark />
+        Continue with Google
+      </span>
+      <div ref={container} className="gsi" />
+    </div>
   );
 }

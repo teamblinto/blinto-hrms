@@ -117,6 +117,51 @@ describe('calendar (integration)', () => {
       expect(missing.body.details.startDate).toEqual(['Enter a valid date.']);
     });
 
+    it('keeps the time, place and audience, and deletes an event', async () => {
+      const base = {
+        title: 'Leads meeting',
+        type: 'TEAM',
+        startDate: '2026-12-22',
+        endDate: '2026-12-22',
+        description: null,
+        startTime: 600,
+        endTime: 690,
+        place: 'Room 2',
+        audience: 'LEADS',
+        departmentId: null,
+      };
+      const post = (over: object) =>
+        asHr.post('/api/v1/calendar/events').send({ ...base, ...over });
+      expect((await post({ endTime: null }).expect(400)).body.details).toEqual({
+        endTime: ['Enter when it ends.'],
+      });
+      expect((await post({ endTime: 600 }).expect(400)).body.details).toEqual({
+        endTime: ['End time must be after the start time.'],
+      });
+      expect((await post({ audience: 'DEPARTMENT' }).expect(400)).body.details).toEqual({
+        departmentId: ['Choose a department.'],
+      });
+      const made = await post({}).expect(201);
+      expect(made.body).toMatchObject({
+        timeText: '10:00 AM to 11:30 AM',
+        placeText: 'Room 2',
+        audienceText: 'Department leads',
+        startTime: 600,
+        audience: 'LEADS',
+      });
+      const url = `/api/v1/calendar/events/${made.body.id as string}`;
+      await asAna.get(url).expect(404); // not a lead
+      await asHr
+        .patch(url)
+        .send({ ...base, audience: 'DEPARTMENT', departmentId: designId })
+        .expect(200);
+      expect((await asAna.get(url).expect(200)).body.audienceText).toBe('Design');
+      await asAna.delete(url).expect(403);
+      await asHr.delete(url).expect(200);
+      await asHr.delete(url).expect(404);
+      await asHr.get(url).expect(404);
+    });
+
     it('hides cancelled events and scopes V1 department events', async () => {
       const repo = t.dataSource.getRepository(CompanyEventEntity);
       const base = {

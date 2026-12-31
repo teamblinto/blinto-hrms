@@ -1,6 +1,11 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { AttendanceDay, CorrectionRow, CorrectionSummary } from '@repo/types';
+import type {
+  AttendanceDay,
+  CorrectionHistoryRow,
+  CorrectionRow,
+  CorrectionSummary,
+} from '@repo/types';
 
 import { actorOf } from '../../common/actor';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -13,6 +18,7 @@ import {
   RejectCorrectionDto,
 } from './dto/attendance.dto';
 import { ExceptionsService } from './exceptions.service';
+import { ReportsService } from './reports.service';
 
 @ApiTags('attendance')
 @Controller({ path: 'attendance', version: '1' })
@@ -20,7 +26,14 @@ export class CorrectionsController {
   constructor(
     private readonly corrections: CorrectionsService,
     private readonly exceptions: ExceptionsService,
+    private readonly reports: ReportsService,
   ) {}
+
+  @Get('corrections/history')
+  @ApiOperation({ summary: 'Decided corrections and exceptions (HR, Admin, Owner)' })
+  history(@CurrentUser() user: UserPrincipal): Promise<CorrectionHistoryRow[]> {
+    return this.reports.correctionHistory(actorOf(user));
+  }
 
   @Get('corrections')
   @ApiOperation({ summary: 'Pending correction requests (HR, Admin, Owner)' })

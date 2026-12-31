@@ -6,6 +6,9 @@ import { DataSource, type EntityManager, Not } from 'typeorm';
 import {
   EmploymentTypeChangeEntity,
   HolidayEntity,
+  LeaveBalanceAdjustmentEntity,
+  LeaveCategoryEntity,
+  LeaveCategoryMemberEntity,
   LeaveRequestEntity,
   LeaveRuleVersionEntity,
   LeaveYearBalanceEntity,
@@ -13,6 +16,9 @@ import {
 } from '../../database/entities';
 import { fullNameOf } from '../core/directory.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
+
+/** The rule "another balance pays when one runs out" is new: 2026 stays as people saw it. */
+const COVER_FROM_YEAR = 2027;
 
 /** The domain world plus the rows it was built from. */
 export interface World extends LeaveWorld {
@@ -38,7 +44,7 @@ export const toReq = (
   status: e.status,
   appliedOn: e.appliedOn,
   seq: `${e.createdAt.toISOString()}|${e.id}`,
-  hasCertificate: e.certificateFileId !== null,
+  hasCertificate: e.certificateFileId !== null || e.attachmentFileId !== null,
   excused: e.excusedAt !== null,
   rules: e.rulesVersionId ? (versions.get(e.rulesVersionId)?.rules ?? null) : null,
 });
@@ -78,6 +84,13 @@ export class WorldService {
       .getRepository(LeaveRuleVersionEntity)
       .find({ order: { version: 'ASC' } });
     const openings = await manager.getRepository(LeaveYearBalanceEntity).find();
+    const categories = await manager
+      .getRepository(LeaveCategoryEntity)
+      .find({ order: { position: 'ASC' } });
+    const members = await manager.getRepository(LeaveCategoryMemberEntity).find();
+    const adjustments = await manager
+      .getRepository(LeaveBalanceAdjustmentEntity)
+      .find({ order: { changedAt: 'ASC' } });
     const holidays = await manager.getRepository(HolidayEntity).find({ where: { isActive: true } });
     const versionsById = new Map(versions.map((v) => [v.id, v]));
     const version = versions[versions.length - 1];
@@ -91,10 +104,25 @@ export class WorldService {
       ]);
     }
 
+    const given = new Map<string, string[]>();
+    for (const m of members) given.set(m.userId, [...(given.get(m.userId) ?? []), m.categoryCode]);
+
     return {
+      coverFromYear: COVER_FROM_YEAR,
       today,
       rules: version.rules,
       notes: version.notes,
+      categories,
+      adjustments: adjustments.map((a) => ({
+        id: a.id,
+        userId: a.userId,
+        type: a.categoryCode,
+        before: a.beforeDays,
+        after: a.afterDays,
+        startsOn: a.startsOn,
+        employmentType: a.employmentType,
+        removed: a.removedAt !== null,
+      })),
       holidays: new Map(holidays.map((h) => [h.holidayDate, h.name])),
       people: new Map(
         users.map((u): [string, LeavePerson] => [
@@ -107,9 +135,11 @@ export class WorldService {
             jobTitle: u.jobTitle,
             employmentType: u.employmentType,
             employmentTypeSince: u.employmentTypeSince,
+            joinedOn: u.joinedOn,
             trialEndsOn: u.trialEndsOn,
             active: isActiveUser(u),
             pastTrials: pastTrials.get(u.id) ?? [],
+            categories: given.get(u.id) ?? [],
           },
         ]),
       ),

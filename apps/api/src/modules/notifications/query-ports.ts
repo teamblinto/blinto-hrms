@@ -2,14 +2,12 @@ import type { Actor } from '@repo/domain';
 import type {
   AttendanceDay,
   CorrectionRow,
-  EmploymentType,
   IsoDate,
   LeaveRequestItem,
-  LeaveRuleChange,
-  Minutes,
   OfficeTime,
-  PersonRef,
 } from '@repo/types';
+
+import type { LeaveInbox, RuleChangeNews } from '../leave/leave-query.service';
 
 /**
  * The §5.2 read services Notifications depends on, as DI tokens. WP3's `AttendanceQueryService`
@@ -17,9 +15,6 @@ import type {
  */
 export abstract class AttendanceQueries {
   abstract todayFor(userId: string): Promise<AttendanceDay>;
-  abstract clockEventsToday(): Promise<
-    { person: PersonRef; inAt: Minutes | null; outAt: Minutes | null }[]
-  >;
   abstract correctionsReviewableBy(actor: Actor): Promise<CorrectionRow[]>;
   abstract myDecidedCorrections(
     userId: string,
@@ -34,14 +29,7 @@ export abstract class AttendanceQueries {
 export abstract class LeaveQueries {
   abstract decidableBy(actor: Actor): Promise<LeaveRequestItem[]>;
   abstract reviewRequestsFor(actor: Actor): Promise<LeaveRequestItem[]>;
-  abstract autoSickVisibleTo(actor: Actor, today: IsoDate): Promise<LeaveRequestItem[]>;
   abstract myRecentRequests(userId: string, sinceDays: number): Promise<LeaveRequestItem[]>;
-  abstract recentRuleChanges(sinceDays: number): Promise<
-    {
-      version: number;
-      on: IsoDate;
-      lines: LeaveRuleChange[];
-      employmentTypes: (EmploymentType | null)[];
-    }[]
-  >;
+  abstract recentRuleChanges(sinceDays: number): Promise<RuleChangeNews[]>;
+  abstract inbox(actor: Actor, sinceDays: number): Promise<LeaveInbox>;
 }

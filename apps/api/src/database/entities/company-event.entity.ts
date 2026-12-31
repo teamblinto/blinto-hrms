@@ -1,4 +1,4 @@
-import type { EventType } from '@repo/types';
+import type { EventAudience, EventType } from '@repo/types';
 import {
   Column,
   CreateDateColumn,
@@ -7,7 +7,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
-/** SPEC §1.16. Rows with `cancelledAt` set are hidden; cancelling is DB-only. */
+/** SPEC §1.16. Rows with `cancelledAt` set are hidden; deleting an event sets it. */
 @Entity({ name: 'company_events' })
 export class CompanyEventEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -37,14 +37,9 @@ export class CompanyEventEntity {
   @Column({ type: 'varchar', length: 300, nullable: true })
   location!: string | null;
 
-  /** V1 enum column kept as is; V2 only writes ALL. */
-  @Column({
-    type: 'enum',
-    enum: ['ALL', 'DEPARTMENT'],
-    enumName: 'company_events_visibility_scope_enum',
-    default: 'ALL',
-  })
-  visibilityScope!: 'ALL' | 'DEPARTMENT';
+  /** LEADS = department leads; HR, Admin and the Owner see every event. */
+  @Column({ type: 'varchar', length: 10, default: 'ALL' })
+  visibilityScope!: EventAudience;
 
   @Column({ type: 'uuid', nullable: true })
   departmentId!: string | null;

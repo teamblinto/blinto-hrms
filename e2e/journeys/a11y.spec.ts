@@ -16,8 +16,7 @@ const KNOWN = [
 const PAGES = {
   employee: [
     '/dashboard',
-    '/dashboard?d=notes',
-    '/dashboard?d=find',
+    '/inbox',
     '/attendance',
     '/leaves',
     '/leaves?d=policy',
@@ -29,11 +28,18 @@ const PAGES = {
     '/dashboard',
     '/team',
     '/team/rules',
+    '/team/balances',
     '/team-attendance',
+    '/team-attendance/late',
     '/team-attendance/office-time',
     '/workforce',
     '/workforce/new',
+    '/workforce?tab=depts',
+    '/onboarding',
+    '/onboarding?tab=tpl',
+    '/onboarding?tab=tpl&d=hrlist',
     '/calendar',
+    '/calendar?d=event',
   ],
 };
 

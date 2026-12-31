@@ -1,7 +1,7 @@
-import { dayLabel, fmt, period, Period, typeLabel } from '@repo/domain';
-import type { ApprovalStep, AttendanceDay, LeaveRequestDetail } from '@repo/types';
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { dayLabel, fmt, period, Period, RESULT_LABEL, typeLabel } from '@repo/domain';
+import type { ApprovalStep, LeaveRequestDetail } from '@repo/types';
+import { useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { useDialog } from '@/app/dialog-url';
 import { useOwnActions } from '@/app/shell-context';
@@ -11,27 +11,16 @@ import { Button } from '@/design/button';
 import { Call } from '@/design/call';
 import { Card } from '@/design/card';
 import { Chip } from '@/design/chip';
+import { FileLink } from '@/design/file-viewer';
+import { Icon } from '@/design/icons';
 import { useToast } from '@/design/toast-context';
 import { useSession } from '@/features/auth';
-import { errorText, fileUrl } from '@/lib/api-client';
+import { errorText } from '@/lib/api-client';
 
 import { useLeaveRequest, useRequestAction } from './api';
-import { decisionNoteStore } from './form-store';
+import { decisionNoteStore, handoverStore } from './form-store';
 import { LeaveCalendar } from './leave-calendar';
-import { ReasonChip, StatusChip } from './parts';
-
-const DAY_LABEL: Record<AttendanceDay['result'], string> = {
-  ON_TIME: 'On time',
-  GRACE: 'Grace time',
-  LATE_ALLOWANCE: 'Late, allowance used',
-  LATE_REVIEW: 'Late, HR review',
-  LATE: 'Late',
-  ON_LEAVE: 'On leave',
-  HALF_DAY_LEAVE: 'Half day leave',
-  EXCEPTION: 'Exception',
-  NOT_CLOCKED_IN: 'Not clocked in',
-  NOT_EMPLOYED: 'Not employed yet',
-};
+import { ReasonChip, SplitNote, StatusChip } from './parts';
 
 /** `by(x, role, label, cls)` (leave.js:112): one approval step. */
 function By({ step, fin }: { step: ApprovalStep; fin: string }): React.JSX.Element {
@@ -95,15 +84,87 @@ function Availability({ r }: { r: LeaveRequestDetail }): React.JSX.Element {
   );
 }
 
-/** Decision area: note + Reject/Approve, or who decides (leave.js:123-124). */
-function Decision({ r }: { r: LeaveRequestDetail }): React.JSX.Element | null {
-  const { href } = useDialog();
-  const [note, setNote] = useState(decisionNoteStore.get());
-  if (r.status !== 'PENDING_MANAGER' && r.status !== 'PENDING_FINAL') return null;
-  if (!r.canDecide) return r.decisionInfo ? <Call kind="info">{r.decisionInfo}</Call> : null;
+const handText = (r: LeaveRequestDetail): string =>
+  `I confirm that ${r.person.fullName} has handed over all their work`;
+
+/** `handSection(r)` (leave.js): the handover notes and the line manager's confirmation. */
+function Handover({ r }: { r: LeaveRequestDetail }): React.JSX.Element {
+  const c = r.handoverCheck;
+  const missing = r.status === 'PENDING_MANAGER' && !r.handover;
 
   return (
     <>
+      {r.handover || missing ? <h3>Handover</h3> : null}
+      {r.handover ? <p className="quote">{r.handover}</p> : null}
+      {missing ? <p className="small">{r.person.fullName} did not add handover notes.</p> : null}
+      {c.show && (c.confirmedByName ?? c.note) ? (
+        <>
+          <h3>Line manager acknowledgement</h3>
+          {c.confirmedByName ? (
+            <div className="call ok handok">
+              <Icon name="done" size={16} />
+              <span>
+                <b>{handText(r)}</b>
+                <small>
+                  {c.confirmedByName}, line manager{c.confirmedOn ? `, ${fmt(c.confirmedOn)}` : ''}
+                </small>
+              </span>
+            </div>
+          ) : c.note ? (
+            <Call kind={c.note.kind}>{c.note.text}</Call>
+          ) : null}
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** Decision area: handover, note and Reject/Approve, or who decides (leave.js). */
+function Decision({ r }: { r: LeaveRequestDetail }): React.JSX.Element | null {
+  const { href } = useDialog();
+  const navigate = useNavigate();
+  const box = useRef<HTMLInputElement>(null);
+  const [note, setNote] = useState(decisionNoteStore.get());
+  const [hand, setHand] = useState(handoverStore.get() === r.id);
+  const [handError, setHandError] = useState('');
+  if (r.status !== 'PENDING_MANAGER' && r.status !== 'PENDING_FINAL') return null;
+  if (!r.canDecide) return r.decisionInfo ? <Call kind="info">{r.decisionInfo}</Call> : null;
+
+  const approve = () => {
+    if (r.isManagerStep && !hand) {
+      setHandError('Confirm the handover before you approve.');
+      box.current?.focus();
+      return;
+    }
+    void navigate(href('approve'));
+  };
+
+  return (
+    <>
+      {r.isManagerStep ? (
+        <div className="field handf">
+          <label className="check handbox">
+            <input
+              ref={box}
+              type="checkbox"
+              checked={hand}
+              aria-describedby="handerr"
+              aria-invalid={handError ? true : undefined}
+              onChange={(e) => {
+                setHand(e.currentTarget.checked);
+                handoverStore.set(e.currentTarget.checked ? r.id : '');
+                setHandError('');
+              }}
+            />
+            <span>
+              <b>{handText(r)}</b>
+            </span>
+          </label>
+          <div className="err" id="handerr" role="alert">
+            {handError}
+          </div>
+        </div>
+      ) : null}
       <div className="field">
         <label htmlFor="hrnote">
           Add a note <em>(optional)</em>
@@ -123,7 +184,7 @@ function Decision({ r }: { r: LeaveRequestDetail }): React.JSX.Element | null {
         <Button icon="close" href={href('reject')}>
           Reject request
         </Button>
-        <Button cls="pri" icon="check" href={href('approve')}>
+        <Button cls="pri" icon="check" onClick={approve}>
           Approve request
         </Button>
       </div>
@@ -215,7 +276,7 @@ export default function LeaveRequestPage(): React.JSX.Element {
           <p>{p.jobTitle}</p>
           <span className="pair">
             <Chip kind={day.clockIn !== null ? 'ok' : 'neutral'}>
-              {day.clockIn !== null ? 'Clocked in' : DAY_LABEL[day.result]}
+              {day.clockIn !== null ? 'Clocked in' : RESULT_LABEL[day.result]}
             </Chip>
             <Chip kind="neutral">{p.departmentName}</Chip>
             {trial ? (
@@ -242,7 +303,7 @@ export default function LeaveRequestPage(): React.JSX.Element {
               <div>
                 <dt>Leave type</dt>
                 <dd>
-                  {typeLabel(r.type)}
+                  {typeLabel(r.typeName)}
                   <ReasonChip r={r} />
                 </dd>
               </div>
@@ -258,6 +319,7 @@ export default function LeaveRequestPage(): React.JSX.Element {
                 <dt>Duration</dt>
                 <dd>
                   {dayLabel(r.days)}
+                  <SplitNote r={r} />
                   {r.half ? `, ${r.half}` : ''}
                 </dd>
               </div>
@@ -265,9 +327,8 @@ export default function LeaveRequestPage(): React.JSX.Element {
                 <div>
                   <dt>Attachment</dt>
                   <dd>
-                    <a className="link" href={fileUrl(r.attachment.id)}>
-                      {r.attachment.name}
-                    </a>
+                    {r.attachment.name}
+                    <FileLink file={r.attachment} />
                   </dd>
                 </div>
               ) : null}
@@ -275,9 +336,8 @@ export default function LeaveRequestPage(): React.JSX.Element {
                 <div>
                   <dt>Medical certificate</dt>
                   <dd>
-                    <a className="link" href={fileUrl(r.certificate.id)}>
-                      {r.certificate.name}
-                    </a>
+                    {r.certificate.name}
+                    <FileLink file={r.certificate} />
                   </dd>
                 </div>
               ) : null}
@@ -285,12 +345,7 @@ export default function LeaveRequestPage(): React.JSX.Element {
             {r.notCounted ? <p className="small">{r.notCounted}</p> : null}
             <h3>Reason</h3>
             <p className="quote">{r.reason}</p>
-            {r.handover ? (
-              <>
-                <h3>Handover</h3>
-                <p className="quote">{r.handover}</p>
-              </>
-            ) : null}
+            <Handover r={r} />
             <h3>Policy checks</h3>
             <div className="calls">
               {r.checks.length ? (
@@ -337,7 +392,7 @@ export default function LeaveRequestPage(): React.JSX.Element {
           <div className="body sumlist">
             {r.balances.map((x) => (
               <div key={x.type}>
-                <span>{typeLabel(x.type)} left</span>
+                <span>{typeLabel(x.name)} left</span>
                 <p>
                   <b>{x.left}</b>/{x.total} <Chip kind="neutral">{`Used ${String(x.used)}`}</Chip>
                 </p>

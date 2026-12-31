@@ -4,6 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { OkResponse, SessionResponse } from '@repo/types';
 import type { Request, Response } from 'express';
 
+import { AllowFirstDay } from '../../common/decorators/allow-first-day.decorator';
 import { AllowPasswordChange } from '../../common/decorators/allow-password-change.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
@@ -23,6 +24,7 @@ import type { SessionContext } from './token.service';
 
 /** Tokens travel only in httpOnly cookies; bodies carry the `SessionResponse`. */
 @ApiTags('auth')
+@AllowFirstDay()
 @Controller({ path: 'auth', version: '1' })
 export class AuthController {
   constructor(

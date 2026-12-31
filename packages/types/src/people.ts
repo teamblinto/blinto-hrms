@@ -1,8 +1,10 @@
-import type { EmploymentType, IsoDate, PersonRef } from './common';
+import type { EmploymentType, IsoDate, PersonRef, Role } from './common';
 
 export interface MemberListItem extends PersonRef {
   lineManager: PersonRef | null; // lead of the department; null when none or when it is the person
   canEdit: boolean; // canEditMember(actor, this)
+  former: boolean; // offboarded; sign-in is blocked
+  lastWorkingDay: IsoDate | null; // offboarding is set, maybe still ahead
 }
 
 export interface EmploymentChangeInfo {
@@ -21,6 +23,26 @@ export interface MemberDetail extends PersonRef {
   lastEmploymentChange: EmploymentChangeInfo | null; // "Last changed by X on D: A to B."
   canEdit: boolean;
   employmentLocked: boolean; // employmentLocked(actor, this)
+  legalName: string;
+  nickname: string | null;
+  former: boolean;
+  lastWorkingDay: IsoDate | null;
+  accessChoices: Role[]; // what the caller can set as system access; [] = read only
+}
+
+export interface OffboardRequest {
+  lastWorkingDay: IsoDate;
+  note: string | null;
+}
+
+export interface CreateDepartmentRequest {
+  name: string;
+  leadUserId: string | null;
+}
+
+/** People who also work in a department; the ones whose main department it is always stay. */
+export interface SetDepartmentMembersRequest {
+  userIds: string[];
 }
 
 export interface CreateMemberRequest {
@@ -32,6 +54,9 @@ export interface CreateMemberRequest {
   employmentType: EmploymentType;
   joinedOn: IsoDate;
   trialEndsOn: IsoDate | null;
+  employeeCode?: string; // the next free one when omitted
+  /** Onboarding checklist; null = match department and job title. */
+  onboardingTemplateId?: string | null;
 }
 
 export interface UpdateMemberRequest {
@@ -40,6 +65,8 @@ export interface UpdateMemberRequest {
   phone: string | null;
   jobTitle: string;
   departmentId: string;
+  employeeCode?: string;
+  role?: Role; // system access; only one of `accessChoices`
   /** Ignored by the server when employment is locked for the actor. */
   employmentType?: EmploymentType;
   joinedOn?: IsoDate;
@@ -61,5 +88,5 @@ export interface AssignLeadRequest {
 
 export interface UpdateProfileRequest {
   fullName: string;
-  phone: string | null;
+  nickname: string | null;
 }

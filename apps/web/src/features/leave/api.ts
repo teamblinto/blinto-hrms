@@ -1,6 +1,8 @@
 import type {
+  AdjustBalanceRequest,
   DecideLeaveRequest,
   ExcuseLeaveRequest,
+  LeaveBalancesResponse,
   LeaveDraft,
   LeaveDraftInput,
   LeaveOverview,
@@ -11,7 +13,9 @@ import type {
   LeaveRequestItem,
   LeaveRulesView,
   OkResponse,
+  PersonBalance,
   RejectLeaveRequest,
+  SaveLeaveCategoryRequest,
   SaveLeaveRulesRequest,
   SubmitLeaveRequest,
   SubmitLeaveResponse,
@@ -30,6 +34,8 @@ export const leaveKeys = {
   request: (id: string) => [...queryKeys.leave, 'request', id] as const,
   draft: [...queryKeys.leave, 'draft'] as const,
   rules: [...queryKeys.leave, 'rules'] as const,
+  balances: [...queryKeys.leave, 'balances'] as const,
+  balance: (userId: string) => [...queryKeys.leave, 'balances', userId] as const,
   calendar: (month: string, focus: string) =>
     [...queryKeys.leave, 'calendar', month, focus] as const,
   preview: (form: LeavePreviewRequest) => [...queryKeys.leave, 'preview', form] as const,
@@ -123,7 +129,6 @@ const draftBody = (d: LeaveDraftInput): LeaveDraftInput => ({
   reason: d.reason,
   handover: d.handover,
   attachmentFileId: d.attachmentFileId,
-  certificateFileId: d.certificateFileId,
 });
 
 export const useSaveDraft = () =>
@@ -179,4 +184,72 @@ export const useExcuse = () =>
 export const useSaveRules = () =>
   useDomainMutation('leave', (body: SaveLeaveRulesRequest) =>
     apiRequest<LeaveRulesView>('/leave/rules', { method: 'PUT', body }),
+  );
+
+/** `GET /leave/balances`: everyone's balances, for HR, Admin and the Owner. */
+export const useLeaveBalances = (): UseQueryResult<LeaveBalancesResponse> =>
+  useQuery({
+    queryKey: leaveKeys.balances,
+    queryFn: ({ signal }) => apiRequest<LeaveBalancesResponse>('/leave/balances', { signal }),
+  });
+
+export const usePersonBalance = (userId: string): UseQueryResult<PersonBalance> =>
+  useQuery({
+    queryKey: leaveKeys.balance(userId),
+    queryFn: ({ signal }) =>
+      apiRequest<PersonBalance>(`/leave/balances/${encodeURIComponent(userId)}`, { signal }),
+    retry: false,
+  });
+
+export const useAdjustBalance = () =>
+  useDomainMutation('leave', ({ userId, ...body }: AdjustBalanceRequest & { userId: string }) =>
+    apiRequest<PersonBalance>(`/leave/balances/${encodeURIComponent(userId)}/adjustments`, {
+      method: 'POST',
+      body,
+    }),
+  );
+
+export const useRemoveAdjustment = () =>
+  useDomainMutation('leave', (id: string) =>
+    apiRequest<OkResponse>(`/leave/adjustments/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  );
+
+export const useSetPersonCategories = () =>
+  useDomainMutation('leave', ({ userId, types }: { userId: string; types: string[] }) =>
+    apiRequest<{ changed: number }>(`/leave/balances/${encodeURIComponent(userId)}/categories`, {
+      method: 'PUT',
+      body: { types },
+    }),
+  );
+
+/** Adds a category (`code` null) or saves an existing one. */
+export const useSaveCategory = () =>
+  useDomainMutation(
+    'leave',
+    ({ code, ...body }: SaveLeaveCategoryRequest & { code: string | null }) =>
+      apiRequest<LeaveRulesView>(
+        code ? `/leave/categories/${encodeURIComponent(code)}` : '/leave/categories',
+        { method: code ? 'PUT' : 'POST', body },
+      ),
+  );
+
+export const useSetCategoryActive = () =>
+  useDomainMutation('leave', ({ code, active }: { code: string; active: boolean }) =>
+    apiRequest<LeaveRulesView>(`/leave/categories/${encodeURIComponent(code)}/active`, {
+      method: 'PUT',
+      body: { active },
+    }),
+  );
+
+export const useSetCategoryPeople = () =>
+  useDomainMutation('leave', ({ code, userIds }: { code: string; userIds: string[] }) =>
+    apiRequest<{ changed: number }>(`/leave/categories/${encodeURIComponent(code)}/people`, {
+      method: 'PUT',
+      body: { userIds },
+    }),
+  );
+
+export const useRemoveScheduled = () =>
+  useDomainMutation('leave', (id: string) =>
+    apiRequest<OkResponse>(`/leave/scheduled/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   );

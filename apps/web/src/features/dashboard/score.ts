@@ -2,7 +2,7 @@ import type { MonthKpis } from '@repo/types';
 
 export type Part = readonly [cls: string, value: number, name: string];
 
-/** Attendance score parts (home.js:42-44, §7.6.1): 100 when nothing is scored yet. */
+/** Attendance score parts (home.js:42-44, §7.6.1): N/A before the first workday. */
 export function attendanceScore(k: Pick<MonthKpis, 'scored' | 'scoredOk' | 'scoredLate'>) {
   const none = k.scored - k.scoredOk - k.scoredLate;
   const parts: Part[] = [
@@ -12,7 +12,7 @@ export function attendanceScore(k: Pick<MonthKpis, 'scored' | 'scoredOk' | 'scor
   ];
 
   return {
-    score: k.scored ? Math.round((k.scoredOk / k.scored) * 100) : 100,
+    score: k.scored ? Math.round((k.scoredOk / k.scored) * 100) : ('N/A' as const),
     parts,
     total: k.scored || 1,
   };

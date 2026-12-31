@@ -2,6 +2,7 @@ export * from './common';
 export * from './auth';
 export * from './api-keys';
 export * from './files';
+export * from './onboarding';
 export * from './people';
 export * from './attendance';
 export * from './leave';

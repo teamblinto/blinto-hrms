@@ -31,7 +31,7 @@ export default function AttendanceExceptionDialog({
 
   if (!month || !day?.canMarkException) return null;
   // The record's own label (`a.label`, attendance.js:145), before the month's count turns it into "Late".
-  const label = RESULT_LABEL[day.result === 'LATE' ? 'LATE_ALLOWANCE' : day.result];
+  const label = RESULT_LABEL[day.result];
 
   const submit = async () => {
     if (!reason.trim()) return setError(MESSAGES.required);

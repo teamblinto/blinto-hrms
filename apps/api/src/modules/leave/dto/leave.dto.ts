@@ -3,19 +3,27 @@ import {
   type DecideLeaveRequest,
   type ExcuseLeaveRequest,
   type Half,
-  LEAVE_TYPES,
   type LeaveDraftInput,
   type LeavePreviewRequest,
   type LeaveRules,
   type LeaveType,
+  type LeaveCategory,
+  type AdjustBalanceRequest,
+  EMPLOYMENT_TYPES,
+  type EmploymentType,
   type RejectLeaveRequest,
+  type SaveLeaveCategoryRequest,
+  type SetLeaveCategoryPeopleRequest,
+  type SetPersonCategoriesRequest,
   type SaveLeaveRulesRequest,
   type Urgency,
 } from '@repo/types';
 import { Transform } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsIn,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
@@ -28,6 +36,7 @@ import {
 
 const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const LEAVE_CODE = /^[A-Z][A-Z0-9_]{0,19}$/;
 const URGENCIES: Urgency[] = ['REGULAR', 'EMERGENCY', 'SICKNESS'];
 const REQUIRED = 'This field is required.';
 const trim = ({ value }: { value: unknown }): unknown =>
@@ -36,9 +45,9 @@ const notNull = (_: object, v: unknown): boolean => v !== null && v !== undefine
 
 /** The apply form: drafts, previews and submissions (SPEC §4.6). */
 export class LeaveFormDto implements LeavePreviewRequest {
-  @ApiPropertyOptional({ enum: LEAVE_TYPES, nullable: true })
+  @ApiPropertyOptional({ nullable: true, description: 'A leave category code, or UNPAID.' })
   @ValidateIf(notNull)
-  @IsIn(LEAVE_TYPES)
+  @Matches(LEAVE_CODE, { message: REQUIRED })
   type!: LeaveType | null;
 
   @ApiPropertyOptional({ enum: ['AM', 'PM'], nullable: true })
@@ -59,6 +68,11 @@ export class LeaveFormDto implements LeavePreviewRequest {
   @ApiProperty({ enum: URGENCIES })
   @IsIn(URGENCIES)
   urgency!: Urgency;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  hasAttachment?: boolean;
 }
 
 export class LeaveDraftDto extends LeaveFormDto implements LeaveDraftInput {
@@ -78,11 +92,6 @@ export class LeaveDraftDto extends LeaveFormDto implements LeaveDraftInput {
   @ValidateIf(notNull)
   @IsUUID()
   attachmentFileId!: string | null;
-
-  @ApiPropertyOptional({ format: 'uuid', nullable: true })
-  @ValidateIf(notNull)
-  @IsUUID()
-  certificateFileId!: string | null;
 }
 
 export class DecideLeaveDto implements DecideLeaveRequest {
@@ -94,6 +103,11 @@ export class DecideLeaveDto implements DecideLeaveRequest {
   )
   @MaxLength(500, { message: 'Use 500 characters or fewer.' })
   note!: string | null;
+
+  @ApiPropertyOptional({ description: 'Required from the line manager.' })
+  @IsOptional()
+  @IsBoolean()
+  handoverConfirmed?: boolean;
 }
 
 export class RejectLeaveDto implements RejectLeaveRequest {
@@ -130,6 +144,91 @@ export class SaveLeaveRulesDto implements SaveLeaveRulesRequest {
   @IsArray()
   @IsString({ each: true })
   notes!: string[];
+
+  @ApiPropertyOptional({ nullable: true, description: 'Null = immediately.' })
+  @ValidateIf(notNull)
+  @Matches(DATE, { message: 'Enter a valid date.' })
+  startsOn!: string | null;
+}
+
+export class SaveLeaveCategoryDto implements SaveLeaveCategoryRequest {
+  @ApiProperty({ maxLength: 30 })
+  @IsString()
+  @Transform(trim)
+  @MaxLength(30, { message: 'Use 30 characters or fewer.' })
+  name!: string;
+
+  @ApiProperty()
+  @IsNumber({}, { message: 'Enter 0.5 to 365, in half day steps.' })
+  days!: number;
+
+  @ApiProperty({ enum: ['YEAR', 'EVENT'] })
+  @IsIn(['YEAR', 'EVENT'])
+  per!: LeaveCategory['per'];
+
+  @ApiProperty({ enum: ['WORK', 'ALL'] })
+  @IsIn(['WORK', 'ALL'])
+  count!: LeaveCategory['count'];
+
+  @ApiProperty({ enum: EMPLOYMENT_TYPES, isArray: true })
+  @IsArray()
+  @IsIn(EMPLOYMENT_TYPES, { each: true })
+  employmentTypes!: EmploymentType[];
+
+  @ApiProperty()
+  @IsNumber({}, { message: 'Enter a whole number from 0 to 120.' })
+  monthsOfService!: number;
+
+  @ApiProperty()
+  @IsBoolean()
+  assignedOnly!: boolean;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf(notNull)
+  @Matches(DATE, { message: 'Enter a valid date.' })
+  startsOn!: string | null;
+}
+
+export class SetCategoryActiveDto {
+  @ApiProperty()
+  @IsBoolean()
+  active!: boolean;
+}
+
+export class SetCategoryPeopleDto implements SetLeaveCategoryPeopleRequest {
+  @ApiProperty({ type: [String], format: 'uuid' })
+  @IsArray()
+  @IsUUID(undefined, { each: true })
+  userIds!: string[];
+}
+
+export class SetPersonCategoriesDto implements SetPersonCategoriesRequest {
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @Matches(LEAVE_CODE, { each: true })
+  types!: string[];
+}
+
+export class AdjustBalanceDto implements AdjustBalanceRequest {
+  @ApiProperty()
+  @Matches(LEAVE_CODE, { message: REQUIRED })
+  type!: string;
+
+  @ApiProperty()
+  @IsNumber({}, { message: 'Enter 0 to 365, in half day steps.' })
+  total!: number;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf(notNull)
+  @Matches(DATE, { message: 'Enter a valid date.' })
+  startsOn!: string | null;
+
+  @ApiProperty({ maxLength: 500 })
+  @IsString({ message: REQUIRED })
+  @Transform(trim)
+  @MinLength(1, { message: REQUIRED })
+  @MaxLength(500, { message: 'Use 500 characters or fewer.' })
+  reason!: string;
 }
 
 export class MonthQueryDto {

@@ -1,5 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { PASSWORD_RULE, PASSWORD_RULE_MESSAGE, type SessionUser } from '@repo/types';
+import {
+  PASSWORD_RULE,
+  PASSWORD_RULE_MESSAGE,
+  type SessionUser,
+  type UpdateProfileRequest,
+} from '@repo/types';
 import { useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -11,16 +16,17 @@ import { Field, Input } from '@/design/field';
 import { MESSAGES } from '@/design/messages';
 import { PageHead } from '@/design/page-head';
 import { useToast } from '@/design/toast-context';
-import { useAuth, useSession } from '@/features/auth';
+import { googleOn, useAuth, useSession } from '@/features/auth';
 import { ApiError, apiRequest } from '@/lib/api-client';
 import { useToday } from '@/lib/clock';
 import { useDomainMutation } from '@/lib/query-keys';
 
+import { MyInformationCard } from '@/features/onboarding';
 import { TYPE_LABEL, trialNote } from '@/features/people';
 
 const profileSchema = z.object({
   fullName: z.string().trim().min(1, MESSAGES.required),
-  phone: z.string(),
+  nickname: z.string(),
 });
 
 const passwordSchema = z
@@ -31,7 +37,7 @@ const passwordSchema = z
   })
   .refine((v) => v.n1 === v.n2, { path: ['n2'], message: 'Passwords do not match.' });
 
-/** Profile (screens.js:95-102) with D6 and D8: name, phone and photo are saved; email is read-only. */
+/** Profile (screens.js:100-107) with D6 and D8: name, nickname and photo; email is read-only. */
 export default function ProfilePage(): React.JSX.Element {
   const { user } = useSession();
 
@@ -40,7 +46,9 @@ export default function ProfilePage(): React.JSX.Element {
       <PageHead title="Profile" />
       <div className="stack" style={{ maxWidth: 760 }}>
         <ProfileCard key={user.id} user={user} />
-        <PasswordCard />
+        <MyInformationCard />
+        {/* People sign in with Google; only an account that uses a password can change one. */}
+        {user.hasPassword && (user.isSystemAccount || !googleOn()) ? <PasswordCard /> : null}
       </div>
     </>
   );
@@ -50,7 +58,7 @@ function ProfileCard({ user }: { user: SessionUser }): React.JSX.Element {
   const toast = useToast();
   const today = useToday();
   const file = useRef<HTMLInputElement>(null);
-  const save = useDomainMutation('people', (body: { fullName: string; phone: string | null }) =>
+  const save = useDomainMutation('people', (body: UpdateProfileRequest) =>
     apiRequest<SessionUser>('/me', { method: 'PATCH', body }),
   );
   const photo = useDomainMutation('people', (picked: File) => {
@@ -65,7 +73,7 @@ function ProfileCard({ user }: { user: SessionUser }): React.JSX.Element {
     formState: { errors, isSubmitting },
   } = useForm<z.infer<typeof profileSchema>>({
     resolver: zodResolver(profileSchema),
-    defaultValues: { fullName: user.fullName, phone: user.phone ?? '' },
+    defaultValues: { fullName: user.legalName, nickname: user.nickname ?? '' },
   });
   const note = trialNote(user, today);
 
@@ -79,7 +87,7 @@ function ProfileCard({ user }: { user: SessionUser }): React.JSX.Element {
             try {
               await save.mutateAsync({
                 fullName: v.fullName.trim(),
-                phone: v.phone.trim() || null,
+                nickname: v.nickname.trim() || null,
               });
               toast('Profile saved');
             } catch (cause) {
@@ -126,11 +134,11 @@ function ProfileCard({ user }: { user: SessionUser }): React.JSX.Element {
         <Field label="Full name" error={errors.fullName?.message}>
           <Input required {...register('fullName')} />
         </Field>
+        <Field label="Nickname" optional>
+          <Input maxLength={40} placeholder="What colleagues call you" {...register('nickname')} />
+        </Field>
         <Field label="Email" help="Managed by HR.">
           <Input type="email" value={user.email} readOnly />
-        </Field>
-        <Field label="Phone number" optional>
-          <Input type="tel" placeholder="+880 1XXX XXXXXX" {...register('phone')} />
         </Field>
         <Field label="Role" help="Managed by HR.">
           <Input value={user.jobTitle ?? ''} readOnly />

@@ -12,22 +12,20 @@ export class ReadsService {
     private readonly reads: Repository<NotificationReadEntity>,
   ) {}
 
-  async readKeys(userId: string, keys: string[]): Promise<Set<string>> {
-    if (keys.length === 0) return new Set();
-    const rows = await this.reads.find({
-      select: { notificationKey: true },
-      where: { userId, notificationKey: In(keys) },
-    });
-    return new Set(rows.map((row) => row.notificationKey));
+  /** What the person chose per key: true read, false back to unread. */
+  async states(userId: string, keys: string[]): Promise<Map<string, boolean>> {
+    if (keys.length === 0) return new Map();
+    const rows = await this.reads.find({ where: { userId, notificationKey: In(keys) } });
+    return new Map(rows.map((row) => [row.notificationKey, row.isRead]));
   }
 
-  async markRead(userId: string, keys: string[]): Promise<void> {
+  async mark(userId: string, keys: string[], isRead: boolean): Promise<void> {
     if (keys.length === 0) return;
     await this.reads
       .createQueryBuilder()
       .insert()
-      .values(keys.map((notificationKey) => ({ userId, notificationKey })))
-      .orIgnore()
+      .values(keys.map((notificationKey) => ({ userId, notificationKey, isRead })))
+      .orUpdate(['is_read', 'read_at'], ['user_id', 'notification_key'])
       .execute();
   }
 

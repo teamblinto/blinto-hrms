@@ -6,7 +6,6 @@ import { onUserChange } from '@/lib/user-scope';
 /** The apply form as typed, with its uploads (the prototype's `S.draft`). */
 export interface LeaveFormSnapshot extends LeaveDraftInput {
   attachment: FileRef | null;
-  certificate: FileRef | null;
 }
 
 let snapshot: LeaveFormSnapshot | null = null;
@@ -51,7 +50,17 @@ export const decisionNoteStore = {
   },
 };
 
+/** The request whose handover the line manager ticked (`S.hand`). */
+let handoverFor = '';
+export const handoverStore = {
+  get: (): string => handoverFor,
+  set: (requestId: string): void => {
+    handoverFor = requestId;
+  },
+};
+
 onUserChange(() => {
   leaveFormStore.clear();
   decisionNote = '';
+  handoverFor = '';
 });
