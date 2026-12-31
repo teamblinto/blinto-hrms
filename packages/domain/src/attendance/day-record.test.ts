@@ -10,6 +10,7 @@ import {
   excusableDay,
   RESULT_CHIP,
   RESULT_LABEL,
+  resultNotes,
   whereabouts,
 } from './day-record';
 
@@ -111,19 +112,22 @@ describe('baseDay precedence', () => {
     ).toBe(435);
   });
 
-  it('5. half-day leave AM or PM → ok, half day, actual times kept', () => {
-    for (const half of ['AM', 'PM'] as const) {
-      const r = baseDay(
-        day({ date: '2026-12-09', leave: half, clockIn: 855, clockOut: 1020 }),
-        ctx,
-      );
-      expect(r).toMatchObject({
-        status: 'ok',
-        result: 'HALF_DAY_LEAVE',
-        clockIn: 855,
-        clockOut: 1020,
-      });
-    }
+  it('5. half day leave: the arrival is judged; after a morning off, from the end of the break', () => {
+    const on = (leave: 'AM' | 'PM', clockIn: number) => {
+      const r = baseDay(day({ date: '2026-12-09', leave, clockIn, clockOut: 1020 }), ctx);
+      return [r.status, r.result, r.half];
+    };
+    expect(on('PM', OT.start)).toEqual(['ok', 'ON_TIME', 'PM']);
+    expect(on('PM', OT.latestArrival + 1)).toEqual(['bad', 'LATE_REVIEW', 'PM']);
+    expect(on('AM', OT.breakEnd)).toEqual(['ok', 'ON_TIME', 'AM']);
+    expect(on('AM', OT.breakEnd + OT.graceMinutes)).toEqual(['ok', 'GRACE', 'AM']);
+    expect(on('AM', OT.breakEnd + OT.graceMinutes + 1)).toEqual(['bad', 'LATE_REVIEW', 'AM']);
+    expect(resultNotes({ result: 'LATE_REVIEW', half: 'PM' })).toEqual([
+      'HR review',
+      'Half day, afternoon',
+    ]);
+    expect(resultNotes({ result: 'LATE_ALLOWANCE', half: null })).toEqual(['Allowance used']);
+    expect(resultNotes({ result: 'LATE', half: null })).toEqual([]);
   });
 
   it('5. half-day leave without clock-in is a missed day (open risk 9)', () => {
@@ -188,7 +192,7 @@ describe('dayRecords: late numbering and steps', () => {
       ['LATE_ALLOWANCE', 2, 'Allowance used'],
       ['LATE_REVIEW', 3, 'Reminder sent'],
       ['LATE', 4, 'Coaching notice to employee, lead and HR'],
-      ['LATE', 5, 'Formal warning, waiting for HR review'],
+      ['LATE', 5, 'Formal warning due'],
       ['LATE', 6, 'HR and manager review'],
     ]);
   });
@@ -241,7 +245,7 @@ describe('dayRecords: late numbering and steps', () => {
 
 describe('labels and whereabouts', () => {
   it('has a label and chip for every result', () => {
-    expect(RESULT_LABEL.LATE_ALLOWANCE).toBe('Late, allowance used');
+    expect(RESULT_LABEL.LATE_ALLOWANCE).toBe('Late');
     expect(RESULT_LABEL.NOT_EMPLOYED).toBe('Not employed yet');
     expect(RESULT_CHIP.GRACE).toBe('info');
     expect(RESULT_CHIP.ON_LEAVE).toBe('');

@@ -1,8 +1,11 @@
 import type {
   AttendanceDay,
   AttendanceMonth,
+  AttendanceWarning,
   AwardState,
   CorrectionRow,
+  LateOverview,
+  LateRecord,
   OfficeTime,
   OfficeTimeView,
   PersonRef,
@@ -44,6 +47,7 @@ export const day = (over: Partial<AttendanceDay> & { date: string }): Attendance
   workedMinutes: 440,
   status: 'ok',
   result: 'ON_TIME',
+  half: null,
   lateNo: null,
   lateStep: null,
   exception: null,
@@ -151,8 +155,24 @@ export const roster = (over: Partial<RosterResponse> = {}): RosterResponse => ({
   previousWorkingDay: '2026-12-09',
   nextWorkingDay: null,
   isWorkingDay: true,
-  kpis: { clockedIn: 1, total: 2, late: 0, onLeave: 0, notClockedIn: 1 },
-  rows: [{ person: person(), day: day({ date: '2026-12-10', corrected: true }) }],
+  kpis: {
+    clockedIn: 1,
+    total: 2,
+    onTime: 1,
+    grace: 0,
+    late: 0,
+    onLeave: 0,
+    notClockedIn: 1,
+  },
+  lateLimit: 2,
+  rows: [
+    {
+      person: person(),
+      day: day({ date: '2026-12-10', corrected: true }),
+      lateThisMonth: 3,
+      lateAction: 'WARN',
+    },
+  ],
   poolSize: 2,
   ...over,
 });
@@ -161,5 +181,72 @@ export const officeTimeView = (over: Partial<OfficeTimeView> = {}): OfficeTimeVi
   current: OT,
   upcoming: null,
   changes: [],
+  ...over,
+});
+
+export const warning = (over: Partial<AttendanceWarning> = {}): AttendanceWarning => ({
+  id: 'w-1',
+  person: person(),
+  month: '2026-12',
+  lateDays: 5,
+  status: 'ISSUED',
+  acknowledged: false,
+  events: [{ kind: 'ISSUED', byName: 'Hana Hr', on: '2026-12-09', text: 'Please arrive on time.' }],
+  days: [{ date: '2026-12-08', clockIn: 550 }],
+  canDecide: false,
+  ...over,
+});
+
+export const lateOverview = (over: Partial<LateOverview> = {}): LateOverview => ({
+  limit: 2,
+  warnFrom: 5,
+  rows: [
+    {
+      person: person(),
+      lateThisMonth: 5,
+      lateThisYear: 7,
+      lastLateDay: '2026-12-09',
+      step: { kind: 'bad', text: 'Warning due' },
+      warningDue: true,
+      warningOpen: false,
+      lateAction: 'WARN',
+    },
+    {
+      person: person({ id: 'u-2', fullName: 'Second Person', departmentName: 'Sales' }),
+      lateThisMonth: 0,
+      lateThisYear: 0,
+      lastLateDay: null,
+      step: { kind: 'ok', text: 'No late days' },
+      warningDue: false,
+      warningOpen: false,
+      lateAction: null,
+    },
+  ],
+  warnings: [],
+  ...over,
+});
+
+export const lateRecord = (over: Partial<LateRecord> = {}): LateRecord => ({
+  person: person(),
+  limit: 2,
+  warnFrom: 5,
+  lateThisMonth: 3,
+  lateThisYear: 3,
+  managerName: 'Lena Lead',
+  canWarn: true,
+  warnings: [],
+  days: [
+    {
+      day: day({
+        date: '2026-12-09',
+        clockIn: 580,
+        status: 'bad',
+        result: 'LATE_REVIEW',
+        lateNo: 3,
+        lateStep: 'Reminder sent',
+      }),
+      lateBy: 70,
+    },
+  ],
   ...over,
 });

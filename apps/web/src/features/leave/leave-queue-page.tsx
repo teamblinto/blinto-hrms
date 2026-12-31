@@ -17,7 +17,7 @@ import { useLeaveQueue } from './api';
 import { FilterSelect } from './filters';
 import { LeaveCalendar } from './leave-calendar';
 import { LeaveTabs } from './leave-tabs';
-import { PolicyCellView, ReasonChip, StatusChip } from './parts';
+import { PolicyCellView, ReasonChip, SplitNote, StatusChip } from './parts';
 import { whoSub } from './text';
 
 const pending = (r: LeaveRequestItem): boolean =>
@@ -108,10 +108,13 @@ export default function LeaveQueuePage(): React.JSX.Element {
                 cells: [
                   <Who key="w" person={r.person} sub={whoSub(r)} />,
                   <>
-                    {typeLabel(r.type)}
+                    {typeLabel(r.typeName)}
                     <ReasonChip r={r} />
                   </>,
-                  dayLabel(r.days),
+                  <>
+                    {dayLabel(r.days)}
+                    <SplitNote r={r} />
+                  </>,
                   range(r),
                   <>
                     <StatusChip status={r.status} text={r.statusText} />

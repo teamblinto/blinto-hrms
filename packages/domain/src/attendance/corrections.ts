@@ -23,7 +23,7 @@ export function fixDays(today: IsoDate, holidays: HolidayLookup): IsoDate[] {
 /** canCorrect (attendance.js:18) for the person's own day. */
 export const canCorrect = (input: {
   hasCorrections: boolean;
-  record: Pick<DayRecord, 'date' | 'status' | 'result'>;
+  record: Pick<DayRecord, 'date' | 'status' | 'result' | 'half'>;
   /** A correction exists for (person, date) in any status. */
   hasCorrection: boolean;
   fixDays: readonly IsoDate[];
@@ -31,7 +31,7 @@ export const canCorrect = (input: {
   input.hasCorrections &&
   input.record.status !== 'leave' &&
   input.record.result !== 'NOT_EMPLOYED' &&
-  input.record.result !== 'HALF_DAY_LEAVE' &&
+  !input.record.half &&
   !input.hasCorrection &&
   input.fixDays.includes(input.record.date);
 

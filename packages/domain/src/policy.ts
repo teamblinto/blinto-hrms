@@ -48,11 +48,28 @@ export const hasAward = hasCorrections; // award.js:19
 export const canSeeTeamAttendance = (a: Actor): boolean => canManage(a) || isLead(a);
 export const canSeeLeaveQueue = canSeeTeamAttendance;
 export const canEditOfficeTime = canManage;
-export const canEditLeaveRules = canManage;
+export const canEditLeaveRules = canManage; // canRules: rules and leave categories
+/** canAdjust: change one person's allocated days or give them a category */
+export const canAdjustLeave = (a: Actor, s: Subject): boolean => canManage(a) && above(a, s);
 export const canViewMembers = canManage; // canSeePeople
 export const canAddMember = canManage;
 export const canEditMember = (a: Actor, s: Subject): boolean =>
   canManage(a) && (a.id === s.id || above(a, s)); // canEdit
+/** accessChoices (people.js): only the Owner makes someone Admin; nobody sets their own. */
+export const accessChoices = (
+  a: Pick<Actor, 'id' | 'role'>,
+  s: Pick<Subject, 'id' | 'role'>,
+): Role[] =>
+  a.id === s.id || s.role === 'OWNER'
+    ? []
+    : a.role === 'OWNER'
+      ? ['EMPLOYEE', 'HR', 'ADMIN']
+      : a.role === 'ADMIN' && s.role !== 'ADMIN'
+        ? ['EMPLOYEE', 'HR']
+        : [];
+/** Someone above can set a last working day; not for oneself or the Owner. */
+export const canOffboard = (a: Actor, s: Subject): boolean =>
+  canEditMember(a, s) && a.id !== s.id && s.role !== 'OWNER';
 export const employmentLocked = (a: Pick<Actor, 'id'>, s: Pick<Subject, 'id' | 'role'>): boolean =>
   a.id === s.id || s.role === 'OWNER'; // typeLocked
 /** attendance month, leave history, balances */
@@ -157,7 +174,9 @@ export function canReadFile(
     case 'LEAVE_ATTACHMENT':
       return ctx.canViewLinkedLeave === true;
     case 'MEDICAL_CERTIFICATE':
-      return canManage(a) && above(a, f.subject); // "Only authorized HR staff can open it."
+      // Uploaded before January 2027 under "Only authorized HR staff can open it." Newer
+      // certificates are LEAVE_ATTACHMENT files, which the line manager can open too.
+      return canManage(a) && above(a, f.subject);
     case 'CORRECTION_EVIDENCE':
       return a.id === f.subject.id || (canManage(a) && above(a, f.subject));
     case 'ATTENDANCE_EXCEPTION_EVIDENCE':

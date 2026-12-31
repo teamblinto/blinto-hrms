@@ -22,24 +22,40 @@ const row = {
   half: 'AM' as const,
 };
 
+const categories = new Map([
+  ['SICK', { name: 'Sick', count: 'WORK' as const }],
+  ['MATERNITY', { name: 'Maternity', count: 'ALL' as const }],
+]);
+
 describe('calendar leave privacy (canSeeLeaveDetailsOnCalendar)', () => {
   it('shows the type to HR-family and to the owner of the leave', () => {
-    expect(toLeaveEntry(actor('hr', 'HR'), row, person)).toMatchObject({
+    expect(toLeaveEntry(actor('hr', 'HR'), row, person, categories)).toMatchObject({
       type: 'SICK',
+      typeName: 'Sick',
       half: 'AM',
     });
-    expect(toLeaveEntry(actor('ana', 'EMPLOYEE'), row, person)).toMatchObject({ type: 'SICK' });
+    expect(toLeaveEntry(actor('ana', 'EMPLOYEE'), row, person, categories)).toMatchObject({
+      type: 'SICK',
+    });
   });
 
   it('hides the type from colleagues ("On leave")', () => {
-    expect(toLeaveEntry(actor('ben', 'EMPLOYEE'), row, person)).toEqual({
+    expect(toLeaveEntry(actor('ben', 'EMPLOYEE'), row, person, categories)).toEqual({
       id: 'r1',
       person,
       type: null,
+      typeName: null,
+      everyDay: false,
       from: '2026-12-01',
       to: '2026-12-02',
       half: null,
     });
+  });
+
+  it('does not give maternity leave away by showing it on weekends', () => {
+    const long = { ...row, leaveType: 'MATERNITY', half: null };
+    expect(toLeaveEntry(actor('hr', 'HR'), long, person, categories).everyDay).toBe(true);
+    expect(toLeaveEntry(actor('ben', 'EMPLOYEE'), long, person, categories).everyDay).toBe(false);
   });
 });
 

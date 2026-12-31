@@ -211,7 +211,7 @@ describe('attendance: clock, day records, corrections, exceptions (integration)'
         ['2026-12-04', 'LATE_REVIEW', 2, 'After 9:30, HR review'],
         ['2026-12-07', 'LATE', 3, 'Reminder sent'],
         ['2026-12-08', 'ON_LEAVE', null, null],
-        ['2026-12-09', 'HALF_DAY_LEAVE', null, null],
+        ['2026-12-09', 'ON_TIME', null, null],
         ['2026-12-10', 'NOT_CLOCKED_IN', null, null],
       ]);
       expect(month.kpis).toMatchObject({

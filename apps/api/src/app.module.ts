@@ -9,6 +9,7 @@ import { AppController } from './app.controller';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ApiKeyScopeGuard } from './common/guards/api-key-scope.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { FirstDayGuard } from './common/guards/first-day.guard';
 import { PasswordChangeGuard } from './common/guards/password-change.guard';
 import { AppThrottlerGuard } from './common/guards/throttler.guard';
 import { type Environment, validateEnvironment } from './config/environment';
@@ -23,6 +24,8 @@ import { CoreModule } from './modules/core/core.module';
 import { FilesModule } from './modules/files/files.module';
 import { HealthModule } from './modules/health/health.module';
 import { LeaveModule } from './modules/leave/leave.module';
+import { OnboardingModule } from './modules/onboarding/onboarding.module';
+import { AnnouncementsModule } from './modules/announcements/announcements.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PeopleModule } from './modules/people/people.module';
 import { SettingsModule } from './modules/settings/settings.module';
@@ -86,6 +89,8 @@ import { SettingsModule } from './modules/settings/settings.module';
     AttendanceModule,
     LeaveModule,
     CalendarModule,
+    AnnouncementsModule,
+    OnboardingModule,
     NotificationsModule,
     HealthModule,
   ],
@@ -96,6 +101,7 @@ import { SettingsModule } from './modules/settings/settings.module';
     { provide: APP_GUARD, useClass: AppThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PasswordChangeGuard },
+    { provide: APP_GUARD, useClass: FirstDayGuard },
     { provide: APP_GUARD, useClass: ApiKeyScopeGuard },
   ],
 })

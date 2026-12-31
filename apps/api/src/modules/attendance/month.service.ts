@@ -9,11 +9,15 @@ import {
   monthKpis,
   officeTimeOn,
 } from '@repo/domain';
-import type { AttendanceMonth, MonthKey } from '@repo/types';
+import type { AttendanceMonth, IsoDate, MonthKey } from '@repo/types';
 import { Repository } from 'typeorm';
 
 import { NOT_FOUND } from '../../common/actor';
-import { AttendanceCorrectionEntity } from '../../database/entities';
+import {
+  AttendanceCorrectionEntity,
+  AttendanceRecordEntity,
+  type UserEntity,
+} from '../../database/entities';
 import { DirectoryService, personRef, subjectOf } from '../core/directory.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { AwardsService, monthBounds } from './awards.service';
@@ -25,6 +29,8 @@ export class MonthService {
   constructor(
     @InjectRepository(AttendanceCorrectionEntity)
     private readonly corrections: Repository<AttendanceCorrectionEntity>,
+    @InjectRepository(AttendanceRecordEntity)
+    private readonly records: Repository<AttendanceRecordEntity>,
     private readonly settings: OrganizationSettingsService,
     private readonly directory: DirectoryService,
     private readonly dayRecords: DayRecordsService,
@@ -36,13 +42,15 @@ export class MonthService {
     const user =
       id === actor.id
         ? (await this.directory.usersById([id])).get(id)
-        : await this.directory.findActive(id);
+        : await this.directory.findForRecords(actor, id);
 
     if (!user || !canViewPersonRecords(actor, subjectOf(user))) {
       throw new NotFoundException(NOT_FOUND);
     }
 
-    const today = await this.settings.today();
+    const now = await this.settings.today();
+    // A former member's record ends on their last working day, or their last day with a record.
+    const today = user.status === 'ACTIVE' ? now : await this.lastDay(user, now);
     // Picker range: the joining month to this month (attendance.js:39-45).
     const firstMonth = (user.joinedOn < today ? user.joinedOn : today).slice(0, 7);
     const lastMonth = today.slice(0, 7);
@@ -64,14 +72,34 @@ export class MonthService {
       lastMonth,
       start,
       end,
-      days: person.days.filter((d) => d.date >= start && d.date <= end),
+      // Nobody changes the record of someone who has left.
+      days: person.days
+        .filter((d) => d.date >= start && d.date <= end)
+        .map((d) => (user.status === 'ACTIVE' ? d : { ...d, canMarkException: false })),
       kpis: {
         ...monthKpis(inRange, today),
         limit: officeTimeOn(versions, end < today ? end : today).monthlyLateLimit,
         correctionsWaiting: waiting,
         leaveDays: leaveDaysIn(person.leaves, start, end, holidays),
       },
-      award: hasAward(user) ? await this.awards.state(person, month, versions) : null,
+      award:
+        hasAward(user) && user.status === 'ACTIVE'
+          ? await this.awards.state(person, month, versions)
+          : null,
     };
+  }
+
+  private async lastDay(user: UserEntity, now: IsoDate): Promise<IsoDate> {
+    const last =
+      user.lastWorkingDay ??
+      (
+        await this.records.findOne({
+          where: { userId: user.id },
+          order: { attendanceDate: 'DESC' },
+        })
+      )?.attendanceDate ??
+      user.joinedOn;
+
+    return last < now ? last : now;
   }
 }

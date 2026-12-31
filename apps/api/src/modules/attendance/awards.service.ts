@@ -178,7 +178,7 @@ export class AwardsService {
         `(u.status = 'ACTIVE' OR (u.status = 'SUSPENDED' AND EXISTS (
            SELECT 1 FROM audit_logs a
             WHERE a.entity_type = 'user' AND a.entity_id = u.id
-              AND a.action = 'MEMBER_SUSPENDED_BY_SCRIPT'
+              AND a.action IN ('MEMBER_SUSPENDED_BY_SCRIPT', 'MEMBER_OFFBOARDED')
               AND a.created_at >= (CAST(:first AS date)::timestamp AT TIME ZONE :tz))))`,
         { first, tz: await this.settings.timezone() },
       )

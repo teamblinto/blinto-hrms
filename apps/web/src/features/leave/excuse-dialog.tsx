@@ -65,7 +65,7 @@ export default function ExcuseDialog({
     >
       <div className="stack" style={{ gap: 16 }}>
         <p>
-          {r.person.fullName}, {typeLabel(r.type).toLowerCase()}, {range(r)}.
+          {r.person.fullName}, {typeLabel(r.typeName).toLowerCase()}, {range(r)}.
         </p>
         <div className="call warn">
           <Icon name="info" size={16} />

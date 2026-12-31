@@ -10,16 +10,27 @@ const FORBIDDEN = {
     '/team/rules',
     '/team-attendance',
     '/team-attendance/office-time',
+    '/team-attendance/late',
+    '/team/balances',
+    '/information',
+    '/reading',
   ],
-  lead: ['/workforce', '/team/rules', '/team-attendance/office-time'],
+  lead: ['/workforce', '/team/rules', '/team/balances', '/team-attendance/office-time'],
   hr: [] as string[],
   owner: ['/leaves', '/leaves/apply'],
 };
 const ALLOWED = {
-  employee: ['/attendance', '/leaves', '/calendar', '/profile'],
-  lead: ['/team', '/team-attendance'],
-  hr: ['/workforce', '/team/rules', '/team-attendance/office-time', '/team'],
-  owner: ['/workforce', '/team', '/team/rules'],
+  employee: ['/inbox', '/attendance', '/leaves', '/calendar', '/profile'],
+  lead: ['/team', '/team-attendance', '/team-attendance/late'],
+  hr: [
+    '/workforce',
+    '/team/rules',
+    '/team/balances',
+    '/team-attendance/office-time',
+    '/team',
+    '/onboarding',
+  ],
+  owner: ['/workforce', '/team', '/team/rules', '/onboarding'],
 };
 
 for (const role of Object.keys(FORBIDDEN) as (keyof typeof FORBIDDEN)[]) {

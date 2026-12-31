@@ -14,7 +14,7 @@ import { makeUser, renderWithApp, stubApi } from '@/lib/test-utils';
 
 import DashboardPage from './dashboard-page';
 import { attendanceScore } from './score';
-import { bucketTabs, clockOrder, colleaguesOrder } from './workforce';
+import { bucketTabs, clockKindOf, kindOf, rowsOf } from './workforce';
 
 const person = (id: string, fullName: string, departmentId = 'd-design'): PersonRef => ({
   id,
@@ -38,6 +38,7 @@ const day = (over: Partial<AttendanceDay> = {}): AttendanceDay => ({
   workedMinutes: null,
   status: 'none',
   result: 'NOT_CLOCKED_IN',
+  half: null,
   lateNo: null,
   lateStep: null,
   exception: null,
@@ -55,7 +56,9 @@ const data = vi.hoisted(() => ({
   clock: [] as ClockRow[],
   overview: undefined as LeaveOverview | undefined,
 }));
-vi.mock('@/features/attendance', () => ({
+vi.mock('@/features/attendance', async (original) => ({
+  ...(await original<object>()),
+  WarningNotice: () => null,
   ClockCard: () => <div data-testid="clock-card" />,
   useTodayStatus: () => ({ data: data.today }),
   useWorkforce: () => ({ data: data.workforce }),
@@ -95,30 +98,72 @@ beforeEach(() => {
     year: 2026,
     kind: 'YEARLY',
     balances: [
-      { type: 'ANNUAL', total: 15, used: 2, booked: 0, pending: 0, left: 13, over: 0 },
-      { type: 'CASUAL', total: 10, used: 1, booked: 0, pending: 0, left: 9, over: 0 },
+      {
+        type: 'ANNUAL',
+        name: 'Annual',
+        carried: 0,
+        total: 15,
+        used: 2,
+        booked: 0,
+        pending: 0,
+        left: 13,
+        over: 0,
+      },
+      {
+        type: 'CASUAL',
+        name: 'Casual',
+        carried: 0,
+        total: 10,
+        used: 1,
+        booked: 0,
+        pending: 0,
+        left: 9,
+        over: 0,
+      },
     ],
-    score: { score: null, good: 0, broke: 0, total: 0 },
+    score: { score: 100, good: 0, broke: 0, total: 0 },
     waiting: 0,
+    types: [],
+    events: [],
+    planned: [],
+    hasManagerStep: true,
   };
+  // In the server's order: my department first.
   data.workforce = [
-    { person: person('a', 'Zed Sales', 'd-sales'), where: 'IN_OFFICE' },
-    { person: person('b', 'Bea Design'), where: 'NOT_IN_YET' },
     { person: person('c', 'Cal Design'), where: 'IN_OFFICE' },
+    { person: person('b', 'Bea Design'), where: 'NOT_IN_YET' },
     { person: person('d', 'Dee Design'), where: 'ON_LEAVE' },
+    { person: person('f', 'Flo Design'), where: 'LEFT' },
+    { person: person('a', 'Zed Sales', 'd-sales'), where: 'IN_OFFICE' },
   ];
   data.clock = [
     {
       person: person('a', 'Ann'),
       where: 'IN_OFFICE',
       day: day({ clockIn: 540, live: true, workedMinutes: 65 }),
+      lateThisMonth: 0,
+      lateAction: null,
     },
-    { person: person('b', 'Bob'), where: 'ON_LEAVE', day: day() },
-    { person: person('c', 'Cy'), where: 'NOT_IN_YET', day: day() },
+    {
+      person: person('b', 'Bob'),
+      where: 'ON_LEAVE',
+      day: day(),
+      lateThisMonth: 0,
+      lateAction: null,
+    },
+    {
+      person: person('c', 'Cy'),
+      where: 'NOT_IN_YET',
+      day: day(),
+      lateThisMonth: 0,
+      lateAction: null,
+    },
     {
       person: person('e', 'Eve'),
       where: 'LEFT',
       day: day({ clockIn: 500, clockOut: 1000, workedMinutes: 425 }),
+      lateThisMonth: 0,
+      lateAction: null,
     },
   ];
 });
@@ -127,27 +172,27 @@ afterEach(() => {
 });
 
 describe('workforce helpers', () => {
-  it('orders colleagues: my department, then in office, then name', () => {
-    expect(colleaguesOrder(data.workforce, 'd-design').map((r) => r.person.fullName)).toEqual([
+  it('counts the tabs and groups "All": in office, not in yet, gone, on leave', () => {
+    const kind = (r: WhereaboutsRow) => kindOf(r.where);
+    expect(rowsOf(data.workforce, kind, 'all').map((r) => r.person.fullName)).toEqual([
       'Cal Design',
-      'Bea Design',
-      'Dee Design',
       'Zed Sales',
+      'Bea Design',
+      'Flo Design',
+      'Dee Design',
     ]);
-  });
-
-  it('orders the clock table by clock-in, not in, then leave', () => {
-    expect(clockOrder(data.clock).map((r) => r.person.fullName)).toEqual([
-      'Eve',
-      'Ann',
-      'Cy',
-      'Bob',
+    expect(bucketTabs(data.workforce.map(kind), 'In Office').map((t) => t.label)).toEqual([
+      'All 5',
+      'In Office 2',
+      'Not In Yet 1',
+      'On Leave 1',
     ]);
-    expect(bucketTabs(data.clock).map((t) => t.label)).toEqual([
+    // HR counts everyone who clocked in, also the ones who left.
+    expect(bucketTabs(data.clock.map(clockKindOf), 'Clocked In').map((t) => t.label)).toEqual([
       'All 4',
-      'In office 1',
-      'On leave 1',
-      'Not in office 2',
+      'Clocked In 2',
+      'Not In Yet 1',
+      'On Leave 1',
     ]);
   });
 
@@ -161,7 +206,7 @@ describe('workforce helpers', () => {
         ['c-bad', 1, 'No record'],
       ],
     });
-    expect(attendanceScore({ scored: 0, scoredOk: 0, scoredLate: 0 }).score).toBe(100);
+    expect(attendanceScore({ scored: 0, scoredOk: 0, scoredLate: 0 }).score).toBe('N/A');
   });
 });
 
@@ -182,8 +227,10 @@ describe('personal dashboard', () => {
     expect(within(tiles).getByText('1 left')).toHaveClass('chip', 'ok');
 
     expect(screen.getByText('70')).toBeInTheDocument();
-    expect(screen.getByText('N/A')).toBeInTheDocument();
-    expect(screen.getByText('No leave requests this year.')).toBeInTheDocument();
+    expect(screen.getAllByText('100').length).toBeGreaterThan(0); // leave starts at 100
+    expect(
+      screen.getByText('You start at 100. Each leave request updates it.'),
+    ).toBeInTheDocument();
     expect(screen.queryByText('Team leave waiting for you')).not.toBeInTheDocument();
 
     const workf = screen.getByRole('heading', { name: 'Workforce Status' }).closest('section')!;
@@ -193,13 +240,16 @@ describe('personal dashboard', () => {
         .slice(1)
         .map((r) => r.textContent),
     ).toEqual([
-      'CDCal DesignDesignIn office',
-      'BDBea DesignDesignNot in yet',
-      'DDDee DesignDesignOn leave',
-      'ZSZed SalesSalesIn office',
+      'CDCal DesignDesignIn Office',
+      'ZSZed SalesSalesIn Office',
+      'BDBea DesignDesignNot In Yet',
+      'FDFlo DesignDesignLeft for the day',
+      'DDDee DesignDesignOn Leave',
     ]);
-    await userEvent.click(within(workf).getByRole('button', { name: 'On leave 1' }));
+    await userEvent.click(within(workf).getByRole('button', { name: 'On Leave 1' }));
     expect(within(workf).getAllByRole('row')).toHaveLength(2);
+    await userEvent.click(within(workf).getByRole('button', { name: 'In Office 2' }));
+    expect(within(workf).getByText('1 person has left for the day.')).toBeInTheDocument();
   });
 
   it('flags the late allowance and shows the lead card', () => {

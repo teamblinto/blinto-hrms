@@ -5,11 +5,14 @@ import {
   canApplyLeave,
   canManage,
   clock,
+  dayLabel,
   finalBy,
   fmt,
+  isWarningOpen,
   Period,
   range,
   typeLabel,
+  warnFrom,
   wd,
 } from '@repo/domain';
 import type {
@@ -18,12 +21,15 @@ import type {
   EmploymentType,
   IsoDate,
   LeaveRequestItem,
-  LeaveRuleChange,
   Minutes,
   NotificationItem,
   OfficeTime,
   PersonRef,
 } from '@repo/types';
+
+import type { LateInbox } from '../attendance/late.service';
+import type { LeaveInbox, RuleChangeNews } from '../leave/leave-query.service';
+import type { OnboardingInbox } from '../onboarding/onboarding.service';
 
 /** Everything §7.14 needs, already loaded for one caller. */
 export interface NotificationInput {
@@ -38,7 +44,6 @@ export interface NotificationInput {
   corrections: CorrectionRow[];
   /** Active staff on a probation or internship. */
   trials: PersonRef[];
-  autoSick: LeaveRequestItem[];
   myRequests: LeaveRequestItem[];
   myCorrections: {
     id: string;
@@ -46,12 +51,11 @@ export interface NotificationInput {
     status: 'APPROVED' | 'REJECTED';
     appliedOn: IsoDate;
   }[];
-  ruleChanges: {
-    version: number;
-    on: IsoDate;
-    lines: LeaveRuleChange[];
-    employmentTypes: (EmploymentType | null)[];
-  }[];
+  ruleChanges: RuleChangeNews[];
+  leave: LeaveInbox;
+  late: LateInbox;
+  onboarding: OnboardingInbox;
+  announcements: { id: string; title: string; text: string; on: IsoDate; canDelete: boolean }[];
   officeTimeChange: {
     changeId: string;
     version: OfficeTime;
@@ -71,7 +75,6 @@ export interface NotificationInput {
     on: IsoDate;
   } | null;
   events: CalendarEvent[];
-  clockEvents: { person: PersonRef; inAt: Minutes | null; outAt: Minutes | null }[];
 }
 
 /** time.js:10 */
@@ -85,9 +88,25 @@ const YOU_ARE_NOW: Record<EmploymentType, string> = {
 };
 
 const TRIAL_NOTICE_DAYS = 14;
+const WARNING_WORD = {
+  ISSUED: 'issued',
+  CONFIRMED: 'confirmed',
+  WITHDRAWN: 'withdrawn',
+  RESPONDED: 'answered',
+  READ: 'read',
+} as const;
+const monthLong = (month: string): string => fmt(`${month}-01`, { month: 'long', year: 'numeric' });
+
+/** What the approver wrote about a decided request. */
+function decision(r: LeaveRequestItem): string {
+  if (r.status !== 'APPROVED' && r.status !== 'REJECTED') return '';
+  const note = r.finalNote ?? (r.status === 'REJECTED' ? r.managerNote : null);
+
+  return note ? ` ${note}` : '';
+}
 
 /**
- * The caller's notification items in §7.14 order (port of topbar.js:4-24 + D11), all unread.
+ * The caller's Inbox messages (port of `notes()`, topbar.js), all unread.
  * Keys are deterministic so read state survives across requests and devices.
  */
 export function buildNotifications(input: NotificationInput): NotificationItem[] {
@@ -107,7 +126,7 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
     list.filter((x) => activeIds.has(x.person.id) && x.person.id !== me.id);
   const applied = (r: { appliedOn: IsoDate | null }) => (r.appliedOn ? fmt(r.appliedOn) : 'Today');
   const leaveText = (r: LeaveRequestItem) =>
-    `${r.person.fullName}, ${typeLabel(r.type)}, ${range(r)}`;
+    `${r.person.fullName}, ${typeLabel(r.typeName)}, ${range(r)}`;
 
   if (input.clockInBy !== null) {
     add(
@@ -120,6 +139,203 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
       '/dashboard',
       'Go to dashboard',
     );
+  }
+
+  const { late, leave } = input;
+  for (const d of late.mine.filter((x) => x.n > late.limit)) {
+    if (d.n >= warnFrom(late.limit) && late.warnedThisMonth) continue;
+    const over = d.n - late.limit;
+    add(
+      `late:${d.date}`,
+      'info',
+      'clock',
+      over === 1 ? 'Late arrival reminder' : over === 2 ? 'Coaching notice' : 'Formal warning due',
+      `${String(d.n)} late arrivals this month. Latest on ${wd(d.date)}.`,
+      fmt(d.date),
+      '/attendance',
+    );
+  }
+  for (const t of late.team) {
+    const toIssue = t.due && t.canWarn;
+    add(
+      `lt:${t.person.id}:${today.slice(0, 7)}:${String(t.count)}`,
+      toIssue ? 'action' : 'info',
+      'clock',
+      toIssue ? 'Formal warning to issue' : 'Coaching notice',
+      `${t.person.fullName}, ${String(t.count)} late arrivals this month.`,
+      fmt(t.last),
+      `/team-attendance/late/${t.person.id}`,
+      toIssue ? 'Review' : null,
+    );
+  }
+  // The employee hears about each decision, HR about each explanation.
+  for (const w of late.myWarnings) {
+    const last = [...w.events].reverse().find((e) => e.kind !== 'RESPONDED' && e.kind !== 'READ');
+    if (!last) continue;
+    const open = w.status === 'ISSUED';
+    add(
+      `w:${w.id}:${w.status}`,
+      open || (!w.acknowledged && !isWarningOpen(w.status)) ? 'action' : 'info',
+      'clock',
+      `Attendance warning ${WARNING_WORD[last.kind]}`,
+      last.text || `${dayLabel(w.lateDays)} late in ${monthLong(w.month)}.`,
+      fmt(last.on),
+      open ? `/attendance?d=warnreply&id=${w.id}` : '/attendance',
+      open ? 'Respond' : null,
+    );
+  }
+  for (const w of late.toDecide) {
+    const last = w.events.at(-1);
+    add(
+      `wx:${w.id}`,
+      'action',
+      'clock',
+      'Warning to decide',
+      `${w.person.fullName} responded: ${last?.text ?? ''}`,
+      last ? fmt(last.on) : 'Today',
+      `/team-attendance/late/${w.person.id}`,
+      'Decide',
+    );
+  }
+
+  for (const x of leave.adjustments) {
+    add(
+      `adj:${x.id}`,
+      'info',
+      'calendar',
+      `${typeLabel(x.name)} balance ${x.planned ? 'will change' : x.after > x.before ? 'increased' : 'decreased'}`,
+      `Allocated days: ${String(x.before)} to ${String(x.after)}${x.later ? ` from ${fmt(x.startsOn)}` : ''}.${
+        x.left !== null && !x.planned ? ` You have ${dayLabel(x.left)} left.` : ''
+      } Reason: ${x.reason}`,
+      fmt(x.on),
+      '/leaves',
+    );
+  }
+  for (const c of leave.categories) {
+    add(
+      `cat:${c.id}`,
+      'info',
+      'calendar',
+      c.added
+        ? `You can now use ${typeLabel(c.name).toLowerCase()}`
+        : `${typeLabel(c.name)} removed`,
+      c.added ? `${c.summary}. Added by ${c.byName}.` : 'You can no longer apply for it.',
+      fmt(c.on),
+      '/leaves',
+    );
+  }
+  for (const x of leave.scheduled) {
+    add(
+      `plan:${x.id}`,
+      'info',
+      'document',
+      `Leave rules change on ${fmt(x.startsOn)}`,
+      `${x.text}.`,
+      fmt(x.on),
+      '/leaves',
+    );
+  }
+
+  const { onboarding: ob } = input;
+  for (const x of ob.toCheck) {
+    add(
+      `in:${x.id}:${String(x.n)}`,
+      'action',
+      'tasks',
+      'Employee information to check',
+      `${x.name} sent their information.`,
+      fmt(x.on),
+      `${x.hasBoard ? '/onboarding/' : '/workforce/'}${x.id}`,
+      'Check',
+    );
+  }
+  const info = ob.mine;
+  if (info.status === 'MISSING' && me.role !== 'OWNER' && !me.isSystemAccount) {
+    add(
+      `im:${info.remindedOn ?? ''}`,
+      'action',
+      'tasks',
+      'Fill in your information',
+      'HR needs your phone number, blood group, date of birth, address and an emergency contact.',
+      info.remindedOn ? fmt(info.remindedOn) : 'Today',
+      '/profile?at=info',
+      'Fill in',
+    );
+  }
+  if (info.status === 'AGAIN') {
+    add(
+      `ia:${String(info.n)}`,
+      'action',
+      'tasks',
+      'HR needs your information again',
+      info.askedNote ?? '',
+      info.askedOn ? fmt(info.askedOn) : 'Today',
+      '/profile?at=info',
+      'Update',
+    );
+  }
+  if (info.status === 'DONE' && info.approvedOn) {
+    add(
+      `io:${String(info.n)}`,
+      'info',
+      'tasks',
+      'Your information is approved',
+      `Checked by ${info.approvedByName ?? 'HR'}.`,
+      fmt(info.approvedOn),
+      '/profile',
+    );
+  }
+  for (const x of ob.completed) {
+    add(
+      `od:${x.id}`,
+      'info',
+      'tasks',
+      'Onboarding completed',
+      `${x.name} finished every task.`,
+      fmt(x.on),
+      `/onboarding/${x.id}`,
+    );
+  }
+  if (ob.open) {
+    add(
+      `gv:${ob.open.key}`,
+      'action',
+      'tasks',
+      'HR gave you onboarding items',
+      `${ob.open.first}${ob.open.count > 1 ? ` and ${String(ob.open.count - 1)} more` : ''}.`,
+      fmt(ob.open.on),
+      '/onboarding',
+      'Open',
+    );
+  }
+  for (const t of ob.followUps) {
+    add(
+      `of:${t.id}:${String(t.n)}`,
+      'action',
+      'tasks',
+      'Onboarding follow-up',
+      `${t.title}. Due ${fmt(t.dueOn)}.`,
+      fmt(t.on),
+      '/onboarding',
+      'Open',
+    );
+  }
+  for (const t of ob.overdue) {
+    add(
+      `oo:${t.id}`,
+      'action',
+      'tasks',
+      'Onboarding task overdue',
+      `${t.title}. Due ${fmt(t.dueOn)}.`,
+      fmt(t.dueOn),
+      '/onboarding',
+      'Open',
+    );
+  }
+
+  for (const a of input.announcements) {
+    add(`post:${a.id}`, 'info', 'horn', a.title, a.text, fmt(a.on), '');
+    if (a.canDelete) items[items.length - 1]!.canDelete = true;
   }
 
   const decidable = active(input.decidable);
@@ -176,18 +392,6 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
     );
   }
 
-  for (const r of active(input.autoSick).filter((x) => x.to >= today)) {
-    add(
-      `s:${r.id}`,
-      'info',
-      'calendar',
-      `${r.person.fullName} is on sick leave`,
-      `${range(r)}. No approval needed.`,
-      applied(r),
-      `/team/${r.id}`,
-    );
-  }
-
   for (const r of input.myRequests) {
     if (r.status === 'DRAFT' || r.status === 'WITHDRAWN') continue;
     const title =
@@ -201,7 +405,7 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
       'info',
       'calendar',
       title,
-      `${typeLabel(r.type)}, ${range(r)}`,
+      `${typeLabel(r.typeName)}, ${range(r)}.${decision(r)}`,
       applied(r),
       '/leaves',
     );
@@ -240,22 +444,27 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
 
   if (canApplyLeave(me)) {
     for (const v of [...input.ruleChanges].sort((a, b) => b.version - a.version)) {
-      const mine = v.lines.filter((_, i) => {
-        const type = v.employmentTypes[i];
-        return type === null || type === undefined || type === me.employmentType;
-      });
+      const mine = v.lines.filter(
+        (l) =>
+          (!l.employmentType || l.employmentType === me.employmentType) &&
+          (!l.category || leave.usable.includes(l.category)),
+      );
       if (mine.length === 0) continue;
       add(
         `rules:${String(v.version)}`,
         'info',
         'document',
         'Leave rules updated',
-        mine
+        `${mine
           .slice(0, 2)
           .map((l) =>
-            l.isNote ? 'Good to know notes changed' : `${l.rule}, ${l.before} to ${l.after}`,
+            l.isNote
+              ? 'Good to know notes changed'
+              : l.before === 'None'
+                ? `${l.rule} added, ${l.after}`
+                : `${l.rule}, ${l.before} to ${l.after}`,
           )
-          .join('. '),
+          .join('. ')}. Days left now: ${leave.daysLeft}.`,
         fmt(v.on),
         '/leaves',
       );
@@ -311,31 +520,6 @@ export function buildNotifications(input: NotificationInput): NotificationItem[]
       `${wd(e.startDate)}, ${e.timeText}`,
       'Upcoming',
       `/calendar?d=details&id=${e.id}`,
-    );
-  }
-
-  // D11: everyone sees colleagues clock in and out, without times.
-  const clocked = active(input.clockEvents);
-  for (const c of clocked.filter((x) => x.inAt !== null)) {
-    add(
-      `in:${c.person.id}:${today}`,
-      'info',
-      'clock',
-      `${c.person.fullName} clocked in`,
-      '', // Round 3 item 7: the title only
-      'Today',
-      '/dashboard',
-    );
-  }
-  for (const c of clocked.filter((x) => x.outAt !== null)) {
-    add(
-      `out:${c.person.id}:${today}`,
-      'info',
-      'clock',
-      `${c.person.fullName} clocked out`,
-      '',
-      'Today',
-      '/dashboard',
     );
   }
 

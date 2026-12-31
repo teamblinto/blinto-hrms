@@ -1,16 +1,18 @@
 import 'dotenv/config';
 
-import { addDays, workingDays } from '@repo/domain';
+import { addDays, isOff, workingDays } from '@repo/domain';
 import { type EmploymentType, type LeaveStatus, PASSWORD_RULE, type Role } from '@repo/types';
 import argon2 from 'argon2';
 import type { EntityManager } from 'typeorm';
 
 import { businessDate, instantAt } from '../common/time/business-date';
+import { startChecklist } from '../modules/onboarding/start';
 import { dataSource } from './data-source';
 import { nextEmployeeCode } from './employee-code';
 import {
   AttendanceRecordEntity,
   DepartmentEntity,
+  EmployeeInformationEntity,
   HolidayEntity,
   LeaveRequestEntity,
   OrganizationSettingsEntity,
@@ -26,6 +28,8 @@ interface Person {
   type: EmploymentType;
   department: string;
   joinedDaysAgo: number;
+  /** Their first day: the HRMS opens after their information and the SOPs. */
+  firstDay?: 'NEW' | 'SENT';
 }
 
 /** Fictional people only (SPEC §9.1). Emails are `<first>.person@example.test`. */
@@ -110,6 +114,24 @@ const PEOPLE: Person[] = [
     department: 'People',
     joinedDaysAgo: 200,
   },
+  {
+    key: 'newcomer',
+    first: 'Newcomer',
+    role: 'EMPLOYEE',
+    type: 'PROBATION',
+    department: 'Design',
+    joinedDaysAgo: 0,
+    firstDay: 'NEW',
+  },
+  {
+    key: 'starter',
+    first: 'Starter',
+    role: 'EMPLOYEE',
+    type: 'PROBATION',
+    department: 'Engineering',
+    joinedDaysAgo: 0,
+    firstDay: 'SENT',
+  },
 ];
 
 /** Clock-in "HH:MM" per day offset: mostly on time, some grace, some late, one very late. */
@@ -163,6 +185,7 @@ async function seedDemo(manager: EntityManager, password: string): Promise<void>
           jobTitle: `${person.department} team member`,
           departmentId: departments.get(person.department)?.id ?? null,
           passwordHash,
+          firstDayLock: !!person.firstDay,
         }),
       ),
     );
@@ -177,6 +200,30 @@ async function seedDemo(manager: EntityManager, password: string): Promise<void>
   await manager
     .getRepository(DepartmentEntity)
     .update({ id: departments.get('Design')?.id }, { leadUserId: user('lead').id });
+
+  // New employees: one has to fill in the information, one sent it and still reads the SOPs.
+  const nextWork = (date: string) => {
+    let d = date;
+    while (isOff(d, new Set())) d = addDays(d, 1);
+    return Promise.resolve(d);
+  };
+  for (const { key, firstDay } of PEOPLE) {
+    if (!firstDay) continue;
+    await startChecklist(manager, user(key), null, user('hr').id, nextWork);
+    if (firstDay === 'SENT')
+      await manager.getRepository(EmployeeInformationEntity).insert({
+        userId: user(key).id,
+        bloodGroup: 'B+',
+        birthDate: '1998-04-08',
+        address: 'House 4, Road 2, Dhanmondi, Dhaka',
+        emergencyPhone: '+880 1800 000001',
+        relation: 'Mother',
+        status: 'CHECK',
+        submissions: 1,
+        filledAt: new Date(),
+        sentAt: new Date(),
+      });
+  }
 
   await manager.getRepository(HolidayEntity).save([
     { name: 'Demo Holiday', holidayDate: addDays(today, 7) },

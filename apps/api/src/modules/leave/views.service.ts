@@ -15,24 +15,34 @@ import {
   checks,
   finalBy,
   isPendingStatus,
+  leaveDays,
   type LeaveReq,
   notCounted,
   openChecks,
   overlaps,
   policyBreaks,
-  reqDays,
+  splitText,
   statusChipKind,
   statusText,
   teamAvailability,
+  typeName,
   yearOf,
 } from '@repo/domain';
-import type { ApprovalStep, LeaveRequestDetail, LeaveRequestItem, PolicyCell } from '@repo/types';
+import type {
+  ApprovalStep,
+  LeaveRequestDetail,
+  LeaveRequestItem,
+  PolicyCall,
+  PolicyCell,
+} from '@repo/types';
 import { In, Repository } from 'typeorm';
 
+import { businessDate } from '../../common/time/business-date';
 import { FileEntity, type LeaveRequestEntity, type UserEntity } from '../../database/entities';
 import { AttendanceQueryService } from '../attendance/attendance-query.service';
 import { fullNameOf, personRef, subjectOf } from '../core/directory.service';
 import { toFileRef } from '../files/files.service';
+import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import type { World } from './world.service';
 
 /** The department a user leads (a lead is a member of the department they lead). */
@@ -66,6 +76,7 @@ export class ViewsService {
   constructor(
     @InjectRepository(FileEntity) private readonly files: Repository<FileEntity>,
     private readonly attendance: AttendanceQueryService,
+    private readonly settings: OrganizationSettingsService,
   ) {}
 
   async items(world: World, actor: Actor, list: LeaveRequestEntity[]): Promise<LeaveRequestItem[]> {
@@ -94,10 +105,12 @@ export class ViewsService {
       id: e.id,
       person: personRef(user),
       type: e.leaveType,
+      typeName: typeName(world, e.leaveType),
       from: e.startDate,
       to: e.endDate,
       half: e.half,
-      days: reqDays(r, world.holidays),
+      days: leaveDays(world, r),
+      splitText: splitText(world, r),
       urgency: e.urgency,
       status: e.status,
       statusText: statusText(e.status, user),
@@ -200,6 +213,7 @@ export class ViewsService {
     return {
       ...item,
       handover: e.handover,
+      handoverCheck: await this.handoverCheck(world, e, lead, item.canDecide),
       attachment: e.attachmentFileId ? this.ref(files.get(e.attachmentFileId)) : null,
       certificate:
         certificate &&
@@ -210,7 +224,7 @@ export class ViewsService {
         )
           ? toFileRef(certificate)
           : null,
-      notCounted: notCounted(r, world.holidays),
+      notCounted: notCounted(world, r),
       checks: c,
       availability: {
         title: availability.title,
@@ -278,6 +292,34 @@ export class ViewsService {
       balances: summary.rows,
       balanceKind: summary.kind,
       personToday: await this.attendance.todayFor(e.userId),
+    };
+  }
+
+  /** `handSection`/`handNote` (leave.js): only requests with a line manager step. */
+  private async handoverCheck(
+    world: World,
+    e: LeaveRequestEntity,
+    lead: UserEntity | null,
+    canDecide: boolean,
+  ): Promise<LeaveRequestDetail['handoverCheck']> {
+    const by = e.handoverConfirmedById ? world.users.get(e.handoverConfirmedById) : undefined;
+    const show = !!by || (!!lead && lead.id !== e.userId && lead.role !== 'OWNER');
+    const note: PolicyCall | null =
+      by || !show
+        ? null
+        : e.status === 'PENDING_FINAL'
+          ? { kind: 'warn', text: 'The line manager has not confirmed the handover.' }
+          : e.status === 'PENDING_MANAGER' && !canDecide
+            ? { kind: 'info', text: 'The line manager confirms the handover before approving.' }
+            : null;
+
+    return {
+      show,
+      confirmedByName: by ? fullNameOf(by) : null,
+      confirmedOn: e.handoverConfirmedAt
+        ? businessDate(await this.settings.timezone(), e.handoverConfirmedAt)
+        : null,
+      note,
     };
   }
 

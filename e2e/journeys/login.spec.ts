@@ -7,6 +7,9 @@ test.describe('login (SPEC §9.3 #1)', () => {
     const me = await person({ first: 'Lina' });
     await page.goto('/dashboard');
     await expect(page).toHaveURL(/\/login$/);
+    // People sign in with Google; the password form is for the system account.
+    await page.goto('/login?password');
+    await expect(page.getByText('Forgot password?')).toHaveCount(0);
 
     await page.getByRole('textbox', { name: 'Email' }).fill(me.email);
     await page.getByRole('textbox', { name: 'Password' }).fill('Wrong-password-9');
@@ -28,7 +31,7 @@ test.describe('login (SPEC §9.3 #1)', () => {
 
   test('forced password change gate', async ({ page }) => {
     const me = await person({ first: 'Gina', mustChangePassword: true });
-    await page.goto('/login');
+    await page.goto('/login?password');
     await page.getByRole('textbox', { name: 'Email' }).fill(me.email);
     await page.getByRole('textbox', { name: 'Password' }).fill(PASSWORD);
     await page.getByRole('button', { name: 'Log in' }).click();

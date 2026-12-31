@@ -164,7 +164,10 @@ jobs:
 
       - name: Resolve browser list
         id: browsers
-        run: echo "list=${E2E_BROWSERS//,/ }" >> "$GITHUB_OUTPUT"
+        # A cache key cannot contain commas, so it gets the list with dashes.
+        run: |
+          echo "list=${E2E_BROWSERS//,/ }" >> "$GITHUB_OUTPUT"
+          echo "key=${E2E_BROWSERS//,/-}" >> "$GITHUB_OUTPUT"
 
       # Keyed by the lockfile (it pins the Playwright version) and the browser set.
       - name: Cache Playwright browsers
@@ -172,7 +175,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ env.E2E_BROWSERS }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ steps.browsers.outputs.key }}
 
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'

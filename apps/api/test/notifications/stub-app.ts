@@ -16,7 +16,6 @@ export function queryStubs() {
   return {
     attendance: {
       todayFor: stub({ clockIn: null }),
-      clockEventsToday: stub([]),
       correctionsReviewableBy: stub([]),
       myDecidedCorrections: stub([]),
       latestOfficeTimeChange: stub(null),
@@ -25,9 +24,9 @@ export function queryStubs() {
     leave: {
       decidableBy: stub([]),
       reviewRequestsFor: stub([]),
-      autoSickVisibleTo: stub([]),
       myRecentRequests: stub([]),
       recentRuleChanges: stub([]),
+      inbox: stub({ adjustments: [], categories: [], scheduled: [], usable: [], daysLeft: '' }),
     },
   };
 }

@@ -1,5 +1,8 @@
 // Generated verbatim from the prototype: js/icons.js (Tasky icon set) and js/award.js (Phosphor, MIT).
 export const ICONS = {
+  minus: '<path d="M5 12H19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  newtab:
+    '<path d="M13.5 4.5H19.5V10.5M19.2 4.8L11 13M10 5.5H7A2.5 2.5 0 0 0 4.5 8V17A2.5 2.5 0 0 0 7 19.5H16A2.5 2.5 0 0 0 18.5 17V14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
   leave:
     '<path d="M7.5 6.6H16.5C17.8807 6.6 19 7.7193 19 9.1V16.5C19 17.8807 17.8807 19 16.5 19H7.5C6.1193 19 5 17.8807 5 16.5V9.1C5 7.7193 6.1193 6.6 7.5 6.6ZM9.5 6.6V4.6C9.5 3.7163 10.2163 3 11.1 3H12.9C13.7837 3 14.5 3.7163 14.5 4.6V6.6M9.5 10.2V15.4M14.5 10.2V15.4M8 21.1H8.01M16 21.1H16.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
   menu: '<path d="M4.9 5.1H19.1C19.5971 5.1 20 5.5029 20 6C20 6.4971 19.5971 6.9 19.1 6.9H4.9C4.40294 6.9 4 6.4971 4 6C4 5.5029 4.40294 5.1 4.9 5.1ZM4.9 11.1H19.1C19.5971 11.1 20 11.5029 20 12C20 12.4971 19.5971 12.9 19.1 12.9H4.9C4.40294 12.9 4 12.4971 4 12C4 11.5029 4.40294 11.1 4.9 11.1ZM4.9 17.1H19.1C19.5971 17.1 20 17.5029 20 18C20 18.4971 19.5971 18.9 19.1 18.9H4.9C4.40294 18.9 4 18.4971 4 18C4 17.5029 4.40294 17.1 4.9 17.1Z" fill="currentColor"/>',

@@ -1,3 +1,4 @@
+import type { DepartmentRow } from '@repo/types';
 import request from 'supertest';
 import type TestAgent from 'supertest/lib/agent';
 import { type EntityManager, IsNull } from 'typeorm';
@@ -13,6 +14,7 @@ import {
   type DepartmentEntity,
 } from '../../src/database/entities';
 import { GoogleAuthService } from '../../src/modules/auth/google-auth.service';
+import { OffboardingService } from '../../src/modules/people/offboarding.service';
 import {
   addDepartment,
   AdminError,
@@ -124,13 +126,16 @@ describe('people (integration)', () => {
     t.dataSource.getRepository(AuditLogEntity).countBy({ action, entityId });
 
   describe('GET /people', () => {
-    it('lists active members incl. owner and future joiners, never system or suspended', async () => {
+    it('lists members incl. owner, future joiners and former members, never system accounts', async () => {
       const res = await as.hr.get('/api/v1/people').expect(200);
       const names = (res.body as { fullName: string }[]).map((p) => p.fullName);
 
       expect(names).toEqual(expect.arrayContaining(['Olga Owner', 'Fay Future', 'Walt Worker']));
       expect(names).not.toContain('System Account');
-      expect(names).not.toContain('Sam Former');
+      const former = (res.body as { fullName: string; former: boolean; canEdit: boolean }[]).filter(
+        (p) => p.former,
+      );
+      expect(former).toMatchObject([{ fullName: 'Sam Former', canEdit: false }]);
       expect([...names].sort((a, b) => a.localeCompare(b))).toEqual(names);
     });
 
@@ -170,8 +175,157 @@ describe('people (integration)', () => {
     });
   });
 
+  describe('Employee ID, access, offboarding and departments (people.js)', () => {
+    const member = async (over: object = {}) =>
+      makeUser(t.dataSource, { departmentId: ops.id, firstName: 'Mira', ...over });
+    const body = (u: UserEntity, over: object = {}) => ({
+      fullName: `${u.firstName} ${u.lastName}`,
+      email: u.email,
+      phone: null,
+      jobTitle: 'Specialist',
+      departmentId: u.departmentId,
+      ...over,
+    });
+
+    it('suggests the next Employee ID and keeps every ID unique', async () => {
+      const u = await member();
+      const { code } = (await as.hr.get('/api/v1/people/next-code').expect(200)).body as {
+        code: string;
+      };
+      expect(code).toMatch(/^BLT-\d{4,}$/);
+      const url = `/api/v1/people/${u.id}`;
+      const changed = await as.hr
+        .patch(url)
+        .send(body(u, { employeeCode: 'blt-9001' }))
+        .expect(200);
+      expect(changed.body.employeeCode).toBe('BLT-9001');
+      const taken = await as.hr
+        .patch(url)
+        .send(body(u, { employeeCode: lead.employeeCode }))
+        .expect(400);
+      expect(taken.body.details).toEqual({ employeeCode: ['Another team member has this ID.'] });
+      await as.hr
+        .patch(url)
+        .send(body(u, { employeeCode: '123' }))
+        .expect(400);
+      expect((await as.hr.get('/api/v1/people/next-code').expect(200)).body.code).toBe('BLT-9002');
+    });
+
+    it('only Admin and the Owner set access, and only the Owner makes an Admin', async () => {
+      const u = await member();
+      const url = `/api/v1/people/${u.id}`;
+      await as.hr
+        .patch(url)
+        .send(body(u, { role: 'HR' }))
+        .expect(403);
+      await as.admin
+        .patch(url)
+        .send(body(u, { role: 'ADMIN' }))
+        .expect(403);
+      expect((await as.admin.get(url).expect(200)).body.accessChoices).toEqual(['EMPLOYEE', 'HR']);
+      const made = await as.admin
+        .patch(url)
+        .send(body(u, { role: 'HR' }))
+        .expect(200);
+      expect(made.body.role).toBe('HR');
+      await as.owner
+        .patch(url)
+        .send(body(u, { role: 'ADMIN' }))
+        .expect(200);
+      expect((await as.admin.get(url).expect(200)).body.accessChoices).toEqual([]);
+      await as.owner
+        .patch(url)
+        .send(body(u, { role: 'OWNER' }))
+        .expect(400);
+      await as.owner
+        .patch(url)
+        .send(body(u, { role: 'EMPLOYEE' }))
+        .expect(200);
+    });
+
+    it('offboards after the last working day, keeps the records and can be undone', async () => {
+      const u = await member();
+      const agent = await login(t.app, u);
+      const url = `/api/v1/people/${u.id}/offboard`;
+      await as.lead.post(url).send({ lastWorkingDay: TODAY, note: null }).expect(403);
+      await as.hr
+        .post(`/api/v1/people/${lead.id}/offboard`)
+        .send({ lastWorkingDay: TODAY, note: null })
+        .expect(400); // leads a department
+      await as.hr
+        .post(`/api/v1/people/${hr.id}/offboard`)
+        .send({ lastWorkingDay: TODAY })
+        .expect(403);
+      const set = await as.hr
+        .post(url)
+        .send({ lastWorkingDay: TODAY, note: 'Moves abroad.' })
+        .expect(200);
+      expect(set.body).toMatchObject({ lastWorkingDay: TODAY, former: false });
+      await agent.get('/api/v1/auth/me').expect(200); // still works on the last day
+      const service = t.app.get(OffboardingService);
+      const run = (day: string) => t.dataSource.transaction((m) => service.applyDue(m, day));
+      expect(await run(TODAY)).toBe(0);
+      expect(await run('2026-12-03')).toBe(1);
+      await agent.get('/api/v1/auth/me').expect(401);
+      expect(await auditCount('MEMBER_OFFBOARDED', u.id)).toBe(1);
+      // The history stays readable for HR, up to the last working day; not for others.
+      const month = `/api/v1/attendance/users/${u.id}/month`;
+      expect((await as.hr.get(month).expect(200)).body).toMatchObject({ end: TODAY, award: null });
+      await as.lead.get(month).expect(404);
+      await as.hr.get(`/api/v1/leave/requests?userId=${u.id}`).expect(200);
+      await as.hr.get(`/api/v1/people/${u.id}/information`).expect(200);
+      await as.hr.post(`/api/v1/people/${u.id}/information/remind`).expect(409);
+      const back = await as.hr.delete(url).expect(200);
+      expect(back.body).toMatchObject({ former: false, lastWorkingDay: null });
+      await login(t.app, u);
+    });
+
+    it('adds a department with a lead who moves into it, and sets who else works there', async () => {
+      const boss = await member({ firstName: 'Bea' });
+      const extra = await member({ firstName: 'Eli' });
+      await as.hr.post('/api/v1/departments').send({ name: 'Success' }).expect(403);
+      await as.admin
+        .post('/api/v1/departments')
+        .send({ name: 'Success', leadUserId: lead.id })
+        .expect(400); // leads another one
+      const made = await as.admin
+        .post('/api/v1/departments')
+        .send({ name: 'Success', leadUserId: boss.id })
+        .expect(201);
+      expect(made.body).toMatchObject({ name: 'Success', lead: { id: boss.id }, memberCount: 0 });
+      await as.admin.post('/api/v1/departments').send({ name: 'success' }).expect(400);
+      expect((await as.hr.get(`/api/v1/people/${boss.id}`).expect(200)).body.departmentName).toBe(
+        'Success',
+      );
+
+      const members = `/api/v1/departments/${made.body.id as string}/members`;
+      await as.lead.put(members).send({ userIds: [] }).expect(403);
+      await as.hr
+        .put(members)
+        .send({ userIds: [extra.id, boss.id, owner.id] })
+        .expect(200, { changed: 1 }); // the lead is there already, the Owner never is
+      expect((await as.hr.get(`/api/v1/people/${extra.id}`).expect(200)).body).toMatchObject({
+        departmentName: ops.name,
+        otherDepartments: [{ name: 'Success' }],
+      });
+      const row = (
+        (await as.admin.get('/api/v1/departments').expect(200)).body as DepartmentRow[]
+      ).find((d) => d.id === made.body.id);
+      expect(row?.memberCount).toBe(1);
+      expect(row?.leadCandidates.map((c) => c.id)).toEqual([extra.id]);
+      // Making it the main department removes it from the others.
+      await as.hr
+        .patch(`/api/v1/people/${extra.id}`)
+        .send(body(extra, { departmentId: made.body.id }))
+        .expect(200);
+      expect(
+        (await as.hr.get(`/api/v1/people/${extra.id}`).expect(200)).body.otherDepartments,
+      ).toBeUndefined();
+    });
+  });
+
   describe('GET /people/:id', () => {
-    it('returns the detail and 404s for system or suspended people', async () => {
+    it('returns the detail, also of former members, and 404s for system accounts', async () => {
       const res = await as.hr.get(`/api/v1/people/${lead.id}`).expect(200);
       expect(res.body).toMatchObject({ isLead: true, lineManager: null, employmentLocked: false });
 
@@ -180,7 +334,10 @@ describe('people (integration)', () => {
         t.dataSource.getRepository(UserEntity).findOneByOrFail({ status: 'SUSPENDED' }),
       ]);
       await as.hr.get(`/api/v1/people/${system.id}`).expect(404);
-      await as.hr.get(`/api/v1/people/${former.id}`).expect(404);
+      expect((await as.hr.get(`/api/v1/people/${former.id}`).expect(200)).body).toMatchObject({
+        former: true,
+        canEdit: false,
+      });
       await as.worker.get(`/api/v1/people/${lead.id}`).expect(403);
     });
 
@@ -495,20 +652,21 @@ describe('people (integration)', () => {
   });
 
   describe('profile', () => {
-    it('saves name and phone, never the email', async () => {
+    it('saves name and nickname, never the email', async () => {
       const res = await as.worker
         .patch('/api/v1/me')
-        .send({ fullName: 'Walter  Worker', phone: '+880 1700 000000' })
+        .send({ fullName: 'Walter  Worker', nickname: 'Walt' })
         .expect(200);
 
       expect(res.body).toMatchObject({
-        fullName: 'Walter Worker',
-        phone: '+880 1700 000000',
+        fullName: 'Walt', // the nickname is the name everyone sees
+        nickname: 'Walt',
+        legalName: 'Walter Worker',
         leadsDepartmentId: eng.id,
       });
       await as.worker
         .patch('/api/v1/me')
-        .send({ fullName: 'W', phone: null, email: 'x@example.test' })
+        .send({ fullName: 'W', nickname: null, email: 'x@example.test' })
         .expect(400);
       expect(await auditCount('PROFILE_UPDATED', worker.id)).toBe(1);
     });
@@ -554,8 +712,11 @@ describe('people (integration)', () => {
         'Department leads must be replaced before they can be offboarded.',
       );
       await run((m) => suspendMember(m, trialee.employeeCode, false));
-      const listed = (await as.hr.get('/api/v1/people').expect(200)).body as { id: string }[];
-      expect(listed.map((p) => p.id)).not.toContain(trialee.id);
+      const listed = (await as.hr.get('/api/v1/people').expect(200)).body as {
+        id: string;
+        former: boolean;
+      }[];
+      expect(listed.find((p) => p.id === trialee.id)?.former).toBe(true);
       await request(t.app.getHttpServer() as Parameters<typeof request>[0])
         .post('/api/v1/auth/login')
         .send({ email: trialee.email, password: 'Test-password-1' })

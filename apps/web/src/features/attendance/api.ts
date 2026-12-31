@@ -1,14 +1,21 @@
 import type {
   ApproveCorrectionRequest,
   AttendanceDay,
+  AttendanceExport,
   AttendanceMonth,
+  AttendanceWarning,
   ClockRow,
+  CorrectionHistoryRow,
   CorrectionRow,
   CorrectionSummary,
   CreateAttendanceExceptionRequest,
   CreateCorrectionRequest,
+  DecideWarningRequest,
   IsoDate,
-  LateFollowUp,
+  IssueWarningRequest,
+  LateOverview,
+  LateRecord,
+  MonthlyAttendance,
   OfficeTimeView,
   RejectCorrectionRequest,
   RosterResponse,
@@ -16,7 +23,7 @@ import type {
   TodayStatus,
   WhereaboutsRow,
 } from '@repo/types';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 
 import { apiRequest } from '@/lib/api-client';
 import { queryKeys, useDomainMutation } from '@/lib/query-keys';
@@ -76,11 +83,79 @@ export const useCorrections = (enabled = true): UseQueryResult<CorrectionRow[]> 
     enabled,
   });
 
-export const useLateFollowUps = (): UseQueryResult<LateFollowUp[]> =>
-  useQuery<LateFollowUp[]>({
-    queryKey: key('late-follow-ups'),
-    queryFn: ({ signal }) => apiRequest<LateFollowUp[]>(`${A}/late-follow-ups`, { signal }),
+export const useCorrectionHistory = (enabled = true): UseQueryResult<CorrectionHistoryRow[]> =>
+  useQuery<CorrectionHistoryRow[]>({
+    queryKey: key('corrections', 'history'),
+    queryFn: ({ signal }) =>
+      apiRequest<CorrectionHistoryRow[]>(`${A}/corrections/history`, { signal }),
+    enabled,
   });
+
+/** Late days and warnings of the team; pass `false` to skip. */
+export const useLateOverview = (enabled = true): UseQueryResult<LateOverview> =>
+  useQuery<LateOverview>({
+    queryKey: key('late'),
+    queryFn: ({ signal }) => apiRequest<LateOverview>(`${A}/late`, { signal }),
+    enabled,
+  });
+
+export const useLateRecord = (userId: string): UseQueryResult<LateRecord> =>
+  useQuery<LateRecord>({
+    queryKey: key('late', userId),
+    queryFn: ({ signal }) =>
+      apiRequest<LateRecord>(`${A}/late/${encodeURIComponent(userId)}`, { signal }),
+    enabled: userId !== '',
+    retry: false,
+  });
+
+export const useMyWarnings = (): UseQueryResult<AttendanceWarning[]> =>
+  useQuery<AttendanceWarning[]>({
+    queryKey: key('warnings', 'mine'),
+    queryFn: ({ signal }) => apiRequest<AttendanceWarning[]>(`${A}/warnings/mine`, { signal }),
+  });
+
+/** Month counts of everyone; '' = the current month. */
+export const useMonthlyAttendance = (month: string): UseQueryResult<MonthlyAttendance> =>
+  useQuery<MonthlyAttendance>({
+    queryKey: key('monthly', month),
+    queryFn: ({ signal }) =>
+      apiRequest<MonthlyAttendance>(`${A}/monthly`, {
+        signal,
+        query: { month: month || undefined },
+      }),
+    placeholderData: keepPreviousData,
+  });
+
+export const fetchAttendanceExport = (month: string): Promise<AttendanceExport> =>
+  apiRequest<AttendanceExport>(`${A}/export`, { query: { month } });
+
+export const useIssueWarning = () =>
+  useDomainMutation('attendance', (body: IssueWarningRequest) =>
+    apiRequest<LateRecord>(`${A}/warnings`, { method: 'POST', body }),
+  );
+
+export const useDecideWarning = () =>
+  useDomainMutation('attendance', ({ id, ...body }: DecideWarningRequest & { id: string }) =>
+    apiRequest<LateRecord>(`${A}/warnings/${encodeURIComponent(id)}/decision`, {
+      method: 'POST',
+      body,
+    }),
+  );
+
+export const useRespondWarning = () =>
+  useDomainMutation('attendance', ({ id, text }: { id: string; text: string }) =>
+    apiRequest<AttendanceWarning[]>(`${A}/warnings/${encodeURIComponent(id)}/response`, {
+      method: 'POST',
+      body: { text },
+    }),
+  );
+
+export const useReadWarning = () =>
+  useDomainMutation('attendance', (id: string) =>
+    apiRequest<AttendanceWarning[]>(`${A}/warnings/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+    }),
+  );
 
 export const useOfficeTime = (): UseQueryResult<OfficeTimeView> =>
   useQuery<OfficeTimeView>({

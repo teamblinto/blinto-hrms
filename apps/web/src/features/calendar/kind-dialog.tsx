@@ -23,7 +23,7 @@ export default function KindDialog({
   const [month] = useShownMonth();
   const dialog = useDialog();
   const { data } = useCalendarMonth(month);
-  const kind = monthKinds(manage).find(([k]) => k === params.get('id'));
+  const kind = monthKinds(manage, data).find(([k]) => k === params.get('id'));
   if (!kind) return null;
 
   const [k, label] = kind;
@@ -41,7 +41,7 @@ export default function KindDialog({
 
   return (
     <Dialog
-      title={manage && leave ? `${label} leave` : label}
+      title={manage && leave && k !== 'other' ? `${label} leave` : label}
       sub={`${monthLong(month)}, ${list.length === 1 ? '1 item' : `${list.length} items`}`}
       onClose={onClose}
       footer={<Button onClick={onClose}>Close</Button>}

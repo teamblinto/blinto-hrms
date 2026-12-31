@@ -19,9 +19,8 @@ async function submitViaApi(page: Page, from: string, reason = 'Family visit.'):
       to: from,
       urgency: 'REGULAR',
       reason,
-      handover: '',
+      handover: 'Files are in the shared folder.',
       attachmentFileId: null,
-      certificateFileId: null,
     },
   });
   expect(res.status(), await res.text()).toBe(201);
@@ -36,9 +35,12 @@ async function decide(
   expected: string,
 ): Promise<void> {
   await page.goto(`/team/${id}`);
-  await page
-    .getByRole('link', { name: action === 'approve' ? 'Approve request' : 'Reject request' })
-    .click();
+  // The line manager confirms the handover before approving.
+  const handover = page.getByRole('checkbox', { name: /handed over/i });
+  await expect(page.getByRole('link', { name: 'Reject request' })).toBeVisible();
+  if (action === 'approve' && (await handover.count())) await handover.check();
+  const name = action === 'approve' ? 'Approve request' : 'Reject request';
+  await page.getByRole('link', { name }).or(page.getByRole('button', { name })).click();
   const dialog = page.getByRole('dialog', { name: /leave request\?$/ });
   if (text) await dialog.getByRole('textbox').fill(text);
   await dialog
@@ -63,6 +65,7 @@ test.describe('leave (SPEC §9.3 #4, #6, #7)', () => {
     await pickDate(page, 'Start date', from);
     await pickDate(page, 'End date', from);
     await page.getByRole('textbox', { name: 'Reason / description' }).fill('Family wedding.');
+    await page.getByRole('textbox', { name: /^Handover/ }).fill('Files are in the shared folder.');
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Attachment (optional)' }).click();
     await (await chooser).setFiles(PDF);

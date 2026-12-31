@@ -27,6 +27,8 @@ export const member = (over: Partial<MemberListItem> = {}): MemberListItem => ({
   ...ref(over),
   lineManager: null,
   canEdit: true,
+  former: false,
+  lastWorkingDay: null,
   ...over,
 });
 
@@ -40,6 +42,11 @@ export const detail = (over: Partial<MemberDetail> = {}): MemberDetail => ({
   lastEmploymentChange: null,
   canEdit: true,
   employmentLocked: false,
+  legalName: over.fullName ?? 'Ana Person',
+  nickname: null,
+  former: false,
+  lastWorkingDay: null,
+  accessChoices: [],
   ...over,
 });
 
@@ -56,13 +63,26 @@ export const department = (over: Partial<DepartmentRow> = {}): DepartmentRow => 
 export const rulesView = {
   version: 1,
   rules: {
-    entitlement: { ANNUAL: 14, CASUAL: 10, SICK: 14 },
     trial: { PROBATION: 3, INTERN: 3 },
   },
   notes: [],
   changes: [],
   peopleCounts: { FULL_TIME: 0, PROBATION: 0, INTERN: 0 },
   canEdit: false,
+  categories: (
+    [
+      ['Annual', 14],
+      ['Casual', 10],
+      ['Sick', 14],
+    ] as const
+  ).map(([name, days]) => ({
+    name,
+    days,
+    per: 'YEAR',
+    active: true,
+    assignedOnly: false,
+    employmentTypes: ['FULL_TIME'],
+  })),
 } as unknown as LeaveRulesView;
 
 export interface Call {

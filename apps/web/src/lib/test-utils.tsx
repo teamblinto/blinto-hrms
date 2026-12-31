@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components -- test helpers, never hot-reloaded */
-import type { SessionResponse, SessionUser } from '@repo/types';
+import type { FirstDayGate, SessionResponse, SessionUser } from '@repo/types';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, type RenderResult } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -16,6 +16,8 @@ export function makeUser(over: Partial<SessionUser> = {}): SessionUser {
     id: 'u-employee',
     employeeCode: 'BLT-0001',
     fullName: 'Employee Person',
+    legalName: 'Employee Person',
+    nickname: null,
     jobTitle: 'Designer',
     role: 'EMPLOYEE',
     employmentType: 'FULL_TIME',
@@ -73,13 +75,20 @@ export interface RenderOptions {
   user?: SessionUser | null;
   path?: string;
   auth?: Partial<AuthValue>;
+  gate?: FirstDayGate;
 }
 
 /** Renders with the app's providers around `ui`, a fake session and a memory router. */
 export function renderWithApp(ui: ReactNode, options: RenderOptions = {}): RenderResult {
   const user = options.user === undefined ? makeUser() : options.user;
   const session: SessionResponse | null = user
-    ? { user, orgTimezone: 'Asia/Dhaka', today: '2026-12-02', serverNow: '2026-12-02T03:00:00Z' }
+    ? {
+        user,
+        orgTimezone: 'Asia/Dhaka',
+        today: '2026-12-02',
+        serverNow: '2026-12-02T03:00:00Z',
+        gate: options.gate ?? null,
+      }
     : null;
   const auth: AuthValue = {
     session,

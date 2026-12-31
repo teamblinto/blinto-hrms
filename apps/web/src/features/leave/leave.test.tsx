@@ -1,32 +1,64 @@
-import type { LeavePreview, LeaveRulesView } from '@repo/types';
+import type {
+  LeaveBalancesResponse,
+  LeaveCategoryView,
+  LeavePreview,
+  LeaveRulesView,
+  PersonBalance,
+} from '@repo/types';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setClockBase } from '@/lib/clock';
 import { makeUser, renderWithApp } from '@/lib/test-utils';
 
+import AdjustBalanceDialog from './adjust-balance-dialog';
+import CategoryDialog from './category-dialog';
+import CategoryPeopleDialog from './category-people-dialog';
 import DecideLeaveDialog from './decide-leave-dialog';
 import ExcuseDialog from './excuse-dialog';
 import { detail, item, mockApi, overview, person } from './fixtures.test-util';
-import { leaveFormStore } from './form-store';
+import { handoverStore, leaveFormStore } from './form-store';
 import { SickTag } from './parts';
 import { BalanceRows, TeamLeaveTable } from './index';
 import LeavePolicyDialog from './leave-policy-dialog';
+import LeaveBalancesPage from './leave-balances-page';
 import LeaveQueuePage from './leave-queue-page';
 import LeaveRequestPage from './leave-request-page';
 import LeaveRulesPage from './leave-rules-page';
 import LeaveSummaryDialog from './leave-summary-dialog';
 import MyLeavePage from './my-leave-page';
 
+const category = (over: Partial<LeaveCategoryView> = {}): LeaveCategoryView => ({
+  code: 'STUDY',
+  name: 'Study',
+  days: 5,
+  per: 'YEAR',
+  count: 'WORK',
+  employmentTypes: ['FULL_TIME'],
+  monthsOfService: 0,
+  assignedOnly: false,
+  core: false,
+  active: true,
+  people: 0,
+  ...over,
+});
+const PATERNITY = category({
+  code: 'PATERNITY',
+  name: 'Paternity',
+  days: 7,
+  per: 'EVENT',
+  assignedOnly: true,
+  people: 1,
+});
+
 const RULES: LeaveRulesView = {
   version: 1,
   rules: {
-    entitlement: { ANNUAL: 14, CASUAL: 10, SICK: 14 },
     trial: { PROBATION: 3, INTERN: 3 },
     notice: { ANNUAL: 21, CASUAL: 3, WEDDING: 20 },
-    sickFree: 1,
-    sickCert: 2,
+    sickCert: 3,
     maxAnnualAtOnce: 7,
     maxCasualPerMonth: 2,
     maxCasualInRow: 3,
@@ -35,6 +67,8 @@ const RULES: LeaveRulesView = {
   changes: [],
   peopleCounts: { FULL_TIME: 5, PROBATION: 1, INTERN: 0 },
   canEdit: true,
+  categories: [category({ code: 'ANNUAL', name: 'Annual', days: 14, core: true }), PATERNITY],
+  scheduled: [],
 };
 
 const PREVIEW: LeavePreview = {
@@ -46,7 +80,6 @@ const PREVIEW: LeavePreview = {
     daysWithoutPay: 0,
     leftAfter: 8,
     leftAfterLabel: 'Annual left after',
-    overBalance: false,
   },
   holidaysNote: '',
   calls: [
@@ -57,10 +90,10 @@ const PREVIEW: LeavePreview = {
   ],
   needsCertificate: false,
   hasDatesWarning: true,
-  autoApproved: false,
   sendTo: 'Lead Person',
   summary: {
     days: 2,
+    splitText: '',
     breakdown: [
       { date: '2026-12-21', part: 'FULL' },
       { date: '2026-12-22', part: 'FULL' },
@@ -82,14 +115,14 @@ const filled = {
   to: '2026-12-22',
   urgency: 'REGULAR' as const,
   reason: 'Family trip.',
-  handover: '',
+  handover: 'Other Person covers for me.',
   attachmentFileId: null,
-  certificateFileId: null,
   attachment: null,
-  certificate: null,
 };
 
 beforeEach(() => {
+  setClockBase('Asia/Dhaka', '2026-12-02T04:00:00Z'); // the fixtures' today
+  handoverStore.set('');
   leaveFormStore.clear();
 });
 afterEach(() => {
@@ -101,8 +134,28 @@ describe('BalanceRows (leave.js:16-19)', () => {
     renderWithApp(
       <BalanceRows
         rows={[
-          { type: 'ANNUAL', total: 14, used: 3, booked: 1, pending: 2, left: 10, over: 0 },
-          { type: 'CASUAL', total: 1, used: 2, booked: 0, pending: 0, left: 0, over: 1 },
+          {
+            type: 'ANNUAL',
+            name: 'Annual',
+            carried: 0,
+            total: 14,
+            used: 3,
+            booked: 1,
+            pending: 2,
+            left: 10,
+            over: 0,
+          },
+          {
+            type: 'CASUAL',
+            name: 'Casual',
+            carried: 0,
+            total: 1,
+            used: 2,
+            booked: 0,
+            pending: 0,
+            left: 0,
+            over: 1,
+          },
         ]}
       />,
     );
@@ -277,7 +330,6 @@ describe('My Leave (leave.js:71-83)', () => {
       'PUT /leave/draft': (b: unknown) => ({
         id: 'd1',
         attachment: null,
-        certificate: null,
         ...(b as object),
       }),
     });
@@ -335,8 +387,55 @@ describe('My Leave (leave.js:71-83)', () => {
     expect(screen.queryByText('Request withdrawn')).not.toBeInTheDocument();
   });
 
-  it('trial staff get Casual only with Emergency/Sickness and day length', async () => {
+  it('shows planned changes and leave given each time', async () => {
     routes();
+    renderWithApp(<MyLeavePage />, { path: '/leaves' });
+    expect(
+      await screen.findByText('Annual leave changes from 14 to 16 days on Jan 1, 2027.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Other leave you can take' })).toBeInTheDocument();
+    expect(screen.getByText('3 days each time')).toBeInTheDocument();
+  });
+
+  it('needs handover notes, and a certificate for longer sick leave', async () => {
+    routes({ 'POST /leave/preview': { ...PREVIEW, needsCertificate: true } });
+    leaveFormStore.set({ ...filled, type: 'SICK', handover: '' });
+    renderWithApp(<MyLeavePage />, { path: '/leaves' });
+    const user = userEvent.setup();
+    expect(await screen.findByText(/Add your medical certificate here/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+    expect(await screen.findByLabelText('Handover')).toHaveAccessibleDescription(
+      'This field is required.',
+    );
+    await user.type(screen.getByLabelText('Handover'), 'Other Person covers.');
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+    expect(await screen.findByText('Add your medical certificate.')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).not.toHaveTextContent('summary');
+  });
+
+  it('sick leave can be a half day', async () => {
+    const calls = routes({
+      'PUT /leave/draft': (b: unknown) => ({ id: 'd1', attachment: null, ...(b as object) }),
+    });
+    renderWithApp(<MyLeavePage />, { path: '/leaves' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /^Leave type/ }));
+    await user.click(screen.getByRole('option', { name: 'Half day (sick)' }));
+    await user.click(screen.getByRole('button', { name: 'Second half' }));
+    await user.click(screen.getByRole('button', { name: 'Save as draft' }));
+    expect(await screen.findByText('Draft saved')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ type: 'SICK', half: 'PM' });
+  });
+
+  it('trial staff get Casual only with Emergency/Sickness and day length', async () => {
+    routes({
+      '/leave/overview/me': overview({
+        kind: 'TRIAL',
+        types: [{ type: 'CASUAL', name: 'Casual', half: true, everyDay: false }],
+        events: [],
+        planned: [],
+      }),
+    });
     renderWithApp(<MyLeavePage applying />, {
       path: '/leaves/apply',
       user: makeUser({ employmentType: 'PROBATION', trialEndsOn: '2027-01-04' }),
@@ -351,8 +450,9 @@ describe('My Leave (leave.js:71-83)', () => {
 describe('Leave summary (leave.js:146-153)', () => {
   it('applies and says where it went', async () => {
     const calls = mockApi({
+      '/leave/overview/me': overview(),
       'POST /leave/preview': PREVIEW,
-      'POST /leave/requests': { request: item(), autoApproved: false, sentTo: 'Lead Person' },
+      'POST /leave/requests': { request: item(), sentTo: 'Lead Person' },
     });
     leaveFormStore.set(filled);
     const onClose = vi.fn();
@@ -377,13 +477,20 @@ describe('Leave summary (leave.js:146-153)', () => {
 
 describe('Leave policy (leave.js:137-145)', () => {
   it('lists notice, limits and good to know', async () => {
-    mockApi({ '/leave/rules': RULES });
+    mockApi({ '/leave/rules': RULES, '/leave/overview/me': overview() });
     renderWithApp(
       <LeavePolicyDialog d="policy" params={new URLSearchParams()} onClose={vi.fn()} />,
     );
     expect(await screen.findByText('21 days')).toBeInTheDocument();
     expect(screen.getByText('Up to 7 days')).toBeInTheDocument();
-    expect(screen.getByText('1 day of sick leave does not need any approval.')).toBeInTheDocument();
+    expect(
+      screen.getByText('3 or more sick days in a row need a medical certificate.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('14 days a year', { selector: 'li:first-child b' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('3 days each time')).toBeInTheDocument();
+    expect(screen.getByText('Line manager')).toBeInTheDocument();
     expect(
       screen.getByText('Check with your team if someone is already on leave on your dates.'),
     ).toBeInTheDocument();
@@ -430,7 +537,7 @@ describe('Leave queue (leave.js:84-92)', () => {
     expect(screen.queryByRole('link', { name: 'Leave rules' })).toBeNull();
   });
 
-  it('HR variant has the Requests | Leave rules tabs', async () => {
+  it('HR variant has the Requests | Balances | Leave rules tabs', async () => {
     mockApi({ '/leave/queue': queue([]), '/leave/team-calendar': [] });
     renderWithApp(<LeaveQueuePage />, { path: '/team', user: makeUser({ role: 'HR' }) });
     expect(
@@ -439,6 +546,10 @@ describe('Leave queue (leave.js:84-92)', () => {
     expect(screen.getByRole('link', { name: 'Leave rules' })).toHaveAttribute(
       'href',
       '/team/rules',
+    );
+    expect(screen.getByRole('link', { name: 'Balances' })).toHaveAttribute(
+      'href',
+      '/team/balances',
     );
   });
 
@@ -471,10 +582,7 @@ describe('Leave request details (leave.js:110-126)', () => {
     expect(screen.getByText('Show team leave calendar')).toBeInTheDocument();
     expect(screen.getByText('HR approver')).toBeInTheDocument();
     expect(screen.getByText('After line manager')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Approve request' })).toHaveAttribute(
-      'href',
-      '/team/r1?d=approve',
-    );
+    expect(screen.getByRole('button', { name: 'Approve request' })).toBeInTheDocument();
     expect(screen.getByText('Annual leave left')).toBeInTheDocument();
   });
 
@@ -524,6 +632,53 @@ describe('Leave request details (leave.js:110-126)', () => {
   });
 });
 
+describe('Handover confirmation (handBox, leave.js)', () => {
+  it('stops the line manager until the handover is ticked', async () => {
+    mockApi({ '/leave/requests/r1': detail(), '/leave/team-calendar': [] });
+    renderWithApp(
+      <Routes>
+        <Route path="/team/:requestId" element={<LeaveRequestPage />} />
+      </Routes>,
+      { path: '/team/r1', user: makeUser({ id: 'u-lead', leadsDepartmentId: 'd-design' }) },
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Approve request' }));
+    const box = screen.getByRole('checkbox', {
+      name: 'I confirm that Employee Person has handed over all their work',
+    });
+    expect(box).toHaveFocus();
+    expect(box).toHaveAccessibleDescription('Confirm the handover before you approve.');
+    expect(screen.getByTestId('location')).not.toHaveTextContent('approve');
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: 'Approve request' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/team/r1?d=approve');
+    expect(handoverStore.get()).toBe('r1');
+  });
+
+  it('shows who confirmed it', async () => {
+    mockApi({
+      '/leave/requests/r1': detail({
+        canDecide: false,
+        handoverCheck: {
+          show: true,
+          confirmedByName: 'Lead Person',
+          confirmedOn: '2026-12-02',
+          note: null,
+        },
+      }),
+      '/leave/team-calendar': [],
+    });
+    renderWithApp(
+      <Routes>
+        <Route path="/team/:requestId" element={<LeaveRequestPage />} />
+      </Routes>,
+      { path: '/team/r1', user: makeUser({ role: 'HR' }) },
+    );
+    expect(await screen.findByText('Line manager acknowledgement')).toBeInTheDocument();
+    expect(screen.getByText('Lead Person, line manager, Dec 2, 2026')).toBeInTheDocument();
+  });
+});
+
 describe('Approve / reject (screens.js:144-152)', () => {
   const dialog = (d: 'approve' | 'reject', over = {}) => {
     const calls = mockApi({
@@ -532,6 +687,7 @@ describe('Approve / reject (screens.js:144-152)', () => {
       'POST /leave/requests/r1/reject': item(),
     });
     const onClose = vi.fn();
+    handoverStore.set('r1');
     renderWithApp(
       <DecideLeaveDialog d={d} params={new URLSearchParams({ d })} onClose={onClose} />,
       { path: `/team/r1?d=${d}` },
@@ -561,6 +717,7 @@ describe('Approve / reject (screens.js:144-152)', () => {
     expect(await screen.findByText('Approved and sent to HR')).toBeInTheDocument();
     expect(calls.find((c) => c.path.endsWith('/approve'))?.body).toEqual({
       note: 'Agreed in planning.',
+      handoverConfirmed: true,
     });
     expect(onClose).toHaveBeenCalled();
   });
@@ -624,8 +781,14 @@ describe('Leave rules (rules.js:38-73)', () => {
     renderWithApp(<LeaveRulesPage />, { path: '/team/rules', user: makeUser({ role: 'HR' }) });
     const user = userEvent.setup();
     const save = await screen.findByRole('button', { name: 'Save rules' });
-    expect(screen.getByText('5 people')).toBeInTheDocument();
     expect(screen.getByText('1 person')).toBeInTheDocument();
+    expect(screen.getByText('0 people')).toBeInTheDocument();
+    expect(screen.getByText('Only people HR adds (1)')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Edit Annual leave' })).toHaveAttribute(
+      'href',
+      '/team/rules?d=cat&id=ANNUAL',
+    );
+    expect(screen.queryByRole('button', { name: 'Turn off Annual leave' })).toBeNull();
 
     await user.click(save);
     expect(await screen.findByText('Nothing has changed')).toBeInTheDocument();
@@ -657,6 +820,188 @@ describe('Leave rules (rules.js:38-73)', () => {
       notes: ['Check with your team if someone is already on leave on your dates.', 'Plan ahead.'],
     });
     expect(await screen.findByText('Leave rules saved')).toBeInTheDocument();
+  });
+});
+
+describe('Leave balances and categories (entitle.js)', () => {
+  const row = {
+    type: 'ANNUAL',
+    name: 'Annual',
+    carried: 0,
+    total: 14,
+    used: 3,
+    booked: 1,
+    pending: 0,
+    left: 10,
+    over: 0,
+  };
+  const balances: LeaveBalancesResponse = {
+    year: 2026,
+    categories: RULES.categories,
+    people: [
+      {
+        person: person(),
+        balances: [row],
+        events: [{ type: 'PATERNITY', name: 'Paternity', days: 7, used: 0 }],
+        canAdjust: true,
+      },
+      {
+        person: person({ id: 'u-new', fullName: 'New Person', departmentName: 'Sales' }),
+        balances: [],
+        events: [],
+        canAdjust: true,
+      },
+    ],
+    changes: [
+      {
+        id: 'c1',
+        person: person(),
+        type: 'ANNUAL',
+        name: 'Annual',
+        before: 14,
+        after: 16,
+        startsOn: '2027-01-01',
+        reason: 'Worked two Saturdays.',
+        changedByName: 'Hana Hr',
+        changedOn: '2026-12-01',
+        state: 'SCHEDULED',
+        canRemove: true,
+      },
+    ],
+  };
+  const one: PersonBalance = {
+    person: person(),
+    year: 2026,
+    balances: [{ ...row, own: 0, nextYear: 15, next: null }],
+    events: [],
+    changes: [],
+    canAdjust: true,
+    note: null,
+    usable: ['Annual'],
+    choices: [],
+  };
+  const hr = makeUser({ role: 'HR' });
+
+  it('lists everyone, filters by category and removes a planned change', async () => {
+    const calls = mockApi({
+      '/leave/balances': balances,
+      'DELETE /leave/adjustments/c1': { ok: true },
+    });
+    renderWithApp(<LeaveBalancesPage />, { path: '/team/balances', user: hr });
+    expect(await screen.findByText('4 used of 14')).toBeInTheDocument();
+    expect(screen.getByText('Not eligible yet')).toBeInTheDocument();
+    expect(
+      screen.getByText('Showing 2 of 2 employees. Balances are for 2026.'),
+    ).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /^Leave category/ }));
+    await user.click(screen.getByRole('option', { name: 'Paternity leave' }));
+    expect(await screen.findByText(/Showing 1 of 2 employees/)).toBeInTheDocument();
+    expect(screen.getAllByText('7 days each time')).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(
+      screen.getByText(
+        'Employee Person keeps 14 days of annual leave. The change stays in the history as removed.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove change' }));
+    expect(await screen.findByText('Scheduled change removed')).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(true);
+  });
+
+  it('previews and saves a change to one person', async () => {
+    const calls = mockApi({
+      '/leave/balances/u-employee': one,
+      'POST /leave/balances/u-employee/adjustments': one,
+    });
+    const onClose = vi.fn();
+    renderWithApp(
+      <AdjustBalanceDialog
+        d="ladj"
+        params={new URLSearchParams({ d: 'ladj', id: 'u-employee' })}
+        onClose={onClose}
+      />,
+      { path: '/team/balances', user: hr },
+    );
+    const user = userEvent.setup();
+    const days = await screen.findByLabelText('Allocated days in days');
+    expect(days).toHaveValue(14);
+    await user.clear(days);
+    await user.type(days, '16');
+    expect(
+      screen.getByText('Increase of 2 days: 14 to 16 days. Remaining goes from 10 to 12 days.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Review change' }));
+    expect(screen.getByLabelText('Reason')).toHaveAccessibleDescription('This field is required.');
+    await user.type(screen.getByLabelText('Reason'), 'Extra work.');
+    await user.click(screen.getByRole('button', { name: 'Review change' }));
+    expect(
+      await screen.findByText(
+        'Employee Person, annual leave: 14 to 16 days. Starts now. Employee gets an Inbox message with the reason.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save change' }));
+    expect(await screen.findByText('Leave balance updated')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+      type: 'ANNUAL',
+      total: 16,
+      startsOn: null,
+      reason: 'Extra work.',
+    });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('adds a category after a check of the values', async () => {
+    const calls = mockApi({ '/leave/rules': RULES, 'POST /leave/categories': RULES });
+    renderWithApp(
+      <CategoryDialog d="cat" params={new URLSearchParams({ d: 'cat' })} onClose={vi.fn()} />,
+      { path: '/team/rules', user: hr },
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Review change' }));
+    expect(screen.getByLabelText('Name')).toHaveAccessibleDescription('This field is required.');
+    await user.type(screen.getByLabelText('Name'), 'Study leave');
+    await user.type(screen.getByLabelText('Allocated days in days'), '5');
+    await user.click(screen.getByRole('button', { name: 'Review change' }));
+    expect(
+      await screen.findByText(
+        'New category: study leave, 5 days every year. Starts now. Balances update for everyone it applies to. They get an Inbox message.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add category' }));
+    expect(await screen.findByText('Study leave added')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
+      name: 'Study',
+      days: 5,
+      per: 'YEAR',
+      count: 'WORK',
+      employmentTypes: ['FULL_TIME'],
+      startsOn: null,
+    });
+  });
+
+  it('sets who can use a category only HR gives', async () => {
+    const calls = mockApi({
+      '/leave/balances': balances,
+      'PUT /leave/categories/PATERNITY/people': { changed: 1 },
+    });
+    renderWithApp(
+      <CategoryPeopleDialog
+        d="catppl"
+        params={new URLSearchParams({ d: 'catppl', id: 'PATERNITY' })}
+        onClose={vi.fn()}
+      />,
+      { path: '/team/rules', user: hr },
+    );
+    const user = userEvent.setup();
+    expect(await screen.findByRole('checkbox', { name: /Employee Person/ })).toBeChecked();
+    await user.click(screen.getByRole('checkbox', { name: /New Person/ }));
+    await user.click(screen.getByRole('button', { name: 'Save people' }));
+    expect(await screen.findByText('Paternity leave updated for 1 person')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      userIds: ['u-employee', 'u-new'],
+    });
   });
 });
 

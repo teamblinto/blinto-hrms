@@ -5,7 +5,6 @@ import {
   dayLabel,
   fmt,
   hm,
-  leaveTypeName,
   md,
   paidDays,
   Period,
@@ -49,9 +48,8 @@ describe('format', () => {
   });
 
   it('labels leave types (D14) and trial periods', () => {
-    expect(leaveTypeName('ANNUAL')).toBe('Annual');
-    expect(typeLabel('SICK')).toBe('Sick leave');
-    expect(typeLabel('UNPAID')).toBe('Leave without pay');
+    expect(typeLabel('Sick')).toBe('Sick leave');
+    expect(typeLabel('Leave without pay')).toBe('Leave without pay');
     expect(period('INTERN')).toBe('internship');
     expect(Period('PROBATION')).toBe('Probation');
   });

@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '@/lib/api-client';
 import { makeUser, renderWithApp } from '@/lib/test-utils';
@@ -10,13 +10,29 @@ import ProfilePage from './profile-page';
 
 const intern = makeUser({
   fullName: 'Ivy Intern',
+  legalName: 'Ivy Intern',
   employmentType: 'INTERN',
   trialEndsOn: '2027-01-31',
   jobTitle: 'Junior designer',
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+beforeEach(() => {
+  vi.stubEnv('VITE_GOOGLE_CLIENT_ID', '');
+});
+
 describe('Profile', () => {
-  it('shows read-only facts and saves name and phone', async () => {
+  it('has no password card for people who sign in with Google', () => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'client');
+    mockApi({});
+    renderWithApp(<ProfilePage />, { user: intern });
+    expect(screen.queryByText('Change password')).not.toBeInTheDocument();
+  });
+
+  it('shows read-only facts and saves name and nickname', async () => {
     const calls = mockApi({ 'PATCH /me': { ...intern, fullName: 'Ivy New' } });
     renderWithApp(<ProfilePage />, { user: intern });
     const user = userEvent.setup();
@@ -36,12 +52,12 @@ describe('Profile', () => {
     );
 
     await user.type(screen.getByLabelText('Full name'), 'Ivy New');
-    await user.type(screen.getByLabelText(/Phone number/), '+880 1700 000000');
+    await user.type(screen.getByLabelText(/Nickname/), 'Ivy');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Profile saved')).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
       fullName: 'Ivy New',
-      phone: '+880 1700 000000',
+      nickname: 'Ivy',
     });
   });
 

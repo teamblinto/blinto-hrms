@@ -5,12 +5,12 @@ import { Repository } from 'typeorm';
 
 import { UserEntity } from '../../database/entities';
 import { AuditService } from '../audit/audit.service';
-import { DirectoryService, fullNameOf, personRef } from '../core/directory.service';
+import { DirectoryService, legalNameOf, personRef } from '../core/directory.service';
 import { FilesService } from '../files/files.service';
 import type { UpdateProfileDto } from './dto/people.dto';
 import { splitFullName } from './people.rules';
 
-/** Own profile: name, phone and photo (D8). Email and the rest are read-only here. */
+/** Own profile: name, nickname and photo. The phone number is in the personal information. */
 @Injectable()
 export class ProfileService {
   constructor(
@@ -22,12 +22,12 @@ export class ProfileService {
 
   async update(userId: string, dto: UpdateProfileDto): Promise<SessionUser> {
     const user = await this.users.findOneByOrFail({ id: userId });
-    const before = { fullName: fullNameOf(user), phone: user.phone };
+    const before = { fullName: legalNameOf(user), nickname: user.nickname };
     const name = splitFullName(dto.fullName);
-    const after = { fullName: fullNameOf(name), phone: dto.phone ?? null };
+    const after = { fullName: legalNameOf(name), nickname: dto.nickname ?? null };
 
-    if (before.fullName !== after.fullName || before.phone !== after.phone) {
-      await this.users.update({ id: userId }, { ...name, phone: after.phone });
+    if (before.fullName !== after.fullName || before.nickname !== after.nickname) {
+      await this.users.update({ id: userId }, { ...name, nickname: after.nickname });
       await this.audit.record({
         actorUserId: userId,
         action: 'PROFILE_UPDATED',
@@ -73,12 +73,14 @@ export class ProfileService {
   private async sessionUser(userId: string): Promise<SessionUser> {
     const user = await this.users.findOneOrFail({
       where: { id: userId },
-      relations: { department: true },
+      relations: { department: true, otherDepartments: true },
     });
     const led = await this.directory.departmentLedBy(user.id);
 
     return {
       ...personRef(user),
+      legalName: legalNameOf(user),
+      nickname: user.nickname,
       email: user.email,
       phone: user.phone,
       employmentTypeSince: user.employmentTypeSince,

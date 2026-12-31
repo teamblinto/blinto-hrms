@@ -209,6 +209,7 @@ export class DayRecordsService {
           workedMinutes: r.workedMinutes,
           status: r.status,
           result: r.result,
+          half: r.half,
           lateNo: r.lateNo,
           lateStep: r.lateStep,
           exception,

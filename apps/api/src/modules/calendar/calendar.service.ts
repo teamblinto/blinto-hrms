@@ -1,18 +1,19 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { type Actor, addDays, canSeeLeaveDetailsOnCalendar, daysBetween } from '@repo/domain';
-import type {
-  CalendarLeaveEntry,
-  CalendarMonth,
-  Holiday,
-  IsoDate,
-  MonthKey,
-  PersonRef,
-  UpcomingItem,
+import {
+  type CalendarLeaveEntry,
+  type CalendarMonth,
+  type Holiday,
+  type IsoDate,
+  type MonthKey,
+  type PersonRef,
+  type UpcomingItem,
+  UNPAID_LEAVE_NAME,
 } from '@repo/types';
 import { LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 
-import { HolidayEntity, LeaveRequestEntity } from '../../database/entities';
+import { HolidayEntity, LeaveCategoryEntity, LeaveRequestEntity } from '../../database/entities';
 import { HolidaysService } from '../core/holidays.service';
 import { DirectoryService, personRef } from '../core/directory.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
@@ -31,12 +32,16 @@ export function toLeaveEntry(
   actor: Actor,
   row: Pick<LeaveRequestEntity, 'id' | 'userId' | 'leaveType' | 'startDate' | 'endDate' | 'half'>,
   person: PersonRef,
+  categories: ReadonlyMap<string, Pick<LeaveCategoryEntity, 'name' | 'count'>>,
 ): CalendarLeaveEntry {
   const full = canSeeLeaveDetailsOnCalendar(actor, row.userId);
   return {
     id: row.id,
     person,
     type: full ? row.leaveType : null,
+    typeName: full ? (categories.get(row.leaveType)?.name ?? UNPAID_LEAVE_NAME) : null,
+    // Shown on weekends only when the type is shown too: it would give maternity leave away.
+    everyDay: full && categories.get(row.leaveType)?.count === 'ALL',
     from: row.startDate,
     to: row.endDate,
     half: full ? row.half : null,
@@ -78,12 +83,18 @@ export class CalendarService {
       where: { status: 'APPROVED', startDate: LessThanOrEqual(to), endDate: MoreThanOrEqual(from) },
     });
     const users = await this.directory.usersById(rows.map((row) => row.userId));
+    const categories = new Map(
+      (await this.requests.manager.getRepository(LeaveCategoryEntity).find()).map((c) => [
+        c.code,
+        c,
+      ]),
+    );
 
     return rows
       .flatMap((row) => {
         const user = users.get(row.userId);
         return user?.status === 'ACTIVE' && !user.isSystemAccount
-          ? [toLeaveEntry(actor, row, personRef(user))]
+          ? [toLeaveEntry(actor, row, personRef(user), categories)]
           : [];
       })
       .sort(

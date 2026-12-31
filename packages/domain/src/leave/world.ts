@@ -3,6 +3,7 @@ import type {
   EmploymentType,
   Half,
   IsoDate,
+  LeaveCategory,
   LeaveRules,
   LeaveStatus,
   LeaveType,
@@ -28,11 +29,14 @@ export interface LeavePerson {
   jobTitle: string | null;
   employmentType: EmploymentType;
   employmentTypeSince: IsoDate;
+  joinedOn: IsoDate;
   trialEndsOn: IsoDate | null;
   /** ACTIVE and not a system account; only active colleagues count for team rules. */
   active: boolean;
   /** Earlier trial periods from the employment history. */
   pastTrials: TrialPeriod[];
+  /** Codes of the leave categories HR added to this person. */
+  categories: readonly LeaveType[];
 }
 
 /** A leave request as the rules see it. `id` is null for a form being previewed. */
@@ -49,6 +53,7 @@ export interface LeaveReq {
   appliedOn: IsoDate | null;
   /** Submission order for same-day ties (the prototype's array order). */
   seq: string;
+  /** The medical certificate, or since January 2027 any attachment. */
   hasCertificate: boolean;
   excused: boolean;
   /** Rules snapshot of a decided request; null = current rules. */
@@ -65,14 +70,35 @@ export interface LeaveOpening {
   carriedDays: number;
 }
 
+/** HR changed one person's allocated days. The difference stays when the policy changes. */
+export interface LeaveAdjustment {
+  id: string;
+  userId: string;
+  type: BalanceType;
+  before: number;
+  after: number;
+  startsOn: IsoDate;
+  /** The employment type it was made for; it does not follow the person to another one. */
+  employmentType: EmploymentType;
+  removed: boolean;
+}
+
 /**
  * Everything the leave rules read, loaded once by the caller (the prototype's globals).
  * `requests` never holds drafts.
  */
 export interface LeaveWorld {
+  /**
+   * The first leave year in which another balance pays for days over one's own; every year when
+   * left out. Earlier years keep the balances people already saw, with the days shown as over.
+   */
+  coverFromYear?: number;
   today: IsoDate;
   rules: LeaveRules;
   notes?: string[];
+  /** In display order. Never holds "Leave without pay". */
+  categories: readonly LeaveCategory[];
+  adjustments: readonly LeaveAdjustment[];
   holidays: ReadonlyMap<IsoDate, string>;
   people: ReadonlyMap<string, LeavePerson>;
   requests: readonly LeaveReq[];

@@ -4,7 +4,10 @@ import type {
   CorrectionKind,
   CreateAttendanceExceptionRequest,
   CreateCorrectionRequest,
+  DecideWarningRequest,
+  IssueWarningRequest,
   RejectCorrectionRequest,
+  RespondWarningRequest,
   SaveOfficeTimeRequest,
 } from '@repo/types';
 import { Transform, Type } from 'class-transformer';
@@ -55,6 +58,47 @@ export class MonthQueryDto {
   @IsOptional()
   @Matches(MONTH, { message: 'month must look like 2026-09.' })
   month?: string;
+}
+
+export class ExportQueryDto {
+  @ApiProperty({ example: '2026-09' })
+  @Matches(MONTH, { message: 'month must look like 2026-09.' })
+  month!: string;
+}
+
+export class IssueWarningDto implements IssueWarningRequest {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  userId!: string;
+
+  @ApiProperty({ maxLength: 500 })
+  @IsString(REQUIRED)
+  @Transform(trim)
+  @MinLength(1, REQUIRED)
+  @MaxLength(500, LONG)
+  message!: string;
+}
+
+export class DecideWarningDto implements DecideWarningRequest {
+  @ApiProperty()
+  @IsBoolean()
+  confirm!: boolean;
+
+  @ApiPropertyOptional({ maxLength: 500, nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @Transform(trim)
+  @MaxLength(500, LONG)
+  note!: string | null;
+}
+
+export class RespondWarningDto implements RespondWarningRequest {
+  @ApiProperty({ maxLength: 500 })
+  @IsString(REQUIRED)
+  @Transform(trim)
+  @MinLength(1, REQUIRED)
+  @MaxLength(500, LONG)
+  text!: string;
 }
 
 export class RosterQueryDto {

@@ -21,13 +21,16 @@ import { PageHead } from '@/design/page-head';
 import { Table } from '@/design/table';
 import { useToast } from '@/design/toast-context';
 import { ApiError } from '@/lib/api-client';
+import { useToday } from '@/lib/clock';
 
 import { useLeaveRules, useSaveRules } from './api';
+import { CategoriesCard, ScheduledCard } from './category-cards';
 import { LeaveTabs } from './leave-tabs';
+import { readStart, STARTS_NOW } from './start';
+import { StartField } from './start-field';
 
 type Group = RuleField['group'];
 const GROUP_TYPE: Partial<Record<Group, EmploymentType>> = {
-  'Full time': 'FULL_TIME',
   Probation: 'PROBATION',
   Intern: 'INTERN',
 };
@@ -42,7 +45,9 @@ function RulesForm({ view }: { view: LeaveRulesView }): React.JSX.Element {
   const save = useSaveRules();
   const [values, setValues] = useState(() => valuesOf(view.rules));
   const [notes, setNotes] = useState<string[]>(view.notes);
+  const [start, setStart] = useState(STARTS_NOW);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const today = useToday();
   const edit = view.canEdit;
 
   const inputs = (g: Group) =>
@@ -109,17 +114,24 @@ function RulesForm({ view }: { view: LeaveRulesView }): React.JSX.Element {
       toast('Nothing has changed');
       return;
     }
+    const { startsOn, error } = readStart(start, today);
+    if (error) {
+      setErrors({ startsOn: error });
+      return;
+    }
     const yes = await confirm({
       title: 'Save leave rules?',
-      text: rulesConfirmText(diff),
+      text: rulesConfirmText(diff, startsOn),
       yes: 'Save rules',
       cls: 'pri',
     });
     if (!yes) return;
     try {
-      const saved = await save.mutateAsync({ rules: next, notes });
+      const saved = await save.mutateAsync({ rules: next, notes, startsOn });
+      setValues(valuesOf(saved.rules));
       setNotes(saved.notes);
-      toast('Leave rules saved');
+      setStart(STARTS_NOW);
+      toast(startsOn ? `Leave rules change on ${fmt(startsOn)}` : 'Leave rules saved');
     } catch (cause) {
       if (cause instanceof ApiError && cause.details)
         setErrors(
@@ -138,7 +150,6 @@ function RulesForm({ view }: { view: LeaveRulesView }): React.JSX.Element {
         void onSubmit();
       }}
     >
-      {group('Full time', 'Days each year')}
       <div className="two rtwo">
         {group('Probation', 'Days in total for the whole period')}
         {group('Intern', 'Days in total for the whole period')}
@@ -154,6 +165,20 @@ function RulesForm({ view }: { view: LeaveRulesView }): React.JSX.Element {
         </header>
         <div className="body form rform">{inputs('Limits')}</div>
       </section>
+      <Card title="Leave approval">
+        <div className="body sum pol">
+          <ul style={{ maxWidth: 420 }}>
+            <li>
+              <span>First approval</span>
+              <b>Line manager</b>
+            </li>
+            <li>
+              <span>Final approval</span>
+              <b>HR</b>
+            </li>
+          </ul>
+        </div>
+      </Card>
       <div id="rule-notes" className="stack">
         <Card title="Sick leave">
           <div className="body form">{inputs('Sick leave')}</div>
@@ -163,11 +188,7 @@ function RulesForm({ view }: { view: LeaveRulesView }): React.JSX.Element {
             <div>
               <p className="lab">Written from the rules</p>
               <ul className="plist">
-                {ruleLines(
-                  { sickFree: Number(values.sickFree), sickCert: Number(values.sickCert) },
-                  false,
-                  'HR',
-                ).map((x) => (
+                {ruleLines({ sickCert: Number(values.sickCert) }, false, 'HR').map((x) => (
                   <li key={x}>{x}</li>
                 ))}
               </ul>
@@ -225,6 +246,20 @@ function RulesForm({ view }: { view: LeaveRulesView }): React.JSX.Element {
         </Card>
       </div>
       {edit ? (
+        <Card title="When changes start">
+          <div className="body form">
+            <StartField
+              value={start}
+              error={errors.startsOn}
+              onChange={(v) => {
+                setStart(v);
+                setErrors((x) => ({ ...x, startsOn: '' }));
+              }}
+            />
+          </div>
+        </Card>
+      ) : null}
+      {edit ? (
         <div className="actions-row">
           <Button cls="pri" type="submit" disabled={save.isPending}>
             Save rules
@@ -235,7 +270,7 @@ function RulesForm({ view }: { view: LeaveRulesView }): React.JSX.Element {
   );
 }
 
-/** Leave management → Leave rules; `?at=limits|notes` scrolls to that card. */
+/** Leave management → Leave rules; `?at=cats|limits|notes` scrolls to that card. */
 export default function LeaveRulesPage(): React.JSX.Element {
   const view = useLeaveRules().data;
   const [params] = useSearchParams();
@@ -248,7 +283,16 @@ export default function LeaveRulesPage(): React.JSX.Element {
   return (
     <>
       <PageHead title="Leave management" right={<LeaveTabs current="rules" />} />
-      {view ? <RulesForm key={view.version} view={view} /> : null}
+      {view ? (
+        <>
+          <div className="stack" id="rule-cats" style={{ marginBottom: 'var(--page-gap)' }}>
+            <CategoriesCard view={view} />
+          </div>
+          <ScheduledCard view={view} />
+          {/* A category change keeps what was typed below. */}
+          <RulesForm key={JSON.stringify([view.rules, view.notes])} view={view} />
+        </>
+      ) : null}
       {view?.changes.length ? (
         <div className="pform rlog">
           <Card title="Changes">

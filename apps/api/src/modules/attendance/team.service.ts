@@ -5,18 +5,45 @@ import {
   canSeeTeamAttendance,
   isLate,
   isOff,
-  lateFollowUp,
   monthDays,
   officeTimeOn,
   whereabouts,
 } from '@repo/domain';
-import type { ClockRow, IsoDate, LateFollowUp, RosterResponse, WhereaboutsRow } from '@repo/types';
+import type {
+  AttendanceDay,
+  ClockRow,
+  IsoDate,
+  LateCell,
+  RosterResponse,
+  WhereaboutsRow,
+} from '@repo/types';
 
 import { FORBIDDEN } from '../../common/actor';
 import type { UserEntity } from '../../database/entities';
-import { DirectoryService, fullNameOf, personRef } from '../core/directory.service';
+import {
+  departmentIdsOf,
+  DirectoryService,
+  fullNameOf,
+  personRef,
+} from '../core/directory.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { DayRecordsService } from './day-records.service';
+import { LateService } from './late.service';
+import { teamScope } from './team-scope';
+
+const NO_LATE: LateCell = { lateThisMonth: 0, lateAction: null };
+
+/** Clocked in (on time, grace time, late), then not in yet, then on leave. */
+const rank = (d: AttendanceDay): number =>
+  d.clockIn !== null
+    ? isLate(d.status)
+      ? 2
+      : d.result === 'GRACE'
+        ? 1
+        : 0
+    : d.status === 'leave'
+      ? 4
+      : 3;
 
 /** Team attendance and the dashboard workforce cards (attendance.js:72-126, home.js:12-17). */
 @Injectable()
@@ -25,16 +52,8 @@ export class TeamService {
     private readonly settings: OrganizationSettingsService,
     private readonly directory: DirectoryService,
     private readonly dayRecords: DayRecordsService,
+    private readonly late: LateService,
   ) {}
-
-  /** canManage → all active staff on `date`; a lead → their department, without themselves. */
-  async scope(actor: Actor, date: IsoDate): Promise<UserEntity[]> {
-    const staff = await this.directory.activeStaff(date);
-
-    return canManage(actor)
-      ? staff
-      : staff.filter((u) => u.departmentId === actor.leadsDepartmentId && u.id !== actor.id);
-  }
 
   async roster(
     actor: Actor,
@@ -54,26 +73,38 @@ export class TeamService {
     }
 
     const manage = canManage(actor);
-    const pool = await this.scope(actor, date);
+    const pool = await teamScope(this.directory, actor, date);
     const load = await this.dayRecords.load(pool, date, date, actor, { includeTo: true });
     const dayOf = (u: UserEntity) => load.people.get(u.id)?.days.find((d) => d.date === date);
-    const kpis = { clockedIn: 0, total: pool.length, late: 0, onLeave: 0, notClockedIn: 0 };
+    const kpis = {
+      clockedIn: 0,
+      total: pool.length,
+      onTime: 0,
+      grace: 0,
+      late: 0,
+      onLeave: 0,
+      notClockedIn: 0,
+    };
+    const late = await this.late.cells(actor, pool);
 
     for (const u of pool) {
-      const s = dayOf(u)?.status;
+      const day = dayOf(u);
+      const s = day?.status;
 
       if (s === 'leave') kpis.onLeave += 1;
       else if (s === 'none') kpis.notClockedIn += 1;
       else if (s) {
         kpis.clockedIn += 1;
         if (isLate(s)) kpis.late += 1;
+        else if (day?.result === 'GRACE') kpis.grace += 1;
+        else kpis.onTime += 1;
       }
     }
 
     // Filters only for canManage; an employee outside the department filter is dropped (attendance.js:114).
     const inDept =
       manage && query.departmentId
-        ? pool.filter((u) => u.departmentId === query.departmentId)
+        ? pool.filter((u) => departmentIdsOf(u).includes(query.departmentId ?? ''))
         : pool;
     const userId =
       manage && query.userId && inDept.some((u) => u.id === query.userId) ? query.userId : null;
@@ -87,21 +118,27 @@ export class TeamService {
       nextWorkingDay: days.find((d) => d > date) ?? null,
       isWorkingDay: working,
       kpis,
+      lateLimit: officeTimeOn(load.versions, today).monthlyLateLimit,
       rows: working
-        ? list.flatMap((u) => {
-            const day = dayOf(u);
+        ? list
+            .flatMap((u) => {
+              const day = dayOf(u);
 
-            return day ? [{ person: personRef(u), day }] : [];
-          })
+              return day ? [{ person: personRef(u), day, ...(late.get(u.id) ?? NO_LATE) }] : [];
+            })
+            .sort(
+              (a, b) =>
+                rank(a.day) - rank(b.day) || a.person.fullName.localeCompare(b.person.fullName),
+            )
         : [],
       poolSize: pool.length,
     };
   }
 
-  /** Workforce Status: staff except me, my department first, then in office, then name. */
+  /** Workforce Status: me first, my department, then in office, then name. */
   async workforce(actor: Actor): Promise<WhereaboutsRow[]> {
     const today = await this.settings.today();
-    const staff = (await this.directory.activeStaff(today)).filter((u) => u.id !== actor.id);
+    const staff = await this.directory.activeStaff(today);
     const load = await this.dayRecords.load(staff, today, today, null, { includeTo: true });
     const rows = staff.map((u) => {
       const day = load.people.get(u.id)?.days.find((d) => d.date === today);
@@ -114,6 +151,7 @@ export class TeamService {
     return rows
       .sort(
         (a, b) =>
+          Number(b.user.id === actor.id) - Number(a.user.id === actor.id) ||
           mine(b.user) - mine(a.user) ||
           Number(b.where === 'IN_OFFICE') - Number(a.where === 'IN_OFFICE') ||
           fullNameOf(a.user).localeCompare(fullNameOf(b.user)),
@@ -121,46 +159,34 @@ export class TeamService {
       .map((r) => ({ person: personRef(r.user), where: r.where }));
   }
 
-  /** Workforce clock in today: by clock-in minute, not in = 2000, leave = 3000, then name. */
+  /** Everyone's clock in today: on time, grace time, late, not in yet, on leave; then by time. */
   async workforceClock(actor: Actor): Promise<ClockRow[]> {
     if (!canManage(actor)) throw new ForbiddenException(FORBIDDEN);
 
     const today = await this.settings.today();
     const staff = await this.directory.activeStaff(today);
     const load = await this.dayRecords.load(staff, today, today, actor, { includeTo: true });
+    const late = await this.late.cells(actor, staff);
     const rows = staff.flatMap((u) => {
       const day = load.people.get(u.id)?.days.find((d) => d.date === today);
 
-      return day ? [{ person: personRef(u), where: whereabouts(day), day }] : [];
+      return day
+        ? [
+            {
+              person: personRef(u),
+              where: whereabouts(day),
+              day,
+              ...(late.get(u.id) ?? NO_LATE),
+            },
+          ]
+        : [];
     });
-    const key = (r: ClockRow): number => r.day.clockIn ?? (r.day.status === 'leave' ? 3000 : 2000);
 
     return rows.sort(
-      (a, b) => key(a) - key(b) || a.person.fullName.localeCompare(b.person.fullName),
-    );
-  }
-
-  /** People past this month's late allowance (attendance.js:72-75). */
-  async lateFollowUps(actor: Actor): Promise<LateFollowUp[]> {
-    if (!canSeeTeamAttendance(actor)) throw new ForbiddenException(FORBIDDEN);
-
-    const today = await this.settings.today();
-    const people = await this.scope(actor, today);
-    const load = await this.dayRecords.load(people, today, today, null);
-    const limit = officeTimeOn(load.versions, today).monthlyLateLimit;
-    const rows: LateFollowUp[] = [];
-
-    for (const u of people) {
-      const lates = (load.people.get(u.id)?.records ?? []).filter(
-        (r) => r.working && isLate(r.status),
-      );
-      const row = lateFollowUp(lates, limit);
-
-      if (row) rows.push({ person: personRef(u), ...row });
-    }
-
-    return rows.sort(
-      (a, b) => b.lateCount - a.lateCount || a.person.fullName.localeCompare(b.person.fullName),
+      (a, b) =>
+        rank(a.day) - rank(b.day) ||
+        (a.day.clockIn ?? 0) - (b.day.clockIn ?? 0) ||
+        a.person.fullName.localeCompare(b.person.fullName),
     );
   }
 }

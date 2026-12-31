@@ -61,14 +61,7 @@ export class DraftsService {
         'LEAVE_ATTACHMENT',
         released,
       );
-      const certificateFileId = await this.link(
-        manager,
-        actor,
-        existing?.certificateFileId,
-        d.certificateFileId,
-        'MEDICAL_CERTIFICATE',
-        released,
-      );
+      if (existing?.certificateFileId) released.push(existing.certificateFileId);
       const values: Partial<LeaveRequestEntity> = {
         userId: actor.id,
         leaveType: d.type ?? 'UNPAID',
@@ -84,7 +77,7 @@ export class DraftsService {
         reason: d.reason,
         handover: d.handover || null,
         attachmentFileId,
-        certificateFileId,
+        certificateFileId: null,
         status: 'DRAFT',
         appliedOn: null,
       };
@@ -165,10 +158,7 @@ export class DraftsService {
   }
 
   private async toDraft(e: LeaveRequestEntity): Promise<LeaveDraft> {
-    const [attachment, certificate] = await Promise.all([
-      this.files.findLive(e.attachmentFileId),
-      this.files.findLive(e.certificateFileId),
-    ]);
+    const attachment = await this.files.findLive(e.attachmentFileId);
 
     const blank = new Set(e.finalNote ? (JSON.parse(e.finalNote) as string[]) : []);
 
@@ -182,9 +172,7 @@ export class DraftsService {
       reason: e.reason,
       handover: e.handover ?? '',
       attachmentFileId: e.attachmentFileId,
-      certificateFileId: e.certificateFileId,
       attachment: attachment ? toFileRef(attachment) : null,
-      certificate: certificate ? toFileRef(certificate) : null,
     };
   }
 }

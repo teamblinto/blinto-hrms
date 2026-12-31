@@ -1,13 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { leaveTypeName, reqDays } from '@repo/domain';
-import {
-  type FileRef,
-  type Half,
-  LEAVE_TYPES,
-  type LeaveDraft,
-  type LeavePreview,
-  type LeaveType,
-  type Urgency,
+import { eachDay, reqDays } from '@repo/domain';
+import type {
+  FileRef,
+  Half,
+  LeaveDraft,
+  LeavePreview,
+  LeaveTypeOption,
+  Urgency,
 } from '@repo/types';
 import { useEffect, useMemo } from 'react';
 import { Controller, useForm, type UseFormSetError, useWatch } from 'react-hook-form';
@@ -35,16 +34,18 @@ import { cn } from '@/lib/cn';
 import { useDiscardDraft, useLeavePreview, useSaveDraft } from './api';
 import { leaveFormStore, type LeaveFormSnapshot } from './form-store';
 
-/** Only casual leave can be a half day (leave.js:2-4). */
-export const HALF_LABEL = 'Half day (casual)';
-const TYPE_OPTIONS = LEAVE_TYPES.flatMap((t) =>
-  t === 'CASUAL' ? [leaveTypeName(t), HALF_LABEL] : [leaveTypeName(t)],
-);
-const typeOfLabel = (label: string): LeaveType | null =>
-  label === HALF_LABEL ? 'CASUAL' : (LEAVE_TYPES.find((t) => leaveTypeName(t) === label) ?? null);
+/** A half day of casual or sick leave is its own choice in the list, except on probation. */
+const HALF = '/half';
+const typeOptions = (types: readonly LeaveTypeOption[], trial: boolean) =>
+  types.flatMap((t) => [
+    { value: t.type, label: t.name },
+    ...(t.half && !trial
+      ? [{ value: t.type + HALF, label: `Half day (${t.name.toLowerCase()})` }]
+      : []),
+  ]);
 
 interface Values {
-  typeLabel: string;
+  kind: string; // a leave type, or `TYPE/half`
   urgency: Urgency;
   half: '' | Half;
   from: string;
@@ -52,15 +53,14 @@ interface Values {
   reason: string;
   handover: string;
   attachment: FileRef | null;
-  certificate: FileRef | null;
 }
 
 /** The form values as the API's draft/submit body (`draft(f)`, app.js:127-131). */
 function toSnapshot(v: Values, trial: boolean): LeaveFormSnapshot {
-  const type = trial ? 'CASUAL' : typeOfLabel(v.typeLabel);
+  const type = v.kind.replace(HALF, '') || null;
   const half: Half | null = trial
-    ? v.half || null
-    : v.typeLabel === HALF_LABEL
+    ? (type === 'CASUAL' && v.half) || null
+    : v.kind.endsWith(HALF)
       ? v.half || 'AM'
       : null;
 
@@ -73,21 +73,21 @@ function toSnapshot(v: Values, trial: boolean): LeaveFormSnapshot {
     reason: v.reason.trim(),
     handover: v.handover.trim(),
     attachmentFileId: v.attachment?.id ?? null,
-    certificateFileId: v.certificate?.id ?? null,
     attachment: v.attachment,
-    certificate: v.certificate,
   };
 }
 
-function toValues(s: LeaveFormSnapshot | LeaveDraft | null, trial: boolean): Values {
+function toValues(
+  s: LeaveFormSnapshot | LeaveDraft | null,
+  trial: boolean,
+  types: readonly LeaveTypeOption[],
+): Values {
+  // A draft may name a category that HR turned off since.
+  const type = types.find((t) => t.type === s?.type)?.type ?? '';
+
   return {
-    typeLabel: trial
-      ? 'Casual'
-      : s?.type === 'CASUAL' && s.half
-        ? HALF_LABEL
-        : s?.type
-          ? leaveTypeName(s.type)
-          : '',
+    kind:
+      types.length === 1 ? (types[0]?.type ?? '') : type && s?.half && !trial ? type + HALF : type,
     urgency: s?.urgency ?? (trial ? 'EMERGENCY' : 'REGULAR'),
     half: s?.half ?? (trial ? '' : 'AM'),
     from: s?.from ?? '',
@@ -95,7 +95,6 @@ function toValues(s: LeaveFormSnapshot | LeaveDraft | null, trial: boolean): Val
     reason: s?.reason ?? '',
     handover: s?.handover ?? '',
     attachment: s?.attachment ?? null,
-    certificate: s?.certificate ?? null,
   };
 }
 
@@ -114,14 +113,18 @@ export function LeaveChecks({ preview }: { preview: LeavePreview }): React.JSX.E
             <b>{s.daysSelected}</b>
             <span>{s.daysSelected === 1 ? 'Day selected' : 'Days selected'}</span>
           </div>
-          <div>
-            <b>{s.weekendDays}</b>
-            <span>{s.weekendDays === 1 ? 'Weekend day' : 'Weekend days'}</span>
-          </div>
-          <div>
-            <b>{s.publicHolidays}</b>
-            <span>{s.publicHolidays === 1 ? 'Public holiday' : 'Public holidays'}</span>
-          </div>
+          {s.weekendDays === null ? null : (
+            <div>
+              <b>{s.weekendDays}</b>
+              <span>{s.weekendDays === 1 ? 'Weekend day' : 'Weekend days'}</span>
+            </div>
+          )}
+          {s.publicHolidays === null ? null : (
+            <div>
+              <b>{s.publicHolidays}</b>
+              <span>{s.publicHolidays === 1 ? 'Public holiday' : 'Public holidays'}</span>
+            </div>
+          )}
           <div className="main">
             <b>{s.leaveDays}</b>
             <span>{cellLabel(s.leaveDays, 'Leave day', 'Leave days')}</span>
@@ -133,7 +136,7 @@ export function LeaveChecks({ preview }: { preview: LeavePreview }): React.JSX.E
             </div>
           ) : null}
           {s.leftAfter === null ? null : (
-            <div className={s.overBalance ? 'neg' : ''}>
+            <div>
               <b>{s.leftAfter}</b>
               <span>{s.leftAfterLabel}</span>
             </div>
@@ -150,14 +153,16 @@ export function LeaveChecks({ preview }: { preview: LeavePreview }): React.JSX.E
   );
 }
 
-/** Maps API field errors onto the form (type/from/to/reason). */
+/** Maps API field errors onto the form. */
 function applyApiErrors(cause: unknown, setError: UseFormSetError<Values>): string | null {
   if (!(cause instanceof ApiError)) return String(cause);
   const map: Record<string, keyof Values> = {
-    type: 'typeLabel',
+    type: 'kind',
     from: 'from',
     to: 'to',
     reason: 'reason',
+    handover: 'handover',
+    attachment: 'attachment',
   };
   let shown = false;
   for (const [field, name] of Object.entries(map)) {
@@ -170,12 +175,15 @@ function applyApiErrors(cause: unknown, setError: UseFormSetError<Values>): stri
   return shown ? null : cause.message;
 }
 
-/** "Request new leave" (leave.js:50-62). */
+/** "Request new leave" (`leaveForm`, leave.js). */
 export function LeaveForm({
   trial,
+  types,
   draft,
 }: {
   trial: boolean;
+  /** What this person can apply for. */
+  types: readonly LeaveTypeOption[];
   draft: LeaveDraft | null;
 }): React.JSX.Element {
   const toast = useToast();
@@ -187,21 +195,17 @@ export function LeaveForm({
     () =>
       z
         .object({
-          typeLabel: z.string(),
+          kind: z.string().min(1, MESSAGES.required),
           urgency: z.enum(['REGULAR', 'EMERGENCY', 'SICKNESS']),
           half: z.enum(['', 'AM', 'PM']),
           from: z.string().min(1, MESSAGES.required),
           to: z.string(),
           reason: z.string().trim().min(1, MESSAGES.required),
-          handover: z.string(),
+          handover: z.string().trim().min(1, MESSAGES.required),
           attachment: z.custom<FileRef | null>(),
-          certificate: z.custom<FileRef | null>(),
         })
         .superRefine((v, ctx) => {
-          if (!trial && !v.typeLabel)
-            ctx.addIssue({ code: 'custom', path: ['typeLabel'], message: MESSAGES.required });
-          const half = trial ? !!v.half : v.typeLabel === HALF_LABEL;
-          if (!half && !v.to)
+          if (!toSnapshot(v, trial).half && !v.to)
             ctx.addIssue({ code: 'custom', path: ['to'], message: MESSAGES.required });
         }),
     [trial],
@@ -219,7 +223,7 @@ export function LeaveForm({
   } = useForm<Values>({
     resolver: zodResolver(schema),
     reValidateMode: 'onSubmit',
-    defaultValues: toValues(leaveFormStore.get() ?? draft, trial),
+    defaultValues: toValues(leaveFormStore.get() ?? draft, trial, types),
   });
   const v = useWatch({ control }) as Values;
   const snap = toSnapshot(v, trial);
@@ -227,7 +231,14 @@ export function LeaveForm({
   const today = useToday();
   const holidays = useHolidays(snap.from ?? today, snap.to ?? snap.from ?? today);
   const preview = useLeavePreview(
-    { type: snap.type, half: snap.half, from: snap.from, to: snap.to, urgency: snap.urgency },
+    {
+      type: snap.type,
+      half: snap.half,
+      from: snap.from,
+      to: snap.to,
+      urgency: snap.urgency,
+      hasAttachment: !!snap.attachment,
+    },
     !!(snap.from ?? snap.to),
   );
   const p = snap.from || snap.to ? preview.data : undefined;
@@ -261,12 +272,18 @@ export function LeaveForm({
       );
       return;
     }
-    if (d.type !== 'MATERNITY' && !reqDays({ from, to, half: d.half }, holidays)) {
+    const everyDay = types.find((t) => t.type === d.type)?.everyDay;
+    if (!(everyDay ? eachDay(from, to).length : reqDays({ from, to, half: d.half }, holidays))) {
       setError(
         'from',
         { message: 'These dates are all weekends or public holidays.' },
         { shouldFocus: true },
       );
+      return;
+    }
+    // Longer sick leave needs the medical certificate.
+    if (p?.needsCertificate && !d.attachment) {
+      setError('attachment', { message: 'Add your medical certificate.' });
       return;
     }
     leaveFormStore.set(d);
@@ -325,25 +342,25 @@ export function LeaveForm({
         noValidate
         onSubmit={(e) => void onSubmit(e)}
       >
-        {trial ? (
+        {types.length === 1 ? (
           <Field label="Leave type">
-            <Input value="Casual" readOnly />
+            <Input value={types[0]?.name} readOnly />
           </Field>
         ) : (
-          <Field label="Leave type" error={errors.typeLabel?.message}>
+          <Field label="Leave type" error={errors.kind?.message}>
             <Controller
               control={control}
-              name="typeLabel"
+              name="kind"
               render={({ field: f }) => (
                 <Select
-                  options={TYPE_OPTIONS}
+                  options={typeOptions(types, trial)}
                   placeholder="Select leave type"
                   required
                   value={f.value}
                   onChange={(x) => {
                     f.onChange(x);
-                    clearErrors('typeLabel');
-                    if (x === HALF_LABEL) setValue('to', getValues('from'));
+                    clearErrors('kind');
+                    if (x.endsWith(HALF)) setValue('to', getValues('from'));
                   }}
                   onBlur={f.onBlur}
                 />
@@ -367,7 +384,7 @@ export function LeaveForm({
             )}
           </div>
         </fieldset>
-        <div className="field full" hidden={!trial && v.typeLabel !== HALF_LABEL}>
+        <div className="field full" hidden={trial ? snap.type !== 'CASUAL' : !isHalf}>
           <span className="lab">{trial ? 'Day length' : 'Which half'}</span>
           <Segmented<'' | Half>
             label={trial ? 'Day length' : 'Which half'}
@@ -443,8 +460,14 @@ export function LeaveForm({
             {...field('reason')}
           />
         </Field>
-        <Field label="Handover" optional full>
+        <Field
+          label="Handover"
+          full
+          error={errors.handover?.message}
+          help="Your line manager confirms the handover before approving."
+        >
           <Textarea
+            required
             placeholder="Active work, backup person, deadlines and links"
             {...field('handover')}
           />
@@ -453,25 +476,20 @@ export function LeaveForm({
           <FileField
             label="Attachment"
             purpose="LEAVE_ATTACHMENT"
-            optional
+            optional={!p?.needsCertificate}
             accept="image/*,.pdf"
+            error={p?.needsCertificate ? errors.attachment?.message : undefined}
             value={v.attachment}
             onChange={(f) => {
               setValue('attachment', f);
+              clearErrors('attachment');
             }}
           />
-        </div>
-        <div className="full" hidden={!p?.needsCertificate}>
-          <FileField
-            label="Medical certificate"
-            purpose="MEDICAL_CERTIFICATE"
-            optional
-            help="Only authorized HR staff can open it."
-            value={v.certificate}
-            onChange={(f) => {
-              setValue('certificate', f);
-            }}
-          />
+          {p?.needsCertificate ? (
+            <p className="help">
+              Add your medical certificate here. Only your line manager and HR can open it.
+            </p>
+          ) : null}
         </div>
         <div className="full lbtns">
           <Button onClick={() => void onSaveDraft()} disabled={saveDraft.isPending}>

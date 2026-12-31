@@ -31,7 +31,6 @@ describe('notifications (integration)', () => {
   let employee: UserEntity;
   let probation: UserEntity;
   let suspended: UserEntity;
-  let system: UserEntity;
   let departmentId: string;
   let asHr: TestAgent;
   let asLead: TestAgent;
@@ -64,7 +63,7 @@ describe('notifications (integration)', () => {
       firstName: 'Gone',
       lastName: 'Former',
     });
-    system = await makeUser(ds, {
+    await makeUser(ds, {
       isSystemAccount: true,
       employmentType: 'INTERN',
       trialEndsOn: '2026-12-05',
@@ -93,7 +92,7 @@ describe('notifications (integration)', () => {
       kind: 'action',
       text: 'Clock in by 8:30 AM to be on time.',
     });
-    expect(first.actionCount).toBe(1);
+    expect(first.actionCount).toBe(2); // and "Fill in your information"
 
     stubs.attendance.todayFor.mockResolvedValue({ clockIn: 540 });
     expect(keysOf(await feed(asEmployee))).not.toContain(`clock:${TODAY}`);
@@ -112,22 +111,69 @@ describe('notifications (integration)', () => {
     await t.dataSource.getRepository(HolidayEntity).delete({ id: holiday.id });
   });
 
-  it('shows colleagues clocking in and out without times, never former or system accounts', async () => {
-    stubs.attendance.clockEventsToday.mockResolvedValue([
-      { person: personRef(hr), inAt: 520, outAt: 1000 },
-      { person: personRef(lead), inAt: 530, outAt: null },
-      { person: personRef(employee), inAt: 540, outAt: null },
-      { person: personRef(suspended), inAt: 500, outAt: null },
-      { person: personRef(system), inAt: 500, outAt: null },
-    ]);
+  it('HR sends an announcement to everyone or one department, now or later, and can delete it', async () => {
+    const send = (body: object) =>
+      asHr.post('/api/v1/announcements').send({ category: 'GENERAL', ...body });
+    await asLead
+      .post('/api/v1/announcements')
+      .send({ title: 'No', text: 'No.', category: 'GENERAL' })
+      .expect(403);
+    await send({ title: ' ', text: 'x' }).expect(400);
+    await send({ title: 'Everyone', text: 'Office closed on Friday.' }).expect(201);
+    await send({ title: 'Designers', text: 'Portfolio day.', departmentId }).expect(201);
+    await send({ title: 'Past', text: 'x', publishOn: '2020-01-01', publishAt: 540 }).expect(400);
+    await send({ title: 'Later', text: 'x', publishOn: '2099-01-01', publishAt: 540 }).expect(201);
+    const posts = async (agent: TestAgent) =>
+      (await feed(agent)).items.filter((n) => n.key.startsWith('post:'));
+    expect((await posts(asEmployee)).map((n) => n.title).sort()).toEqual(['Designers', 'Everyone']);
+    const other = await makeUser(t.dataSource, { firstName: 'Olga' });
+    expect((await posts(await login(t.app, other))).map((n) => n.title)).toEqual(['Everyone']);
 
-    const items = (await feed(asEmployee)).items.filter((n) => /^(in|out):/.test(n.key));
+    const mine = await posts(asHr);
+    expect(mine.every((n) => n.canDelete)).toBe(true);
+    expect((await posts(asEmployee)).some((n) => n.canDelete)).toBe(false);
+    const id = mine.find((n) => n.title === 'Everyone')!.key.slice('post:'.length);
+    await asEmployee.delete(`/api/v1/announcements/${id}`).expect(403);
+    await asHr.delete(`/api/v1/announcements/${id}`).expect(200);
+    expect((await posts(asEmployee)).map((n) => n.title)).toEqual(['Designers']);
+  });
 
-    expect(items.map((n) => [n.key, n.title, n.text, n.when])).toEqual([
-      [`in:${hr.id}:${TODAY}`, 'Hana Resource clocked in', '', 'Today'],
-      [`in:${lead.id}:${TODAY}`, 'Lee Lead clocked in', '', 'Today'],
-      [`out:${hr.id}:${TODAY}`, 'Hana Resource clocked out', '', 'Today'],
+  it('starts older information as read, and lets me mark a message unread again', async () => {
+    const seen = personRef(employee);
+    const request = (id: string, appliedOn: string) => ({
+      id,
+      person: seen,
+      type: 'CASUAL',
+      typeName: 'Casual',
+      from: '2026-12-08',
+      to: '2026-12-08',
+      half: null,
+      status: 'APPROVED',
+      finalNote: null,
+      managerNote: null,
+      appliedOn,
+    });
+    stubs.leave.myRecentRequests.mockResolvedValue([
+      request('new', '2026-11-25'),
+      request('old', '2026-11-10'),
     ]);
+    const read = async () =>
+      Object.fromEntries<boolean>(
+        (await feed(asEmployee)).items
+          .filter((n) => n.key.startsWith('m:'))
+          .map((n): [string, boolean] => [n.key.split(':')[1] ?? '', n.read]),
+      );
+    expect(await read()).toEqual({ new: false, old: true });
+    await asEmployee
+      .post('/api/v1/notifications/read')
+      .send({ keys: ['m:old:APPROVED'], read: false })
+      .expect(200);
+    await asEmployee
+      .post('/api/v1/notifications/read')
+      .send({ keys: ['m:new:APPROVED'] })
+      .expect(200);
+    expect(await read()).toEqual({ new: true, old: false });
+    stubs.leave.myRecentRequests.mockResolvedValue([]);
   });
 
   it('asks HR for trial decisions of active people only', async () => {
@@ -142,6 +188,7 @@ describe('notifications (integration)', () => {
       id: '00000000-0000-4000-8000-000000000001',
       person: personRef(employee),
       type: 'CASUAL',
+      typeName: 'Casual',
       from: '2026-12-08',
       to: '2026-12-08',
       half: null,
@@ -252,7 +299,7 @@ describe('notifications (integration)', () => {
       .expect(200);
     expect((await feed(asEmployee)).unread).toBe(0);
     // Read state is per user.
-    expect((await feed(asLead)).items.every((n) => !n.read)).toBe(true);
+    expect((await feed(asLead)).items.filter((n) => n.read).map((n) => n.key)).toEqual([]);
   });
 
   it('validates mark-read bodies', async () => {
@@ -271,10 +318,12 @@ describe('notifications (integration)', () => {
     expect((await asHr.get('/api/v1/nav-counts').expect(200)).body).toEqual({
       team: 3,
       teamattendance: 3,
+      onboarding: 0,
     });
     expect((await asLead.get('/api/v1/nav-counts').expect(200)).body).toEqual({
       team: 2,
       teamattendance: 0,
+      onboarding: 0,
     });
   });
 

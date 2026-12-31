@@ -33,6 +33,7 @@ const person: RequestUser = {
   employmentType: 'FULL_TIME',
   isSystemAccount: false,
   mustChangePassword: false,
+  firstDayLock: false,
   hasPassword: true,
   sessionId: 'sess-1',
 };

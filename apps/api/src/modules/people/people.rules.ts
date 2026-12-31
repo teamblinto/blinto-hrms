@@ -87,15 +87,24 @@ export function applyEmployment(
   };
 }
 
+/** Main or other department (`inDept`, data.js). */
+export const worksIn = (
+  user: { departmentId: string | null; otherDepartments?: { id: string }[] },
+  departmentId: string,
+): boolean =>
+  user.departmentId === departmentId ||
+  (user.otherDepartments ?? []).some((d) => d.id === departmentId);
+
 export interface LeadCandidateInput {
   id: string;
   departmentId: string | null;
+  otherDepartments?: { id: string }[];
   employmentType: EmploymentType;
   joinedOn: IsoDate;
 }
 
 /**
- * §7.13 (people.js:18): a full time member of the department who has joined, is not its current
+ * §7.13 (people.js:18): a full time member of the department (main or other) who has joined, is not its current
  * lead and does not lead another department. Callers pass active, non-system staff only.
  */
 export const isLeadCandidate = (
@@ -104,7 +113,7 @@ export const isLeadCandidate = (
   leadIds: ReadonlySet<string>,
   today: IsoDate,
 ): boolean =>
-  user.departmentId === department.id &&
+  worksIn(user, department.id) &&
   user.employmentType === 'FULL_TIME' &&
   user.id !== department.leadUserId &&
   user.joinedOn <= today &&

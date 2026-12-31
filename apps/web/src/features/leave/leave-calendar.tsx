@@ -1,4 +1,4 @@
-import { fmt, isOff, isWeekend, leaveTypeName, range, statusText } from '@repo/domain';
+import { fmt, isOff, isWeekend, typeLabel, range, statusText } from '@repo/domain';
 import type { IsoDate, TeamCalendarEntry } from '@repo/types';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -47,7 +47,7 @@ export function LeaveCalendar({
       c: r.id === focus ? 'dt-ev' : r.status === 'APPROVED' ? 'dt-lv' : 'dt-pe',
       t: r.person.fullName,
       person: r.person,
-      s: `${r.id === focus ? 'This request' : statusOf(r)}, ${leaveTypeName(r.type)} leave`,
+      s: `${r.id === focus ? 'This request' : statusOf(r)}, ${typeLabel(r.typeName)}`,
       href: `/team/${r.id}`,
     })),
   ];
@@ -121,10 +121,7 @@ export function LeaveCalendar({
                       r.id === focus && 'me',
                     )}
                     to={`/team/${r.id}`}
-                    {...tip(
-                      range(r),
-                      `${r.person.fullName}, ${leaveTypeName(r.type)}, ${statusOf(r)}`,
-                    )}
+                    {...tip(range(r), `${r.person.fullName}, ${r.typeName}, ${statusOf(r)}`)}
                   >
                     <Avatar person={r.person} />
                     <span>

@@ -1,4 +1,5 @@
 import type { IsoDate, IsoDateTime, PersonRef } from './common';
+import type { FirstDayGate } from './onboarding';
 
 export interface LoginRequest {
   email: string;
@@ -15,6 +16,8 @@ export interface ChangePasswordRequest {
 }
 
 export interface SessionUser extends PersonRef {
+  legalName: string; // first and last name; `fullName` is the nickname when there is one
+  nickname: string | null;
   email: string;
   phone: string | null;
   employmentTypeSince: IsoDate;
@@ -27,6 +30,7 @@ export interface SessionUser extends PersonRef {
 
 export interface SessionResponse {
   user: SessionUser;
+  gate: FirstDayGate; // the one page a new employee can open now; null = everything
   orgTimezone: string;
   today: IsoDate;
   serverNow: IsoDateTime;

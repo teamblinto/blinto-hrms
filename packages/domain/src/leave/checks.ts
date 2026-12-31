@@ -3,12 +3,14 @@ import {
   type LeaveRules,
   type LeaveType,
   type PolicyCall,
+  UNPAID_LEAVE,
 } from '@repo/types';
 
-import { dayLabel, fmt, leaveTypeName, paidDays, period } from '../format';
+import { dayLabel, fmt, paidDays, period, typeLabel } from '../format';
 import { daysBetween, eachDay, workingDays } from '../time';
-import { balance, balanceRow } from './balance';
-import { reqDays } from './days';
+import { balance, balanceRow, chainOf, splitOf } from './balance';
+import { categoryOf, daysFor, extraDays, typeName } from './categories';
+import { leaveDays } from './days';
 import {
   appliedBefore,
   currentTrial,
@@ -34,16 +36,9 @@ export const isSick = (r: Pick<LeaveReq, 'type' | 'urgency'>): boolean =>
 
 export const needsCert = (
   r: Pick<LeaveReq, 'type' | 'urgency' | 'from' | 'to' | 'half'>,
-  world: Pick<LeaveWorld, 'holidays'>,
+  world: Pick<LeaveWorld, 'holidays' | 'categories'>,
   rules: LeaveRules,
-): boolean => isSick(r) && !!rules.sickCert && reqDays(r, world.holidays) >= rules.sickCert;
-
-export const sickFreeText = (n: number, trial: boolean): string =>
-  !n
-    ? ''
-    : n === 1
-      ? `1 day ${trial ? 'off for sickness' : 'of sick leave'} does not need any approval.`
-      : `Up to ${String(n)} days ${trial ? 'off for sickness' : 'of sick leave'} in a row do not need any approval.`;
+): boolean => isSick(r) && !!rules.sickCert && leaveDays(world, r) >= rules.sickCert;
 
 export const sickCertText = (n: number): string =>
   !n
@@ -52,8 +47,8 @@ export const sickCertText = (n: number): string =>
       ? 'Sick leave needs a medical certificate.'
       : `${String(n)} or more sick days in a row need a medical certificate.`;
 
-/** Days of a request that the trial allowance of `trialPeriod` does not cover (ui.js:56-60). */
-export function unpaidDays(
+/** Days of a request that the trial allowance of `trialPeriod` does not cover (`unpaidDays`). */
+export function trialUnpaidDays(
   world: LeaveWorld,
   r: LeaveReq,
   trialPeriod: TrialPeriod | null,
@@ -69,10 +64,69 @@ export function unpaidDays(
         (q.status === 'APPROVED' || isPendingStatus(q.status)) &&
         (!r.id || appliedBefore(q, r)),
     )
-    .reduce((n, q) => n + reqDays(q, world.holidays), 0);
-  const n = reqDays(r, world.holidays);
+    .reduce((n, q) => n + leaveDays(world, q), 0);
+  const n = leaveDays(world, r);
+  const own = extraDays(world, personOf(world, r.userId), 'CASUAL', world.today, trialPeriod.type);
 
-  return Math.min(n, Math.max(0, used + n - rules.trial[trialPeriod.type]));
+  return Math.min(n, Math.max(0, used + n - rules.trial[trialPeriod.type] - own));
+}
+
+/** Days of a request that will normally be leave without pay (`unpaidDays`). */
+export function unpaidDays(world: LeaveWorld, r: LeaveReq): number {
+  const p = personOf(world, r.userId);
+  if (categoryOf(world, r.type)?.per === 'EVENT')
+    return Math.max(0, leaveDays(world, r) - daysFor(world, p, r.type));
+  if (!trialOf(p)) return chainOf(world, r.type) ? (splitOf(world, r)[UNPAID_LEAVE] ?? 0) : 0;
+
+  return trialUnpaidDays(world, r, currentTrial(p), world.rules);
+}
+
+const and = (list: string[]): string => list.join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+/** Says where the days come from when a request needs more than its own balance (`checks`). */
+function splitCall(world: LeaveWorld, r: LeaveReq): PolicyCall | null {
+  const chain = chainOf(world, r.type);
+  const b = balance(world, r.userId, yearOf(r.from));
+  if (!chain || !balanceRow(b, r.type)) return null;
+  const word = (t: LeaveType): string => typeName(world, t).toLowerCase();
+  const left = (t: LeaveType): number => balanceRow(b, t)?.left ?? 0;
+  const split = splitOf(world, r);
+  const own = split[r.type] ?? 0;
+  const unpaid = split[UNPAID_LEAVE] ?? 0;
+  const rest = Object.entries(split)
+    .filter(([t]) => t !== r.type)
+    .map(([t, n]) =>
+      t === UNPAID_LEAVE
+        ? `${dayLabel(n)} will be leave without pay`
+        : `${dayLabel(n)} will come from ${word(t)} leave`,
+    );
+  if (!rest.length) return null;
+  const held = unpaid
+    ? chain
+        .slice(1)
+        .filter((t) => !split[t] && left(t) > 0)
+        .map(
+          (t) =>
+            `The ${dayLabel(left(t))} of ${word(t)} leave left ${left(t) === 1 ? 'is' : 'are'} already held by a pending request.`,
+        )
+    : [];
+  const empty = chain.filter((t) => !split[t] && left(t) <= 0).map(word);
+  const lead = own
+    ? `Your ${word(r.type)} balance covers ${dayLabel(own)}.`
+    : empty.length
+      ? `Your ${and(empty)} ${empty.length > 1 ? 'balances are' : 'balance is'} used up.`
+      : '';
+  const what =
+    unpaid === leaveDays(world, r)
+      ? unpaid > 1
+        ? `All ${dayLabel(unpaid)} will be leave without pay`
+        : 'It will be leave without pay'
+      : and(rest);
+
+  return call(
+    unpaid ? 'warn' : 'info',
+    `${lead} ${what}.${held.length ? ` ${held.join(' ')}` : ''}`.trim(),
+  );
 }
 
 /**
@@ -130,16 +184,16 @@ export function checks(world: LeaveWorld, r: LeaveReq): PolicyCall[] {
   const rules = world.rules;
   const tr = trialOf(p);
   const out: PolicyCall[] = [];
-  const n = reqDays(r, world.holidays);
+  const n = leaveDays(world, r);
   const notice = daysBetween(r.appliedOn ?? world.today, r.from);
   const need = tr && r.type === 'CASUAL' ? 0 : noticeFor(rules, r.type);
-  const name = leaveTypeName(r.type);
+  const name = typeLabel(typeName(world, r.type));
 
   if (need && notice < need) {
     out.push(
       call(
         'warn',
-        `${name} leave normally needs ${String(need)} calendar days' notice. This gives ${String(Math.max(0, notice))}. HR will review it as an exception.`,
+        `${name} normally needs ${String(need)} calendar days' notice. This gives ${String(Math.max(0, notice))}. HR will review it as an exception.`,
       ),
     );
   }
@@ -180,32 +234,33 @@ export function checks(world: LeaveWorld, r: LeaveReq): PolicyCall[] {
       }
     }
   }
-  if ((r.type === 'SICK' || tr) && needsCert(r, world, rules)) {
+  if ((r.type === 'SICK' || tr) && needsCert(r, world, rules) && !r.hasCertificate) {
     out.push(call('warn', sickCertText(rules.sickCert)));
   }
   if (tr && r.type === 'CASUAL') {
-    const u = unpaidDays(world, r, currentTrial(p), rules);
+    const u = unpaidDays(world, r);
     if (u) {
       out.push(
         call(
           'warn',
-          `${dayLabel(u)} ${u > 1 ? 'are' : 'is'} over the ${paidDays(rules.trial[tr])} for the ${period(tr)} period and will normally be leave without pay. HR checks for any other paid leave before deciding.`,
+          `${dayLabel(u)} ${u > 1 ? 'are' : 'is'} over the ${paidDays(daysFor(world, p, 'CASUAL'))} for the ${period(tr)} period and will normally be leave without pay. HR checks for any other paid leave before deciding.`,
         ),
       );
     }
   }
-  const b = tr ? undefined : balanceRow(balance(world, p.id, yearOf(r.from)), r.type);
-  if (b) {
-    const left = b.total - b.used - b.booked - (r.status === 'APPROVED' ? 0 : n);
-    if (left < 0) {
+  if (categoryOf(world, r.type)?.per === 'EVENT') {
+    const u = unpaidDays(world, r);
+    if (u) {
       out.push(
         call(
-          'bad',
-          `This goes ${dayLabel(-left)} over the available balance. HR will review the options.`,
+          'warn',
+          `${name} is ${dayLabel(daysFor(world, p, r.type))} each time. The other ${dayLabel(u)} will normally be leave without pay.`,
         ),
       );
     }
   }
+  const split = tr ? null : splitCall(world, r);
+  if (split) out.push(split);
   if (r.type === 'ANNUAL' || r.type === 'CASUAL') {
     if (overlaps(world, r, 'APPROVED').length) {
       out.push(

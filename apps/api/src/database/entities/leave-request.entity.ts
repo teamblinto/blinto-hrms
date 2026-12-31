@@ -51,6 +51,7 @@ export class LeaveRequestEntity {
   @Column({ type: 'uuid', nullable: true })
   attachmentFileId!: string | null;
 
+  /** Requests from before January 2027; newer certificates are the attachment. */
   @Column({ type: 'uuid', nullable: true })
   certificateFileId!: string | null;
 
@@ -74,6 +75,13 @@ export class LeaveRequestEntity {
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   managerNote!: string | null;
+
+  /** The line manager confirmed that the work is handed over. */
+  @Column({ type: 'uuid', nullable: true })
+  handoverConfirmedById!: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  handoverConfirmedAt!: Date | null;
 
   @Column({ type: 'uuid', nullable: true })
   finalById!: string | null;

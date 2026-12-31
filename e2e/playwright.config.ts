@@ -5,7 +5,7 @@ import { BASE_URL, WEB_PORT } from './support/env.mjs';
 /**
  * E2E against the built API + web on a fresh `hrms_e2e` database (migrations + seed-demo).
  * Browsers: E2E_BROWSERS (comma list; default chromium — the PR job). Each browser runs at
- * desktop 1280×800 and phone 390×844.
+ * desktop 1280×800 and phone 390×844. E2E_CHANNEL=chrome uses the installed Chrome.
  */
 const browsers = (process.env.E2E_BROWSERS ?? 'chromium').split(',').map((b) => b.trim());
 const DEVICE = {
@@ -48,6 +48,7 @@ export default defineConfig({
     ? [['github'], ['html', { open: 'never', outputFolder: '../playwright-report' }]]
     : [['list']],
   use: {
+    ...(process.env.E2E_CHANNEL ? { channel: process.env.E2E_CHANNEL } : {}),
     baseURL: BASE_URL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

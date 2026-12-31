@@ -12,7 +12,7 @@ import { useToast } from '@/design/toast-context';
 import { ApiError } from '@/lib/api-client';
 
 import { useApprove, useLeaveRequest, useReject } from './api';
-import { decisionNoteStore } from './form-store';
+import { decisionNoteStore, handoverStore } from './form-store';
 
 /** Approve / reject a leave request (screens.js:144-152); the request comes from the path. */
 export default function DecideLeaveDialog({
@@ -29,8 +29,10 @@ export default function DecideLeaveDialog({
   const [error, setError] = useState('');
   if (!r?.canDecide) return null;
   const approving = d === 'approve';
+  // The page asks for the handover first; a link straight to this dialog has not (approveLeave).
+  if (approving && r.isManagerStep && handoverStore.get() !== r.id) return null;
   const needReason = approving ? r.approveNeedsReason : true;
-  const lead = `${r.person.fullName}, ${typeLabel(r.type)}, ${range(r)}`;
+  const lead = `${r.person.fullName}, ${typeLabel(r.typeName)}, ${range(r)}`;
 
   const onSubmit = async () => {
     const value = text.trim();
@@ -40,7 +42,12 @@ export default function DecideLeaveDialog({
     }
     try {
       if (approving) {
-        await approve.mutateAsync({ id: r.id, note: value || null });
+        await approve.mutateAsync({
+          id: r.id,
+          note: value || null,
+          ...(r.isManagerStep ? { handoverConfirmed: true } : {}),
+        });
+        handoverStore.set('');
         toast(r.isManagerStep ? `Approved and sent to ${r.finalByLabel}` : 'Leave approved');
       } else {
         await reject.mutateAsync({ id: r.id, reason: value });
@@ -89,7 +96,8 @@ export default function DecideLeaveDialog({
         {approving ? (
           <>
             <p>
-              {lead}, {dayLabel(r.days)}.
+              {lead}, {dayLabel(r.days)}
+              {r.splitText ? ` (${r.splitText})` : ''}.
             </p>
             <div className="calls">
               {r.clashNames.length ? (

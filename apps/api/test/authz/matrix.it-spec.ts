@@ -67,9 +67,8 @@ const leaveForm = (from = '2027-01-12') => ({
   to: from,
   urgency: 'REGULAR',
   reason: 'Family visit.',
-  handover: '',
+  handover: 'A colleague covers for me.',
   attachmentFileId: null,
-  certificateFileId: null,
 });
 const OFFICE_TIME = {
   start: 510,
@@ -119,6 +118,155 @@ const brokenApproved = async (w: World, userId: string) =>
   w.request(userId, 'APPROVED', { appliedOn: '2027-03-02' });
 
 const ROWS: Row[] = [
+  // ── January 2027: categories, balances, late arrivals, announcements ─────────────────────
+  {
+    name: 'GET /leave/balances',
+    call: () => get('/api/v1/leave/balances'),
+    allow: MANAGE,
+  },
+  {
+    name: "GET /leave/balances/:id (a Design member's)",
+    call: (w) => get(`/api/v1/leave/balances/${w.users.emp.id}`),
+    allow: MANAGE,
+  },
+  {
+    name: 'POST /leave/balances/:id/adjustments',
+    call: async (w) => ({
+      method: 'post',
+      path: `/api/v1/leave/balances/${(await w.fresh()).id}/adjustments`,
+      body: { type: 'ANNUAL', total: 20, startsOn: null, reason: 'Extra work.' },
+    }),
+    allow: MANAGE,
+    ok: 201,
+  },
+  {
+    name: 'POST /leave/categories',
+    call: () => ({
+      method: 'post',
+      path: '/api/v1/leave/categories',
+      body: {
+        name: `Extra ${String(next())}`,
+        days: 1,
+        per: 'EVENT',
+        count: 'WORK',
+        employmentTypes: ['FULL_TIME'],
+        monthsOfService: 0,
+        assignedOnly: false,
+        startsOn: null,
+      },
+    }),
+    allow: MANAGE,
+    ok: 201,
+  },
+  {
+    name: 'PUT /leave/categories/PATERNITY/people',
+    call: () => ({
+      method: 'put',
+      path: '/api/v1/leave/categories/PATERNITY/people',
+      body: { userIds: [] },
+    }),
+    allow: MANAGE,
+  },
+  {
+    name: 'GET /attendance/late',
+    call: () => get('/api/v1/attendance/late'),
+    allow: ['lead', 'otherLead', ...MANAGE],
+  },
+  {
+    name: 'GET /attendance/monthly',
+    call: () => get('/api/v1/attendance/monthly'),
+    allow: ['lead', 'otherLead', ...MANAGE],
+  },
+  {
+    name: 'GET /attendance/export',
+    call: () => get('/api/v1/attendance/export?month=2026-12'),
+    allow: MANAGE,
+  },
+  {
+    name: 'GET /attendance/corrections/history',
+    call: () => get('/api/v1/attendance/corrections/history'),
+    allow: MANAGE,
+  },
+  {
+    name: 'POST /attendance/warnings (nobody late → 409 means the route was reached)',
+    call: async (w) => ({
+      method: 'post',
+      path: '/api/v1/attendance/warnings',
+      body: { userId: (await w.fresh()).id, message: 'Please be on time.' },
+    }),
+    allow: MANAGE,
+    ok: 409,
+  },
+  {
+    name: 'POST /announcements',
+    call: () => ({
+      method: 'post',
+      path: '/api/v1/announcements',
+      body: { title: 'Hello', text: 'Office closed.', category: 'GENERAL' },
+    }),
+    allow: MANAGE,
+    ok: 201,
+  },
+
+  {
+    name: 'GET /onboarding',
+    call: () => get('/api/v1/onboarding'),
+    allow: MANAGE,
+  },
+  {
+    name: 'GET /onboarding/setup',
+    call: () => get('/api/v1/onboarding/setup'),
+    allow: MANAGE,
+  },
+  {
+    name: 'GET /me/information',
+    call: () => get('/api/v1/me/information'),
+    allow: 'everyone',
+  },
+  {
+    name: "GET /people/:id/information (an employee's)",
+    call: (w) => get(`/api/v1/people/${w.users.emp.id}/information`),
+    allow: MANAGE,
+  },
+  {
+    name: "GET /people/:id/information (HR's: only Admin, the Owner and HR themselves)",
+    call: (w) => get(`/api/v1/people/${w.users.hr.id}/information`),
+    allow: MANAGE,
+  },
+  {
+    name: 'POST /people/:id/offboard',
+    call: async (w) => ({
+      method: 'post',
+      path: `/api/v1/people/${(await w.fresh()).id}/offboard`,
+      body: { lastWorkingDay: '2026-12-31', note: null },
+    }),
+    allow: MANAGE,
+  },
+  {
+    name: 'POST /departments (Admin and the Owner)',
+    call: () => ({
+      method: 'post',
+      path: '/api/v1/departments',
+      body: { name: `Team ${String(next())}`, leadUserId: null },
+    }),
+    allow: ['admin', 'owner'],
+    ok: 201,
+  },
+  {
+    name: 'PUT /departments/:id/members',
+    call: (w) => ({
+      method: 'put',
+      path: `/api/v1/departments/${w.departments.ops}/members`,
+      body: { userIds: [] },
+    }),
+    allow: MANAGE,
+  },
+  {
+    name: 'GET /people/next-code',
+    call: () => get('/api/v1/people/next-code'),
+    allow: MANAGE,
+  },
+
   // ── Session, profile, clock (everyone signed in) ─────────────────────────────────────────
   { name: 'GET /auth/me', call: () => get('/api/v1/auth/me'), allow: 'everyone' },
   {
@@ -132,11 +280,11 @@ const ROWS: Row[] = [
     ok: 400,
   },
   {
-    name: 'PATCH /me (own name and phone)',
+    name: 'PATCH /me (own name and nickname)',
     call: (w, me) => ({
       method: 'patch',
       path: '/api/v1/me',
-      body: { fullName: `${w.users[me].firstName} ${w.users[me].lastName}`, phone: null },
+      body: { fullName: `${w.users[me].firstName} ${w.users[me].lastName}`, nickname: null },
     }),
     allow: 'everyone',
   },
@@ -202,11 +350,6 @@ const ROWS: Row[] = [
     allow: ['lead', 'otherLead', ...MANAGE],
   },
   {
-    name: 'GET /attendance/late-follow-ups',
-    call: () => get('/api/v1/attendance/late-follow-ups'),
-    allow: ['lead', 'otherLead', ...MANAGE],
-  },
-  {
     name: 'GET /attendance/corrections (queue)',
     call: () => get('/api/v1/attendance/corrections'),
     allow: MANAGE,
@@ -220,7 +363,13 @@ const ROWS: Row[] = [
   {
     name: 'GET /attendance/users/:former/month (former member)',
     call: (w) => get(`/api/v1/attendance/users/${w.formerMember.id}/month?month=2026-12`),
-    allow: [],
+    allow: MANAGE,
+    deny: 404,
+  },
+  {
+    name: 'GET /leave/requests?userId=:former (former member)',
+    call: (w) => get(`/api/v1/leave/requests?userId=${w.formerMember.id}`),
+    allow: MANAGE,
     deny: 404,
   },
   {
@@ -348,7 +497,7 @@ const ROWS: Row[] = [
         await w.as(w.users.hr)
       )
         .put('/api/v1/attendance/office-time')
-        .send({ ...OFFICE_TIME, graceMinutes: 40 + next() })
+        .send({ ...OFFICE_TIME, graceMinutes: 11 + (next() % 48) })
         .expect(200);
       return { method: 'delete', path: '/api/v1/attendance/office-time/upcoming' };
     },
@@ -513,7 +662,7 @@ const ROWS: Row[] = [
     call: async (w) => ({
       method: 'post',
       path: `/api/v1/leave/requests/${await w.request((await w.fresh()).id, 'PENDING_MANAGER')}/approve`,
-      body: { note: 'Fine.' },
+      body: { note: 'Fine.', handoverConfirmed: true },
     }),
     allow: ['lead'],
     status: notViewingDesign(404),
@@ -624,10 +773,9 @@ const ROWS: Row[] = [
     allow: MANAGE,
   },
   {
-    name: 'GET /people/:former (former member)',
+    name: 'GET /people/:former (former member: their records stay readable)',
     call: (w) => get(`/api/v1/people/${w.formerMember.id}`),
-    allow: [],
-    status: { hr: 404, admin: 404, owner: 404 },
+    allow: MANAGE,
   },
   {
     name: 'GET /people/:system (system account)',

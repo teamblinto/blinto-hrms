@@ -65,7 +65,7 @@ export async function person(input: PersonInput): Promise<Person> {
     `INSERT INTO users (employee_code, email, first_name, last_name, role, employment_type,
        employment_type_since, trial_ends_on, joined_on, department_id, job_title, password_hash,
        must_change_password)
-     SELECT 'BLT-' || lpad(nextval('employee_code_seq')::text, 4, '0'), $1, $2, $3, $4,
+     SELECT 'TST-' || lpad(nextval('employee_code_seq')::text, 4, '0'), $1, $2, $3, $4,
        $5::varchar, $6::date - $7::int,
        CASE WHEN $5::varchar = 'FULL_TIME' THEN NULL ELSE $6::date + 60 END,
        $6::date - $7::int, $8, 'Team member', password_hash, $9

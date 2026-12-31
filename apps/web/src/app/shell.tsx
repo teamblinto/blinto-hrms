@@ -19,18 +19,24 @@ import { useNavCounts, useUnreadCount } from './shell-data';
 export function Shell(): React.JSX.Element {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { user } = useSession();
+  const { user, gate } = useSession();
+  const lock = !!gate;
   const { signOut } = useAuth();
   const actor = useActor();
   const today = useToday();
-  const counts = useNavCounts();
-  const unread = useUnreadCount();
+  const counts = useNavCounts(lock);
+  const unread = useUnreadCount(lock);
   const [navOpen, setNavOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pageOwnActions, setPageOwnActions] = useState(false);
   const foot = useRef<HTMLDivElement>(null);
   const page = pageOf(pathname);
-  const count = (key: string) => (key === 'team' || key === 'teamattendance' ? counts[key] : 0);
+  const count = (key: string) =>
+    key === 'inbox'
+      ? unread
+      : key === 'team' || key === 'teamattendance' || key === 'onboarding'
+        ? counts[key]
+        : 0;
   const [shownPath, setShownPath] = useState(pathname);
 
   // A new page: close the drawer and the menu (the prototype re-renders the shell).
@@ -84,20 +90,38 @@ export function Shell(): React.JSX.Element {
             </Link>
           </div>
           <nav className="nav" aria-label="Main">
-            {navFor(actor).map((n) => (
-              <Link key={n.key} to={PATH[n.key]} aria-current={n.key === page ? 'page' : undefined}>
-                <Icon name={n.icon} />
-                {n.label}
-                {count(n.key) ? <span className="count">{count(n.key)}</span> : null}
-              </Link>
-            ))}
+            {navFor(actor, lock).map((n) =>
+              lock ? (
+                <span key={n.key} className="navlock" aria-disabled="true">
+                  <Icon name={n.icon} />
+                  {n.label}
+                  <Icon name="lock" size={14} />
+                  <span className="sr">
+                    , locked until you{' '}
+                    {gate === 'READING' ? 'finish your first day items' : 'save your information'}
+                  </span>
+                </span>
+              ) : (
+                <Link
+                  key={n.key}
+                  to={PATH[n.key]}
+                  aria-current={n.key === page ? 'page' : undefined}
+                >
+                  <Icon name={n.icon} />
+                  {n.label}
+                  {count(n.key) ? <span className="count">{count(n.key)}</span> : null}
+                </Link>
+              ),
+            )}
           </nav>
           <div className="sidefoot" ref={foot}>
             <div className="pop" hidden={!menuOpen}>
-              <Link to={PATH.profile}>
-                <Icon name="settings" size={16} />
-                Profile settings
-              </Link>
+              {lock ? null : (
+                <Link to={PATH.profile}>
+                  <Icon name="settings" size={16} />
+                  Profile settings
+                </Link>
+              )}
               <a
                 href="/login"
                 onClick={(e) => {
@@ -137,7 +161,7 @@ export function Shell(): React.JSX.Element {
               aria-label="Open menu"
               onClick={toggleNav}
             >
-              <Icon name="menu" />
+              <Icon name="menu" size={24} />
             </button>
             <Link className="tlogo" to={PATH.dashboard} aria-label="Blinto HRMS home">
               <Logo />
@@ -146,22 +170,6 @@ export function Shell(): React.JSX.Element {
             <span className="date">
               {fmt(today, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
             </span>
-            <div className="actions">
-              <Link className="iconbtn" to={`${pathname}?d=find`} aria-label="Search">
-                <Icon name="search" />
-              </Link>
-              <Link
-                className="iconbtn"
-                to={`${pathname}?d=notes`}
-                aria-label={`Notifications, ${unread} unread`}
-              >
-                <Icon name="bell" size={18} />
-                {unread ? <i className="reddot" /> : null}
-              </Link>
-              <Link className="iconbtn setbtn" to={PATH.profile} aria-label="Settings">
-                <Icon name="settings" />
-              </Link>
-            </div>
           </div>
           <main className="main">
             <Suspense fallback={null}>
@@ -169,19 +177,21 @@ export function Shell(): React.JSX.Element {
             </Suspense>
           </main>
         </div>
-        <nav className="tabbar" aria-label="Quick actions">
-          {tabsFor(actor).map((t) => (
-            <Link key={t.key} to={t.to} aria-current={t.key === page ? 'page' : undefined}>
-              <span>
-                <Icon name={t.icon} size={20} />
-                {count(t.key) ? <i>{count(t.key)}</i> : null}
-              </span>
-              {t.label}
-            </Link>
-          ))}
-        </nav>
+        {lock ? null : (
+          <nav className="tabbar" aria-label="Quick actions">
+            {tabsFor(actor).map((t) => (
+              <Link key={t.key} to={t.to} aria-current={t.key === page ? 'page' : undefined}>
+                <span>
+                  <Icon name={t.icon} size={20} />
+                  {count(t.key) ? <i>{count(t.key)}</i> : null}
+                </span>
+                {t.label}
+              </Link>
+            ))}
+          </nav>
+        )}
       </div>
-      <DialogHost />
+      {lock ? null : <DialogHost />}
       <Tooltip />
     </OwnActionsContext>
   );

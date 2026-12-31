@@ -52,9 +52,16 @@ export class DecisionsService {
     private readonly audit: AuditService,
   ) {}
 
-  approve(actor: Actor, id: string, note: string | null): Promise<LeaveRequestItem> {
+  approve(
+    actor: Actor,
+    id: string,
+    note: string | null,
+    handoverConfirmed = false,
+  ): Promise<LeaveRequestItem> {
     return this.act(actor, id, async ({ manager, world, e, requester }) => {
       this.mayDecide(actor, e, requester);
+      if (e.status === 'PENDING_MANAGER' && !handoverConfirmed)
+        throw invalid({ handoverConfirmed: 'Confirm the handover before you approve.' });
       if (openChecks(world, reqOf(world, e)).length && !note) throw invalid({ note: REQUIRED });
       const now = new Date();
 
@@ -69,11 +76,14 @@ export class DecisionsService {
             managerDecision: 'APPROVED',
             managerDecidedAt: now,
             managerNote,
+            handoverConfirmedById: actor.id,
+            handoverConfirmedAt: now,
           },
         );
         return this.log(manager, actor, 'LEAVE_MANAGER_APPROVED', e, {
           status: 'PENDING_FINAL',
           managerNote,
+          handoverConfirmed: true,
         });
       }
       await transition(

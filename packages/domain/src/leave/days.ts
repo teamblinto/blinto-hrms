@@ -1,7 +1,9 @@
-import type { Half, IsoDate } from '@repo/types';
+import type { Half, IsoDate, LeaveType } from '@repo/types';
 
 import { fmt } from '../format';
 import { eachDay, type HolidayLookup, isOff, isWeekend, workingDays } from '../time';
+import { everyDay } from './categories';
+import type { LeaveWorld } from './world';
 
 interface Span {
   from: IsoDate;
@@ -9,12 +11,25 @@ interface Span {
   half?: Half | null;
 }
 
-/** `reqDays` (ui.js:12-13): working days, a half day is 0.5 (0 on an off day). */
+interface TypedSpan extends Span {
+  type: LeaveType | null;
+}
+
+type DayWorld = Pick<LeaveWorld, 'categories' | 'holidays'>;
+
+/** Working days of a span, a half day is 0.5 (0 on an off day) (`workDays`, ui.js). */
 export const reqDays = (r: Span, holidays: HolidayLookup): number =>
   r.half ? (isOff(r.from, holidays) ? 0 : 0.5) : workingDays(r.from, r.to, holidays).length;
 
-/** Why a range counts fewer days (ui.js:15-20). */
-export function notCounted(r: Span, holidays: ReadonlyMap<IsoDate, string>): string {
+/** Leave days of a request (`reqDays`, ui.js): some categories count every calendar day. */
+export const leaveDays = (world: DayWorld, r: TypedSpan): number =>
+  everyDay(world, r.type) ? eachDay(r.from, r.to).length : reqDays(r, world.holidays);
+
+/** Why a range counts fewer days (ui.js). */
+export function notCounted(world: DayWorld, r: TypedSpan): string {
+  if (everyDay(world, r.type))
+    return 'Every calendar day counts for this leave, also weekends and public holidays.';
+  const { holidays } = world;
   const days = eachDay(r.from, r.to);
   const h = days.filter((x) => holidays.has(x));
   const w = days.filter((x) => !holidays.has(x) && isWeekend(x)).length;
@@ -30,11 +45,11 @@ export function notCounted(r: Span, holidays: ReadonlyMap<IsoDate, string>): str
   return out.join(' ');
 }
 
-/** Working days of a request inside [from, to] (half day 0.5). */
-export function daysInside(r: Span, from: IsoDate, to: IsoDate, holidays: HolidayLookup): number {
-  if (r.half) return r.from >= from && r.from <= to ? reqDays(r, holidays) : 0;
+/** Leave days of a request inside [from, to]. */
+export function daysInside(world: DayWorld, r: TypedSpan, from: IsoDate, to: IsoDate): number {
+  if (r.half) return r.from >= from && r.from <= to ? leaveDays(world, r) : 0;
   const a = r.from > from ? r.from : from;
   const b = r.to < to ? r.to : to;
 
-  return a > b ? 0 : workingDays(a, b, holidays).length;
+  return a > b ? 0 : leaveDays(world, { ...r, from: a, to: b });
 }

@@ -12,7 +12,7 @@ import {
   validateCorrectionTimes,
 } from './corrections';
 import { type DayInput, dayRecords } from './day-record';
-import { followUpFooter, lateFollowUp, lateNote, lateStepText, ordinal } from './late';
+import { canWarn, lateNote, lateStage, lateStepText, warnFrom } from './late';
 import {
   attendanceScore,
   integrationCounts,
@@ -89,37 +89,38 @@ describe('late steps', () => {
     expect([3, 4, 5, 6, 9].map((n) => lateStepText(n, 'warn', OT))).toEqual([
       'Reminder sent',
       'Coaching notice to employee, lead and HR',
-      'Formal warning, waiting for HR review',
+      'Formal warning due',
       'HR and manager review',
       'HR and manager review',
     ]);
     expect(lateNote(3, 'Reminder sent')).toBe('Late #3: Reminder sent');
   });
 
-  it('ordinals and the footer (equals the prototype at L = 2)', () => {
-    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23].map(ordinal)).toEqual([
-      '1st',
-      '2nd',
-      '3rd',
-      '4th',
-      '11th',
-      '12th',
-      '13th',
-      '21st',
-      '22nd',
-      '23rd',
+  it('the step someone is at this month (stepChip, late.js)', () => {
+    expect(warnFrom(2)).toBe(5);
+    expect([0, 1, 2, 3, 4, 5, 8].map((n) => lateStage(n, 2, null).text)).toEqual([
+      'No late days',
+      'Within the allowance',
+      'Within the allowance',
+      'Reminder sent',
+      'Coaching notice sent',
+      'Warning due',
+      'Warning due',
     ]);
-    expect(followUpFooter(2)).toBe(
-      'From the 3rd late arrival in a month: reminder, coaching notice, formal warning, then HR and manager review.',
-    );
+    expect(lateStage(5, 2, 'ISSUED')).toEqual({ kind: 'warn', text: 'Waiting for employee' });
+    expect(lateStage(5, 2, 'CONFIRMED')).toEqual({ kind: 'bad', text: 'Warning confirmed' });
   });
 
-  it('follow-up rows only past the limit; severe at 3 over', () => {
-    const lates = (n: number) =>
-      Array.from({ length: n }, (_, i) => ({ lateStep: `s${String(i + 1)}` }));
-    expect(lateFollowUp(lates(2), 2)).toBeNull();
-    expect(lateFollowUp(lates(3), 2)).toEqual({ lateCount: 3, step: 's3', severe: false });
-    expect(lateFollowUp(lates(5), 2)).toEqual({ lateCount: 5, step: 's5', severe: true });
+  it('HR can warn past the allowance, once at a time, and again only for a new late day', () => {
+    const base = { manages: true, late: 3, limit: 2, lastLateDay: '2026-12-09', warning: null };
+    expect(canWarn(base)).toBe(true);
+    expect(canWarn({ ...base, late: 2 })).toBe(false);
+    expect(canWarn({ ...base, manages: false })).toBe(false);
+    expect(canWarn({ ...base, warning: { status: 'EXPLAINED', decidedOn: null } })).toBe(false);
+    const decided = (decidedOn: string) =>
+      canWarn({ ...base, warning: { status: 'WITHDRAWN', decidedOn } });
+    expect(decided('2026-12-09')).toBe(false);
+    expect(decided('2026-12-08')).toBe(true);
   });
 });
 
@@ -253,15 +254,19 @@ describe('corrections', () => {
   });
 
   it('canCorrect', () => {
-    const rec = (status: 'ok' | 'leave' | 'none', result: string, date = '2026-12-10') =>
-      ({ date, status, result }) as never;
+    const rec = (
+      status: 'ok' | 'leave' | 'none',
+      result: string,
+      date = '2026-12-10',
+      half: string | null = null,
+    ) => ({ date, status, result, half }) as never;
     const fd = ['2026-12-10', '2026-12-09'];
     const ok = { hasCorrections: true, hasCorrection: false, fixDays: fd };
     expect(canCorrect({ ...ok, record: rec('ok', 'ON_TIME') })).toBe(true);
     expect(canCorrect({ ...ok, record: rec('none', 'NOT_CLOCKED_IN', '2026-12-09') })).toBe(true);
     expect(canCorrect({ ...ok, record: rec('ok', 'ON_TIME', '2026-12-08') })).toBe(false);
     expect(canCorrect({ ...ok, record: rec('leave', 'ON_LEAVE') })).toBe(false);
-    expect(canCorrect({ ...ok, record: rec('ok', 'HALF_DAY_LEAVE') })).toBe(false);
+    expect(canCorrect({ ...ok, record: rec('ok', 'ON_TIME', '2026-12-10', 'PM') })).toBe(false);
     expect(canCorrect({ ...ok, record: rec('none', 'NOT_EMPLOYED') })).toBe(false);
     expect(canCorrect({ ...ok, hasCorrection: true, record: rec('ok', 'ON_TIME') })).toBe(false);
     expect(canCorrect({ ...ok, hasCorrections: false, record: rec('ok', 'ON_TIME') })).toBe(false);

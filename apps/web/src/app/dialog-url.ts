@@ -7,7 +7,7 @@ export interface DialogRouteProps {
   d: string;
   /** The whole query, e.g. `id`. */
   params: URLSearchParams;
-  /** Removes `d` and `id` from the URL. */
+  /** Removes `d`, `id` and `t` from the URL. */
   onClose: () => void;
 }
 
@@ -29,6 +29,7 @@ export function useDialog(): {
     const q = new URLSearchParams(search);
     q.delete('d');
     q.delete('id');
+    q.delete('t');
     const rest = q.toString();
     void navigate(`${pathname}${rest ? `?${rest}` : ''}`);
   }, [navigate, pathname, search]);

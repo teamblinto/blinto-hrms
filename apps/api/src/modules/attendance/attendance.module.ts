@@ -5,6 +5,8 @@ import {
   AttendanceCorrectionEntity,
   AttendanceExceptionEntity,
   AttendanceRecordEntity,
+  AttendanceWarningEntity,
+  AttendanceWarningEventEntity,
   MonthlyAwardEntity,
   OfficeTimeChangeEntity,
   OfficeTimeVersionEntity,
@@ -22,9 +24,11 @@ import { CorrectionsService } from './corrections.service';
 import { DayRecordsService } from './day-records.service';
 import { ExceptionsService } from './exceptions.service';
 import { IntegrationController } from './integration.controller';
+import { LateService } from './late.service';
 import { MonthService } from './month.service';
 import { OfficeTimeController } from './office-time.controller';
 import { OfficeTimeService } from './office-time.service';
+import { ReportsService } from './reports.service';
 import { ScoresService } from './scores.service';
 import { TeamService } from './team.service';
 
@@ -38,6 +42,8 @@ import { TeamService } from './team.service';
       AttendanceRecordEntity,
       AttendanceCorrectionEntity,
       AttendanceExceptionEntity,
+      AttendanceWarningEntity,
+      AttendanceWarningEventEntity,
       OfficeTimeVersionEntity,
       OfficeTimeChangeEntity,
       MonthlyAwardEntity,
@@ -61,10 +67,12 @@ import { TeamService } from './team.service';
     AwardsService,
     AwardCloseJob,
     MonthService,
+    LateService,
+    ReportsService,
     TeamService,
     ScoresService,
     AttendanceQueryService,
   ],
-  exports: [AttendanceQueryService, AwardsService],
+  exports: [AttendanceQueryService, AwardsService, LateService],
 })
 export class AttendanceModule {}

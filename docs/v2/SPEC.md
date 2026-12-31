@@ -1,6 +1,6 @@
 # Blinto HRMS V2: Implementation Spec
 
-Status: **contract for implementation.** Date: 2026-12-02.
+Status: **contract for implementation.** Date: 2026-12-02. The design update of January 2027 changed parts of it: where they differ, [UPDATE-2027-01.md](UPDATE-2027-01.md) wins.
 Audience: the 5–8 implementation agents and the reviewer. If this document and your judgement disagree, follow this document and raise the point in your hand-off note; do not improvise.
 
 Inputs this spec is derived from (read-only, outside the repo):

@@ -1,52 +1,40 @@
-import type { PersonRef, Whereabouts } from '@repo/types';
+import type { Whereabouts } from '@repo/types';
 
 /** `whereabouts(p)` (home.js:5-11, D7): label and dot class. */
 export const WHERE: Record<Whereabouts, readonly [label: string, cls: string]> = {
-  ON_LEAVE: ['On leave', 'c-leave'],
-  NOT_IN_YET: ['Not in yet', 'c-none'],
+  ON_LEAVE: ['On Leave', 'c-leave'],
+  NOT_IN_YET: ['Not In Yet', 'c-none'],
   LEFT: ['Left for the day', 'c-none'],
-  IN_OFFICE: ['In office', 'c-ok'],
+  IN_OFFICE: ['In Office', 'c-ok'],
 };
 
-export type Bucket = '' | 'in' | 'leave' | 'out';
+export type Bucket = 'all' | 'in' | 'none' | 'leave';
+type Kind = Exclude<Bucket, 'all'> | 'gone';
 
-/** Tab bucket: in = IN_OFFICE, leave = ON_LEAVE, out = the rest (§7.18). */
-export const bucketOf = (w: Whereabouts): Exclude<Bucket, ''> =>
-  w === 'IN_OFFICE' ? 'in' : w === 'ON_LEAVE' ? 'leave' : 'out';
+/** The group a colleague is in; people who already left have no tab of their own. */
+export const kindOf = (w: Whereabouts): Kind =>
+  w === 'IN_OFFICE' ? 'in' : w === 'ON_LEAVE' ? 'leave' : w === 'NOT_IN_YET' ? 'none' : 'gone';
 
-/** The four tabs with counts (home.js:14, attendance.js:123). */
-export function bucketTabs(rows: readonly { where: Whereabouts }[]) {
-  const count = (k: Bucket) => rows.filter((r) => bucketOf(r.where) === k).length;
+/** For HR: everyone who clocked in today, also the ones who left. */
+export const clockKindOf = (r: { day: { clockIn: number | null }; where: Whereabouts }): Kind =>
+  r.day.clockIn !== null ? 'in' : r.where === 'ON_LEAVE' ? 'leave' : 'none';
+
+/** `statusTabs` (attendance.js): All, In Office or Clocked In, Not In Yet, On Leave, with counts. */
+export function bucketTabs(kinds: readonly Kind[], inLabel: string) {
+  const count = (k: Kind) => String(kinds.filter((x) => x === k).length);
 
   return [
-    { value: '' as Bucket, label: `All ${String(rows.length)}` },
-    { value: 'in' as Bucket, label: `In office ${String(count('in'))}` },
-    { value: 'leave' as Bucket, label: `On leave ${String(count('leave'))}` },
-    { value: 'out' as Bucket, label: `Not in office ${String(count('out'))}` },
+    { value: 'all' as Bucket, label: `All ${String(kinds.length)}` },
+    { value: 'in' as Bucket, label: `${inLabel} ${count('in')}` },
+    { value: 'none' as Bucket, label: `Not In Yet ${count('none')}` },
+    { value: 'leave' as Bucket, label: `On Leave ${count('leave')}` },
   ];
 }
 
-const byName = (a: PersonRef, b: PersonRef) => a.fullName.localeCompare(b.fullName);
+const ORDER: readonly Kind[] = ['in', 'none', 'gone', 'leave'];
 
-/** Workforce Status order (home.js:13): my department first, then in office, then name. */
-export function colleaguesOrder<T extends { person: PersonRef; where: Whereabouts }>(
-  rows: readonly T[],
-  myDepartmentId: string | null,
-): T[] {
-  const mine = (r: T) =>
-    myDepartmentId !== null && r.person.departmentId === myDepartmentId ? 1 : 0;
-  const inOffice = (r: T) => (r.where === 'IN_OFFICE' ? 1 : 0);
-
-  return [...rows].sort(
-    (a, b) => mine(b) - mine(a) || inOffice(b) - inOffice(a) || byName(a.person, b.person),
-  );
-}
-
-/** Workforce clock in order (attendance.js:121): clock-in minute, not in = 2000, leave = 3000. */
-export function clockOrder<
-  T extends { person: PersonRef; where: Whereabouts; day: { clockIn: number | null } },
->(rows: readonly T[]): T[] {
-  const key = (r: T) => r.day.clockIn ?? (r.where === 'ON_LEAVE' ? 3000 : 2000);
-
-  return [...rows].sort((a, b) => key(a) - key(b) || byName(a.person, b.person));
-}
+/** Rows of one tab; "All" lists in office, not in yet, gone, on leave. The server's order stays. */
+export const rowsOf = <T>(rows: readonly T[], kind: (r: T) => Kind, tab: Bucket): T[] =>
+  tab === 'all'
+    ? ORDER.flatMap((k) => rows.filter((r) => kind(r) === k))
+    : rows.filter((r) => kind(r) === tab);

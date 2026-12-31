@@ -1,5 +1,6 @@
 import type { IsoDate, MonthKey, Minutes, PersonRef } from './common';
 import type { FileRef } from './files';
+import type { Half } from './leave';
 
 export type DayStatus = 'ok' | 'warn' | 'bad' | 'leave' | 'none';
 export type DayResult =
@@ -9,7 +10,6 @@ export type DayResult =
   | 'LATE_REVIEW'
   | 'LATE' // a warn day after the monthly allowance is used up (dayChipFor, attendance.js:21)
   | 'ON_LEAVE'
-  | 'HALF_DAY_LEAVE'
   | 'EXCEPTION'
   | 'NOT_CLOCKED_IN'
   | 'NOT_EMPLOYED';
@@ -52,6 +52,7 @@ export interface AttendanceDay {
   workedMinutes: number | null; // null without clock-in; live days count up to now
   status: DayStatus;
   result: DayResult;
+  half: Half | null; // approved half day leave on a day with a clock in
   lateNo: number | null; // "Late #n"
   lateStep: string | null; // step text (§7.5)
   exception: DayException | null;
@@ -112,7 +113,15 @@ export interface AttendanceMonth {
   award: AwardState | null; // null for the owner
 }
 
-export interface RosterRow {
+/** What HR can do about someone's late days this month. */
+export type LateAction = 'WARN' | 'DECIDE' | 'VIEW';
+
+export interface LateCell {
+  lateThisMonth: number;
+  lateAction: LateAction | null; // null without late days
+}
+
+export interface RosterRow extends LateCell {
   person: PersonRef;
   day: AttendanceDay;
 }
@@ -122,7 +131,16 @@ export interface RosterResponse {
   previousWorkingDay: IsoDate | null;
   nextWorkingDay: IsoDate | null; // within MONTH_DAYS (current month up to today)
   isWorkingDay: boolean;
-  kpis: { clockedIn: number; total: number; late: number; onLeave: number; notClockedIn: number };
+  kpis: {
+    clockedIn: number;
+    total: number;
+    onTime: number;
+    grace: number;
+    late: number;
+    onLeave: number;
+    notClockedIn: number;
+  };
+  lateLimit: number;
   rows: RosterRow[]; // after filters, name order
   poolSize: number; // "Showing N of M employees"
 }
@@ -134,17 +152,112 @@ export interface WhereaboutsRow {
   where: Whereabouts;
 }
 
-export interface ClockRow {
+export interface ClockRow extends LateCell {
   person: PersonRef;
   where: Whereabouts;
   day: AttendanceDay;
 }
 
-export interface LateFollowUp {
+export type WarningStatus = 'ISSUED' | 'EXPLAINED' | 'CONFIRMED' | 'WITHDRAWN';
+export type WarningEventKind = 'ISSUED' | 'RESPONDED' | 'CONFIRMED' | 'WITHDRAWN' | 'READ';
+
+export interface WarningEvent {
+  kind: WarningEventKind;
+  byName: string;
+  on: IsoDate;
+  text: string;
+}
+
+export interface AttendanceWarning {
+  id: string;
   person: PersonRef;
-  lateCount: number;
-  step: string;
-  severe: boolean;
+  month: MonthKey;
+  lateDays: number;
+  status: WarningStatus;
+  acknowledged: boolean; // the employee read the decision
+  events: WarningEvent[]; // oldest first
+  days: { date: IsoDate; clockIn: Minutes | null }[]; // late days of the month when it was issued
+  canDecide: boolean;
+}
+
+export interface LateRow extends LateCell {
+  person: PersonRef;
+  lateThisYear: number;
+  lastLateDay: IsoDate | null;
+  step: { kind: 'ok' | 'warn' | 'bad' | 'neutral'; text: string };
+  warningDue: boolean; // the policy asks for a warning now
+  warningOpen: boolean;
+}
+
+/** Team attendance → Late arrivals. */
+export interface LateOverview {
+  limit: number;
+  warnFrom: number; // late days in a month that ask for a formal warning
+  rows: LateRow[];
+  warnings: AttendanceWarning[]; // newest first
+}
+
+/** One person's late days and warnings this year. */
+export interface LateRecord {
+  person: PersonRef;
+  limit: number;
+  warnFrom: number;
+  lateThisMonth: number;
+  lateThisYear: number;
+  managerName: string | null;
+  canWarn: boolean;
+  warnings: AttendanceWarning[]; // newest first
+  days: { day: AttendanceDay; lateBy: number }[]; // newest first; minutes after the start
+}
+
+export interface IssueWarningRequest {
+  userId: string;
+  message: string;
+}
+
+export interface DecideWarningRequest {
+  confirm: boolean;
+  note: string | null; // required to withdraw
+}
+
+export interface RespondWarningRequest {
+  text: string;
+}
+
+export interface MonthlyCounts {
+  onTime: number;
+  grace: number;
+  late: number;
+  noClockIn: number;
+  onLeave: number;
+}
+
+/** Monthly attendance of everyone the caller can look up. */
+export interface MonthlyAttendance {
+  month: MonthKey;
+  firstMonth: MonthKey;
+  lastMonth: MonthKey;
+  lateLimit: number;
+  rows: { person: PersonRef; counts: MonthlyCounts | null }[]; // null = not employed yet
+}
+
+export interface CorrectionHistoryRow {
+  id: string;
+  person: PersonRef;
+  date: IsoDate;
+  type: 'Time correction' | 'Exception' | 'Exception by HR';
+  recorded: string;
+  requested: string;
+  decision: 'APPROVED' | 'REJECTED';
+  decidedByName: string | null;
+  decidedOn: IsoDate | null;
+  note: string | null;
+}
+
+/** Rows of the attendance CSV, without the header. */
+export interface AttendanceExport {
+  month: MonthKey;
+  rows: string[][];
 }
 
 export interface CorrectionRow {

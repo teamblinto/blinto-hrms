@@ -1,4 +1,3 @@
-import { clock, hm } from '@repo/domain';
 import type { PersonRef, Whereabouts } from '@repo/types';
 import { useState } from 'react';
 
@@ -6,10 +5,18 @@ import { Avatar } from '@/design/avatar';
 import { Card } from '@/design/card';
 import { Segmented } from '@/design/segmented';
 import { Table } from '@/design/table';
-import { useWorkforce, useWorkforceClock } from '@/features/attendance';
-import { useSession } from '@/features/auth';
+import {
+  DayResultChip,
+  inText,
+  lateCells,
+  outText,
+  useTodayStatus,
+  useWorkforce,
+  useWorkforceClock,
+  workedText,
+} from '@/features/attendance';
 
-import { type Bucket, bucketOf, bucketTabs, clockOrder, colleaguesOrder, WHERE } from './workforce';
+import { type Bucket, bucketTabs, clockKindOf, kindOf, rowsOf, WHERE } from './workforce';
 
 const WhoCell = ({ person }: { person: PersonRef }) => (
   <span className="who">
@@ -25,12 +32,12 @@ const WhereCell = ({ where }: { where: Whereabouts }) => (
   </span>
 );
 
-/** "Workforce Status" for everyone but HR-family (home.js:12-17, D7): no times. */
+/** "Workforce Status" for everyone but HR-family (`colleaguesCard`, home.js): no times. */
 export function ColleaguesCard(): React.JSX.Element {
-  const { user } = useSession();
-  const [who, setWho] = useState<Bucket>('');
-  const all = colleaguesOrder(useWorkforce().data ?? [], user.departmentId);
-  const list = all.filter((r) => !who || bucketOf(r.where) === who);
+  const [who, setWho] = useState<Bucket>('all');
+  const all = useWorkforce().data ?? [];
+  const kinds = all.map((r) => kindOf(r.where));
+  const gone = kinds.filter((k) => k === 'gone').length;
 
   return (
     <Card
@@ -38,8 +45,8 @@ export function ColleaguesCard(): React.JSX.Element {
       className="workf"
       right={
         <Segmented
-          label="Show colleagues"
-          options={bucketTabs(all)}
+          label="Show employees"
+          options={bucketTabs(kinds, 'In Office')}
           value={who}
           onChange={setWho}
         />
@@ -48,7 +55,7 @@ export function ColleaguesCard(): React.JSX.Element {
       <Table
         cardsOnPhone={false}
         columns={[{ label: 'Employee' }, { label: 'Department' }, { label: 'Status' }]}
-        rows={list.map((r) => ({
+        rows={rowsOf(all, (r) => kindOf(r.where), who).map((r) => ({
           key: r.person.id,
           cells: [
             <WhoCell key="p" person={r.person} />,
@@ -58,22 +65,33 @@ export function ColleaguesCard(): React.JSX.Element {
         }))}
         empty="Nobody here right now"
       />
+      {who === 'in' && gone ? (
+        <div className="foot">
+          {gone === 1 ? '1 person has' : `${String(gone)} people have`} left for the day.
+        </div>
+      ) : null}
     </Card>
   );
 }
 
-/** "Workforce Status" with clock times for HR, Admin and Owner (attendance.js:143-149). */
+/** "Workforce Status" with times and late days, for HR-family (`clockTable`, attendance.js). */
 export function ClockTableCard(): React.JSX.Element {
-  const [who, setWho] = useState<Bucket>('');
-  const all = clockOrder(useWorkforceClock().data ?? []);
-  const list = all.filter((r) => !who || bucketOf(r.where) === who);
+  const [who, setWho] = useState<Bucket>('all');
+  const all = useWorkforceClock().data ?? [];
+  const limit = useTodayStatus().data?.officeTime.monthlyLateLimit ?? 0;
+  const list = rowsOf(all, clockKindOf, who);
 
   return (
     <Card
       title="Workforce Status"
       className="clockt"
       right={
-        <Segmented label="Show employees" options={bucketTabs(all)} value={who} onChange={setWho} />
+        <Segmented
+          label="Show employees"
+          options={bucketTabs(all.map(clockKindOf), 'Clocked In')}
+          value={who}
+          onChange={setWho}
+        />
       }
     >
       <Table
@@ -84,22 +102,23 @@ export function ClockTableCard(): React.JSX.Element {
           { label: 'Clock out' },
           { label: 'Worked' },
           { label: 'Status' },
+          { label: 'Late this month' },
+          { label: 'Action', className: 'num' },
         ]}
-        rows={list.map(({ person, where, day }) => ({
-          key: person.id,
+        rows={list.map((r) => ({
+          key: r.person.id,
           cells: [
-            <WhoCell key="p" person={person} />,
-            person.departmentName ?? '',
-            day.clockIn === null ? 'None' : clock(day.clockIn),
-            day.live ? 'Working' : day.clockOut === null ? 'None' : clock(day.clockOut),
-            {
-              className: 'wk',
-              content:
-                day.workedMinutes === null
-                  ? ''
-                  : hm(day.workedMinutes) + (day.live ? ' so far' : ''),
-            },
-            <WhereCell key="w" where={where} />,
+            <WhoCell key="p" person={r.person} />,
+            r.person.departmentName ?? '',
+            inText(r.day),
+            outText(r.day),
+            { className: 'wk', content: workedText(r.day) || 'None' },
+            r.day.clockIn === null ? (
+              <WhereCell key="w" where={r.where} />
+            ) : (
+              <DayResultChip key="w" day={r.day} />
+            ),
+            ...lateCells(r, limit),
           ],
         }))}
         empty="Nobody here right now"

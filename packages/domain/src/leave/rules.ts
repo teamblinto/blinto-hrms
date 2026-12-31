@@ -1,27 +1,18 @@
-import type { BalanceType, EmploymentType, LeaveRules } from '@repo/types';
+import type { EmploymentType, IsoDate, LeaveRules } from '@repo/types';
 
-import { sickCertText, sickFreeText } from './checks';
+import { fmt } from '../format';
+import { sickCertText } from './checks';
 
 export interface RuleField {
   key: string;
   label: string;
-  group: 'Full time' | 'Probation' | 'Intern' | 'Sick leave' | 'Limits';
+  group: 'Probation' | 'Intern' | 'Sick leave' | 'Limits';
   get: (r: LeaveRules) => number;
   set: (r: LeaveRules, v: number) => void;
   step: 0.5 | 1;
   /** Employment type the field affects; null = everyone. */
   employmentType: EmploymentType | null;
 }
-
-const entitlement = (t: BalanceType, label: string): RuleField => ({
-  key: `ft${t}`,
-  label,
-  group: 'Full time',
-  get: (r) => r.entitlement[t],
-  set: (r, v) => (r.entitlement[t] = v),
-  step: 0.5,
-  employmentType: 'FULL_TIME',
-});
 
 const trial = (t: 'PROBATION' | 'INTERN', group: 'Probation' | 'Intern'): RuleField => ({
   key: `tr${t}`,
@@ -35,20 +26,8 @@ const trial = (t: 'PROBATION' | 'INTERN', group: 'Probation' | 'Intern'): RuleFi
 
 /** RULE_FIELDS (rules.js:4-17). */
 export const RULE_FIELDS: readonly RuleField[] = [
-  entitlement('ANNUAL', 'Annual leave'),
-  entitlement('CASUAL', 'Casual leave'),
-  entitlement('SICK', 'Sick leave'),
   trial('PROBATION', 'Probation'),
   trial('INTERN', 'Intern'),
-  {
-    key: 'sickFree',
-    label: 'Days in a row without approval',
-    group: 'Sick leave',
-    get: (r) => r.sickFree,
-    set: (r, v) => (r.sickFree = v),
-    step: 1,
-    employmentType: null,
-  },
   {
     key: 'sickCert',
     label: 'Medical certificate needed from',
@@ -120,15 +99,14 @@ export const ruleName = (f: RuleField): string =>
 
 /** Policy lines that follow from the rules (rules.js:19). */
 export const ruleLines = (
-  r: Pick<LeaveRules, 'sickFree' | 'sickCert'>,
+  r: Pick<LeaveRules, 'sickCert'>,
   trialStaff: boolean,
   fin: string,
 ): string[] =>
   [
-    sickFreeText(r.sickFree, trialStaff),
     sickCertText(r.sickCert),
     'Weekends and public holidays are not counted.',
-    `A request outside these rules is not blocked. ${fin} reviews it.${trialStaff ? ' Days over your paid leave are normally without pay.' : ''}`,
+    `A request outside the other rules is not blocked. ${fin} reviews it.${trialStaff ? ' Days over your paid leave are normally without pay.' : ''}`,
   ].filter(Boolean);
 
 /** goodToKnow (rules.js:20) */
@@ -189,16 +167,18 @@ export function diffRules(
 
 export const hasChanges = (d: RulesDiff): boolean => d.fields.length > 0 || d.notesChanged;
 
-/** Confirm text of "Save leave rules?" (rules.js:62). */
-export function rulesConfirmText(d: RulesDiff): string {
-  const said = [
+/** What a change does, also the text of a scheduled change (rules.js). */
+export const rulesSaid = (d: RulesDiff): string =>
+  [
     ...d.fields.map((x) => `${ruleName(x.field)}: ${String(x.before)} to ${String(x.after)}`),
     ...(d.gone.length || d.added.length ? ['Good to know notes change'] : []),
-  ];
+  ].join('. ');
 
+/** Confirm text of "Save leave rules?" (rules.js). `startsOn` null = immediately. */
+export function rulesConfirmText(d: RulesDiff, startsOn: IsoDate | null = null): string {
   return d.fields.length
-    ? `${said.join('. ')}. Leave balances update now. Leave that is already decided does not change.`
-    : 'The Good to know notes in the leave policy change for everyone.';
+    ? `${rulesSaid(d)}. ${startsOn ? `Starts on ${fmt(startsOn)}.` : 'Leave balances update now.'} Leave that is already decided does not change.`
+    : `The Good to know notes in the leave policy change for everyone${startsOn ? ` on ${fmt(startsOn)}` : ''}.`;
 }
 
 export interface RuleChangeLine {

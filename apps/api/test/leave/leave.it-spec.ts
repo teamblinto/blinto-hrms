@@ -13,6 +13,7 @@ import {
 import { mintApiKey } from '../../src/modules/api-keys/api-key-format';
 import { LeaveQueryService } from '../../src/modules/leave/leave-query.service';
 import { RolloverService } from '../../src/modules/leave/rollover.service';
+import { ScheduledChangesService } from '../../src/modules/leave/scheduled-changes.service';
 import {
   createTestApp,
   freezeToday,
@@ -34,9 +35,8 @@ const form = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   to: '2026-12-08',
   urgency: 'REGULAR',
   reason: 'Family trip.',
-  handover: '',
+  handover: 'Other Example covers for me.',
   attachmentFileId: null,
-  certificateFileId: null,
   ...over,
 });
 
@@ -86,7 +86,6 @@ describe('leave (integration)', () => {
   const submit = async (who: keyof typeof users, over: Record<string, unknown> = {}) =>
     (await as[who].post('/api/v1/leave/requests').send(form(over)).expect(201)).body as {
       request: LeaveRequestItem;
-      autoApproved: boolean;
       sentTo: string;
     };
   const audits = (id: string) =>
@@ -111,9 +110,23 @@ describe('leave (integration)', () => {
       .post(`/api/v1/leave/requests/${sent.request.id}/approve`)
       .send({ note: null })
       .expect(403);
-    const byLead = await as.lead
+    const unconfirmed = await as.lead
       .post(`/api/v1/leave/requests/${sent.request.id}/approve`)
       .send({ note: null })
+      .expect(400);
+    expect(unconfirmed.body.details).toEqual({
+      handoverConfirmed: ['Confirm the handover before you approve.'],
+    });
+    const waiting = await as.hr.get(`/api/v1/leave/requests/${sent.request.id}`).expect(200);
+    expect(waiting.body.handoverCheck).toEqual({
+      show: true,
+      confirmedByName: null,
+      confirmedOn: null,
+      note: { kind: 'info', text: 'The line manager confirms the handover before approving.' },
+    });
+    const byLead = await as.lead
+      .post(`/api/v1/leave/requests/${sent.request.id}/approve`)
+      .send({ note: null, handoverConfirmed: true })
       .expect(200);
     expect(byLead.body).toMatchObject({
       status: 'PENDING_FINAL',
@@ -122,7 +135,7 @@ describe('leave (integration)', () => {
     });
     await as.lead
       .post(`/api/v1/leave/requests/${sent.request.id}/approve`)
-      .send({ note: null })
+      .send({ note: null, handoverConfirmed: true })
       .expect(403);
 
     const final = await as.hr
@@ -162,6 +175,11 @@ describe('leave (integration)', () => {
       managerNoteLine: 'Lead Example: Approved by the line manager.',
     });
     expect(detail.body.policy.state).toBe('FOLLOWED');
+    expect(detail.body.handoverCheck).toMatchObject({
+      show: true,
+      confirmedByName: 'Lead Example',
+      note: null,
+    });
     await as.solo.get(`/api/v1/leave/requests/${row.id}`).expect(404);
   });
 
@@ -394,15 +412,14 @@ describe('leave (integration)', () => {
     expect(body.statusOptions).toContain('Withdrawn');
   });
 
-  it('short sickness on probation is approved automatically', async () => {
+  it('one sick day on probation also needs approval', async () => {
     const preview = await as.trial
       .post('/api/v1/leave/preview')
       .send({ type: null, half: null, from: '2026-11-03', to: '2026-11-03', urgency: 'SICKNESS' })
       .expect(200);
     expect(preview.body).toMatchObject({
-      autoApproved: true,
       strip: { leaveDays: 1, leftAfter: 2, leftAfterLabel: 'Paid left after' },
-      calls: [{ kind: 'ok', text: '1 day off for sickness does not need any approval.' }],
+      calls: [],
     });
     const sent = await submit('trial', {
       type: 'CASUAL',
@@ -411,18 +428,17 @@ describe('leave (integration)', () => {
       urgency: 'SICKNESS',
     });
     expect(sent).toMatchObject({
-      autoApproved: true,
-      request: { status: 'APPROVED', autoApproved: true },
+      sentTo: 'Lead Example',
+      request: { status: 'PENDING_MANAGER', autoApproved: false },
     });
-    expect((await audits(sent.request.id)).map((a) => a.action)).toEqual([
-      'LEAVE_SUBMITTED',
-      'LEAVE_AUTO_APPROVED',
-    ]);
-    const sick = await as.lead.get(`/api/v1/leave/requests/${sent.request.id}`).expect(200);
-    expect(sick.body.approvals).toMatchObject({
-      auto: true,
-      autoText: 'No approval needed for this time off for sickness.',
-    });
+    await as.lead
+      .post(`/api/v1/leave/requests/${sent.request.id}/approve`)
+      .send({ note: null, handoverConfirmed: true })
+      .expect(200);
+    await as.hr
+      .post(`/api/v1/leave/requests/${sent.request.id}/approve`)
+      .send({ note: null })
+      .expect(200);
 
     // Over the 3 paid days: a warning, never a block.
     const over = await as.trial
@@ -441,25 +457,20 @@ describe('leave (integration)', () => {
     expect(over.body.strip).toMatchObject({ daysWithoutPay: 1, leftAfter: 0 });
   });
 
-  it('medical certificates open only for HR-family above the employee', async () => {
+  it('longer sick leave needs a certificate, which the line manager and HR can open', async () => {
+    const sick = { type: 'SICK', from: '2026-11-04', to: '2026-11-06' };
+    const missing = await as.emp.post('/api/v1/leave/requests').send(form(sick)).expect(400);
+    expect(missing.body.details).toEqual({ attachment: ['Add your medical certificate.'] });
     const cert = await as.emp
       .post('/api/v1/files')
-      .field('purpose', 'MEDICAL_CERTIFICATE')
+      .field('purpose', 'LEAVE_ATTACHMENT')
       .attach('file', pdf, 'certificate.pdf')
       .expect(201);
-    const sent = await submit('emp', {
-      type: 'SICK',
-      from: '2026-11-05',
-      to: '2026-11-06',
-      certificateFileId: cert.body.id,
-    });
-    const byHr = await as.hr.get(`/api/v1/leave/requests/${sent.request.id}`).expect(200);
-    expect(byHr.body.certificate).toMatchObject({ id: cert.body.id, name: 'certificate.pdf' });
-    const byLead = await as.lead.get(`/api/v1/leave/requests/${sent.request.id}`).expect(200);
-    expect(byLead.body.certificate).toBeNull();
-    await as.hr.get(`/api/v1/files/${cert.body.id}`).expect(200);
-    await as.lead.get(`/api/v1/files/${cert.body.id}`).expect(404);
-    await as.emp.get(`/api/v1/files/${cert.body.id}`).expect(404);
+    const sent = await submit('emp', { ...sick, attachmentFileId: cert.body.id });
+    expect(sent.request.policy.state).toBe('FOLLOWED');
+    for (const who of ['emp', 'lead', 'hr'] as const)
+      await as[who].get(`/api/v1/files/${cert.body.id}`).expect(200);
+    await as.emp2.get(`/api/v1/files/${cert.body.id}`).expect(404);
     // The same upload cannot be linked twice.
     await as.emp
       .post('/api/v1/leave/requests')
@@ -468,10 +479,30 @@ describe('leave (integration)', () => {
           type: 'SICK',
           from: '2026-11-09',
           to: '2026-11-10',
-          certificateFileId: cert.body.id,
+          attachmentFileId: cert.body.id,
         }),
       )
       .expect(409);
+  });
+
+  it('a certificate from before January 2027 still opens only for HR above the employee', async () => {
+    const cert = await as.emp
+      .post('/api/v1/files')
+      .field('purpose', 'MEDICAL_CERTIFICATE')
+      .attach('file', pdf, 'old.pdf')
+      .expect(201);
+    const old = await makeLeaveRequest(t.dataSource, {
+      userId: users.emp.id,
+      startDate: '2026-10-19',
+      leaveType: 'SICK',
+      status: 'APPROVED',
+      certificateFileId: cert.body.id,
+    });
+    const byHr = await as.hr.get(`/api/v1/leave/requests/${old.id}`).expect(200);
+    expect(byHr.body.certificate).toMatchObject({ name: 'old.pdf' });
+    const byLead = await as.lead.get(`/api/v1/leave/requests/${old.id}`).expect(200);
+    expect(byLead.body.certificate).toBeNull();
+    await as.lead.get(`/api/v1/files/${cert.body.id}`).expect(404);
   });
 
   it('saves, reloads and discards a draft; submitting uses it up', async () => {
@@ -572,6 +603,21 @@ describe('leave (integration)', () => {
       .send(form({ reason: '' }))
       .expect(400);
     expect(noReason.body.details).toEqual({ reason: ['This field is required.'] });
+    const noHandover = await as.emp
+      .post('/api/v1/leave/requests')
+      .send(form({ handover: '  ' }))
+      .expect(400);
+    expect(noHandover.body.details).toEqual({ handover: ['This field is required.'] });
+    const notMine = await as.emp
+      .post('/api/v1/leave/requests')
+      .send(form({ type: 'MATERNITY' }))
+      .expect(400);
+    expect(Object.keys(notMine.body.details)).toEqual(['type']);
+    const halfSick = await as.emp
+      .post('/api/v1/leave/preview')
+      .send({ type: 'SICK', half: 'PM', from: '2026-12-09', to: '2026-12-11', urgency: 'REGULAR' })
+      .expect(200);
+    expect(halfSick.body.strip).toMatchObject({ daysSelected: 1, leaveDays: 0.5 });
     const long = await as.emp
       .post('/api/v1/leave/requests')
       .send(form({ reason: 'x'.repeat(201) }))
@@ -676,19 +722,26 @@ describe('leave (integration)', () => {
 
   it('leave rules: everyone reads, HR saves a new version with a change log', async () => {
     const before = await as.emp.get('/api/v1/leave/rules').expect(200);
-    expect(before.body).toMatchObject({ version: 1, canEdit: false, changes: [] });
+    expect(before.body).toMatchObject({
+      version: 2, // version 2 came with the migration: all leave needs approval
+      canEdit: false,
+      changes: [],
+      categories: [],
+      rules: { sickCert: 3 },
+    });
+    expect(before.body.rules).not.toHaveProperty('sickFree');
     const rules = before.body.rules;
     await as.emp.put('/api/v1/leave/rules').send({ rules, notes: [] }).expect(403);
 
     const bad = await as.hr
       .put('/api/v1/leave/rules')
       .send({
-        rules: { ...rules, sickCert: 1.5, entitlement: { ...rules.entitlement, ANNUAL: -1 } },
+        rules: { ...rules, sickCert: 1.5, trial: { ...rules.trial, INTERN: -1 } },
         notes: [],
       })
       .expect(400);
     expect(bad.body.details).toEqual({
-      ftANNUAL: ['Enter 0 to 365, in half day steps.'],
+      trINTERN: ['Enter 0 to 365, in half day steps.'],
       sickCert: ['Enter a whole number from 0 to 365.'],
     });
 
@@ -696,13 +749,13 @@ describe('leave (integration)', () => {
       .put('/api/v1/leave/rules')
       .send({ rules, notes: before.body.notes })
       .expect(200);
-    expect(same.body.version).toBe(1);
+    expect(same.body.version).toBe(2);
 
     const saved = await as.hr
       .put('/api/v1/leave/rules')
       .send({ rules: { ...rules, maxCasualPerMonth: 2.5 }, notes: ['Plan ahead.'] })
       .expect(200);
-    expect(saved.body.version).toBe(2);
+    expect(saved.body.version).toBe(3);
     expect(
       (
         saved.body.changes as {
@@ -725,8 +778,240 @@ describe('leave (integration)', () => {
         'Hr Example',
       ],
       ['Casual leave in a month', '2', '2.5', 'Hr Example'],
+      ['Sick leave: days in a row without approval', '1', '0', 'System'],
+      ['Sick leave: medical certificate needed from', '2', '3', 'System'],
     ]);
     expect(saved.body.peopleCounts.PROBATION).toBe(1);
+  });
+
+  it('HR adds, edits and turns off a leave category; people see and use it', async () => {
+    const study = {
+      name: 'Study leave',
+      days: 5,
+      per: 'YEAR',
+      count: 'WORK',
+      employmentTypes: ['FULL_TIME'],
+      monthsOfService: 0,
+      assignedOnly: false,
+      startsOn: null,
+    };
+    await as.lead.post('/api/v1/leave/categories').send(study).expect(403);
+    const added = await as.hr.post('/api/v1/leave/categories').send(study).expect(201);
+    expect((added.body.categories as unknown[]).at(-1)).toMatchObject({
+      code: 'STUDY',
+      name: 'Study',
+      days: 5,
+    });
+    expect(added.body.changes[0]).toMatchObject({
+      rule: 'Study leave',
+      after: '5 days every year',
+    });
+    const twice = await as.hr.post('/api/v1/leave/categories').send(study).expect(400);
+    expect(twice.body.details.name).toEqual(['There is already a category with this name.']);
+    const own = await as.solo.get('/api/v1/leave/overview/me').expect(200);
+    expect((own.body.types as { type: string }[]).map((x) => x.type)).toEqual([
+      'ANNUAL',
+      'CASUAL',
+      'SICK',
+      'WEDDING',
+      'BEREAVEMENT',
+      'STUDY',
+      'UNPAID',
+    ]);
+    const used = await submit('solo', { type: 'STUDY', from: '2026-12-07', to: '2026-12-07' });
+    expect(used.request).toMatchObject({ typeName: 'Study', days: 1 });
+
+    const edited = await as.hr
+      .put('/api/v1/leave/categories/STUDY')
+      .send({ ...study, name: 'Exam', days: 3 })
+      .expect(200);
+    expect((edited.body.categories as unknown[]).at(-1)).toMatchObject({
+      code: 'STUDY',
+      name: 'Exam',
+      days: 3,
+    });
+    await as.hr.put('/api/v1/leave/categories/STUDY/active').send({ active: false }).expect(200);
+    await as.solo
+      .post('/api/v1/leave/requests')
+      .send(form({ type: 'STUDY' }))
+      .expect(400);
+    const history = await as.solo.get('/api/v1/leave/requests').expect(200);
+    expect(
+      (history.body as LeaveRequestItem[]).find((r) => r.id === used.request.id)?.typeName,
+    ).toBe('Exam');
+    // Annual leave keeps its name and can't be turned off.
+    await as.hr.put('/api/v1/leave/categories/ANNUAL/active').send({ active: false }).expect(409);
+    const annual = await as.hr
+      .put('/api/v1/leave/categories/ANNUAL')
+      .send({ ...study, name: 'Renamed', per: 'EVENT', days: 15 })
+      .expect(200);
+    expect(annual.body.categories[0]).toMatchObject({ name: 'Annual', per: 'YEAR', days: 15 });
+    await as.hr
+      .put('/api/v1/leave/categories/ANNUAL')
+      .send({ ...study, days: 14 })
+      .expect(200);
+  });
+
+  it('only people HR adds can take paternity leave', async () => {
+    await as.hr
+      .put('/api/v1/leave/categories/PATERNITY/people')
+      .send({ userIds: [users.solo.id, users.hr.id] })
+      .expect(200, { changed: 1 }); // HR can't give it to themselves
+    const own = await as.solo.get('/api/v1/leave/overview/me').expect(200);
+    expect(own.body.events).toContainEqual({ type: 'PATERNITY', name: 'Paternity', days: 7 });
+    const person = await as.hr.get(`/api/v1/leave/balances/${users.solo.id}`).expect(200);
+    expect(person.body.events[0]).toMatchObject({ type: 'PATERNITY', addedByHr: true });
+    expect(person.body.choices).toContainEqual({
+      type: 'MATERNITY',
+      name: 'Maternity',
+      summary: '120 days each time, every calendar day counts',
+      added: false,
+    });
+    await as.hr
+      .put(`/api/v1/leave/balances/${users.solo.id}/categories`)
+      .send({ types: ['MATERNITY'] })
+      .expect(200, { changed: 2 });
+    const after = await as.solo.get('/api/v1/leave/overview/me').expect(200);
+    expect((after.body.events as { type: string }[]).map((e) => e.type)).toEqual([
+      'MATERNITY',
+      'WEDDING',
+      'BEREAVEMENT',
+    ]);
+  });
+
+  it("HR changes one person's days, now or later, and can remove a planned change", async () => {
+    const pat = await makeUser(t.dataSource, { departmentId: design.id, firstName: 'Balance' });
+    const asPat = await login(t.app, pat);
+    const url = `/api/v1/leave/balances/${pat.id}/adjustments`;
+    const change = { type: 'ANNUAL', total: 16, startsOn: null, reason: 'Worked two Saturdays.' };
+    await as.lead.post(url).send(change).expect(403);
+    await asPat.get('/api/v1/leave/balances').expect(403);
+    const none = await as.hr
+      .post(url)
+      .send({ ...change, reason: ' ' })
+      .expect(400);
+    expect(none.body.details).toEqual({ reason: ['This field is required.'] });
+    const same = await as.hr
+      .post(url)
+      .send({ ...change, total: 14 })
+      .expect(400);
+    expect(same.body.details).toEqual({ total: ['Enter a different number of days.'] });
+
+    const now = await as.hr.post(url).send(change).expect(201);
+    expect(now.body.balances[0]).toMatchObject({ type: 'ANNUAL', total: 16, own: 2, next: null });
+    expect(now.body.changes[0]).toMatchObject({
+      before: 14,
+      after: 16,
+      state: 'IN_EFFECT',
+      canRemove: false,
+      changedByName: 'Hr Example',
+    });
+    const later = await as.hr
+      .post(url)
+      .send({ ...change, total: 20, startsOn: '2026-11-16' })
+      .expect(201);
+    expect(later.body.balances[0]).toMatchObject({
+      total: 16,
+      next: { days: 20, startsOn: '2026-11-16' },
+    });
+    const second = await as.hr
+      .post(url)
+      .send({ ...change, total: 21, startsOn: '2026-11-17' })
+      .expect(400);
+    expect(second.body.details.type).toEqual([
+      'A change already starts on Nov 16, 2026. Remove it first.',
+    ]);
+    const mine = await asPat.get('/api/v1/leave/overview/me').expect(200);
+    expect(mine.body.planned).toEqual([
+      { type: 'ANNUAL', name: 'Annual', before: 16, after: 20, startsOn: '2026-11-16' },
+    ]);
+    const planned = (later.body.changes as { id: string; state: string }[]).find(
+      (c) => c.state === 'SCHEDULED',
+    )!;
+    await as.hr.delete(`/api/v1/leave/adjustments/${planned.id}`).expect(200, { ok: true });
+    const list = await as.hr.get('/api/v1/leave/balances').expect(200);
+    expect(
+      (list.body.changes as { id: string; state: string }[]).find((c) => c.id === planned.id)
+        ?.state,
+    ).toBe('REMOVED');
+
+    await makeLeaveRequest(t.dataSource, {
+      userId: pat.id,
+      startDate: '2026-11-23',
+      endDate: '2026-11-25',
+      status: 'APPROVED',
+      appliedOn: TODAY,
+    });
+    const tooLow = await as.hr
+      .post(url)
+      .send({ ...change, total: 2 })
+      .expect(400);
+    expect(tooLow.body.details.total).toEqual([
+      '3 days are already used or booked. Enter 3 or more.',
+    ]);
+    await as.hr.post(`/api/v1/leave/balances/${users.hr.id}/adjustments`).send(change).expect(403);
+  });
+
+  it('applies a scheduled change on its date, once, and HR can remove one', async () => {
+    const view = (await as.hr.get('/api/v1/leave/rules').expect(200)).body;
+    const past = await as.hr
+      .put('/api/v1/leave/rules')
+      .send({ rules: { ...view.rules, sickCert: 4 }, notes: view.notes, startsOn: TODAY })
+      .expect(400);
+    expect(past.body.details).toEqual({ startsOn: ['Choose a date after today.'] });
+    const saved = await as.hr
+      .put('/api/v1/leave/rules')
+      .send({ rules: { ...view.rules, sickCert: 4 }, notes: view.notes, startsOn: '2026-11-10' })
+      .expect(200);
+    expect(saved.body).toMatchObject({
+      version: view.version,
+      rules: { sickCert: 3 },
+      scheduled: [
+        {
+          text: 'Sick leave: medical certificate needed from: 3 to 4',
+          startsOn: '2026-11-10',
+          setByName: 'Hr Example',
+        },
+      ],
+    });
+    // A change made meanwhile to another rule stays.
+    await as.hr
+      .put('/api/v1/leave/rules')
+      .send({ rules: { ...view.rules, maxAnnualAtOnce: 9 }, notes: view.notes })
+      .expect(200);
+    await as.hr
+      .put('/api/v1/leave/categories/WEDDING')
+      .send({
+        name: 'Wedding',
+        days: 4,
+        per: 'EVENT',
+        count: 'WORK',
+        employmentTypes: ['FULL_TIME'],
+        monthsOfService: 0,
+        assignedOnly: false,
+        startsOn: '2026-11-10',
+      })
+      .expect(200);
+
+    const service = t.app.get(ScheduledChangesService);
+    const run = (day: string) => t.dataSource.transaction((m) => service.applyDue(m, day));
+    expect(await run('2026-11-09')).toBe(0);
+    expect(await run('2026-11-12')).toBe(2);
+    expect(await run('2026-11-12')).toBe(0);
+    const after = (await as.hr.get('/api/v1/leave/rules').expect(200)).body;
+    expect(after).toMatchObject({ rules: { sickCert: 4, maxAnnualAtOnce: 9 }, scheduled: [] });
+    expect(
+      (after.categories as { code: string; days: number }[]).find((c) => c.code === 'WEDDING')
+        ?.days,
+    ).toBe(4);
+
+    const back = await as.hr
+      .put('/api/v1/leave/rules')
+      .send({ rules: { ...after.rules, sickCert: 3 }, notes: after.notes, startsOn: '2026-12-01' })
+      .expect(200);
+    await as.lead.delete(`/api/v1/leave/scheduled/${back.body.scheduled[0].id}`).expect(403);
+    await as.hr.delete(`/api/v1/leave/scheduled/${back.body.scheduled[0].id}`).expect(200);
+    expect(await run('2026-12-02')).toBe(0);
   });
 
   it('carries unused Annual leave into 2027 once, and recomputes after a late decision', async () => {
@@ -839,7 +1124,7 @@ describe('leave (integration)', () => {
     const r = await submit('emp', { from: '2027-04-05', to: '2027-04-05' });
     await as.lead
       .post(`/api/v1/leave/requests/${r.request.id}/approve`)
-      .send({ note: null })
+      .send({ note: null, handoverConfirmed: true })
       .expect(200);
     const results = await Promise.all([
       as.hr.post(`/api/v1/leave/requests/${r.request.id}/approve`).send({ note: null }),
@@ -870,20 +1155,21 @@ describe('leave (integration)', () => {
     );
     expect(await q.reviewRequestsFor(actor(users.hr))).toEqual([]);
 
-    const sick = await q.autoSickVisibleTo(actor(users.hr), TODAY);
-    expect(sick.map((i) => i.person.id)).toEqual([users.trial.id]);
-    expect(await q.autoSickVisibleTo(actor(users.trial), TODAY)).toEqual([]);
-
     const mine = await q.myRecentRequests(users.emp2.id, 30);
     expect(mine.map((i) => i.id)).toContain(fresh.request.id);
     expect(mine.some((i) => i.status === 'WITHDRAWN')).toBe(false);
 
     const changes = await q.recentRuleChanges(30);
-    expect(changes).toHaveLength(1);
-    expect(changes[0]).toMatchObject({
-      version: 2,
-      employmentTypes: expect.arrayContaining([null, 'FULL_TIME']),
+    expect(changes.map((c) => c.version)).toContain(3);
+    expect(changes.find((c) => c.version === 3)).toMatchObject({
+      lines: expect.arrayContaining([
+        expect.objectContaining({ rule: 'Casual leave in a month', employmentType: 'FULL_TIME' }),
+      ]),
     });
+    const inbox = await q.inbox(actor(users.solo), 30);
+    expect(inbox.categories.map((c) => [c.name, c.added])).toContainEqual(['Paternity', true]);
+    expect(inbox.usable).toContain('STUDY');
+    expect(inbox.daysLeft).toMatch(/^Annual /);
   });
 
   it('GET /leave/scores keeps the V1 shape for API keys and HR', async () => {

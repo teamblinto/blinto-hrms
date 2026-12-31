@@ -26,6 +26,7 @@ export function ScoreCard({
   link: readonly [label: string, href: string];
 }): React.JSX.Element {
   const na = score === 'N/A';
+  const first = parts[0];
 
   return (
     <Card
@@ -43,7 +44,8 @@ export function ScoreCard({
         </div>
         <div className="sc-d">
           <Meter
-            parts={parts}
+            // A full bar for the 100 everyone starts with.
+            parts={score === 100 && first && !first[1] ? [[first[0], total, first[2]]] : parts}
             total={total}
             label={`${title} ${String(score)}${na ? '' : ' out of 100'}`}
           />
@@ -78,14 +80,15 @@ export function ScoresRow(): React.JSX.Element {
       <ScoreCard
         title="Attendance score"
         score={att.score}
+        note={att.score === 'N/A' ? 'No workdays recorded yet.' : ''}
         parts={att.parts}
         total={att.total}
         link={['View attendance', '/attendance']}
       />
       <ScoreCard
         title="Leave score"
-        score={leave?.score ?? 'N/A'}
-        note={total ? '' : 'No leave requests this year.'}
+        score={leave?.score ?? 100}
+        note={total ? '' : 'You start at 100. Each leave request updates it.'}
         parts={[
           ['c-blue', good, 'Followed policy'],
           ['c-warn', broke, 'Did not follow'],

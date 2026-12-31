@@ -18,6 +18,7 @@ describe('sidebar per role (app.js:9, SPEC §6.2)', () => {
   it('gives an employee the base pages', () => {
     expect(labels(actor('EMPLOYEE'))).toEqual([
       'Dashboard',
+      'Inbox',
       'My Attendance',
       'My Leave',
       'Calendar',
@@ -27,6 +28,7 @@ describe('sidebar per role (app.js:9, SPEC §6.2)', () => {
   it('adds Team attendance and Team leave for a lead', () => {
     expect(labels(actor('EMPLOYEE', 'd1'))).toEqual([
       'Dashboard',
+      'Inbox',
       'My Attendance',
       'Team attendance',
       'Team leave',
@@ -38,15 +40,22 @@ describe('sidebar per role (app.js:9, SPEC §6.2)', () => {
   it('gives HR and Admin the management pages, leads or not', () => {
     const staff = [
       'Dashboard',
+      'Inbox',
       'My Attendance',
       'Team attendance',
       'Leave management',
       'My Leave',
       'Calendar',
       'Team members',
+      'Onboarding',
     ];
     expect(labels(actor('HR'))).toEqual(staff);
     expect(labels(actor('ADMIN', 'd1'))).toEqual(staff);
+  });
+
+  it('shows Onboarding to an employee only while the first day is not finished', () => {
+    expect(labels(actor('EMPLOYEE'))).not.toContain('Onboarding');
+    expect(navFor(actor('EMPLOYEE'), true).map((n) => n.label)).toContain('Onboarding');
   });
 
   it('has no My Leave for the owner', () => {
@@ -58,25 +67,28 @@ describe('phone tab bar per role (mobile.js:38-41)', () => {
   it('matches SPEC §6.2 for every kind of user', () => {
     expect(tabs(actor('OWNER'))).toEqual([
       'Dashboard:/dashboard',
+      'Inbox:/inbox',
       'Attendance:/attendance',
       'Requests:/team',
       'Calendar:/calendar',
-      'Team:/workforce',
     ]);
     expect(tabs(actor('HR'))).toEqual([
       'Dashboard:/dashboard',
+      'Inbox:/inbox',
       'Attendance:/attendance',
       'Requests:/team',
       'Events:/calendar',
     ]);
     expect(tabs(actor('EMPLOYEE', 'd1'))).toEqual([
       'Dashboard:/dashboard',
+      'Inbox:/inbox',
       'Attendance:/attendance',
       'Team leave:/team',
       'My Leave:/leaves',
     ]);
     expect(tabs(actor('EMPLOYEE'))).toEqual([
       'Dashboard:/dashboard',
+      'Inbox:/inbox',
       'Attendance:/attendance',
       'My Leave:/leaves',
       'Calendar:/calendar',
@@ -84,10 +96,10 @@ describe('phone tab bar per role (mobile.js:38-41)', () => {
     // A system account cannot apply: no My Leave tab that would bounce to the dashboard.
     expect(tabs({ ...actor('ADMIN'), isSystemAccount: true })).toEqual([
       'Dashboard:/dashboard',
+      'Inbox:/inbox',
       'Attendance:/attendance',
       'Requests:/team',
       'Calendar:/calendar',
-      'Team:/workforce',
     ]);
   });
 });

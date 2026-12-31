@@ -8,6 +8,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
   Res,
   StreamableFile,
@@ -26,6 +27,7 @@ import { UploadFileDto } from './dto/upload-file.dto';
 import { FilesService, toFileRef } from './files.service';
 import { SingleFileInterceptor } from './single-file.interceptor';
 
+const VIEWABLE = /^(image\/(png|jpe?g|webp|gif)|application\/pdf)$/;
 const EXCEPTION_EVIDENCE = new Set(['ATTENDANCE_EXCEPTION_EVIDENCE', 'LEAVE_EXCEPTION_EVIDENCE']);
 
 @ApiTags('files')
@@ -94,9 +96,12 @@ export class FilesController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
+    @Query('view') view?: string,
   ): Promise<StreamableFile> {
     const { file, body } = await this.files.open(actorOf(request), id);
-    const disposition = file.purpose === 'AVATAR' ? 'inline' : 'attachment';
+    // `?view=1`: the in-app viewer. Uploads are checked to be images or PDFs (FilesService).
+    const inline = file.purpose === 'AVATAR' || (view === '1' && VIEWABLE.test(file.contentType));
+    const disposition = inline ? 'inline' : 'attachment';
 
     response.set({
       'Content-Type': file.contentType,

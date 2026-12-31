@@ -1,8 +1,10 @@
 import type {
+  CreateDepartmentRequest,
   CreateMemberRequest,
   DepartmentRow,
   MemberDetail,
   MemberListItem,
+  OffboardRequest,
   UpdateMemberRequest,
 } from '@repo/types';
 import { useQuery } from '@tanstack/react-query';
@@ -42,4 +44,37 @@ export const useAssignLead = () =>
         method: 'PUT',
         body: { userId },
       }),
+  );
+
+/** The next free Employee ID, for the add form. */
+export const useNextCode = (on: boolean) =>
+  useQuery({
+    queryKey: [...queryKeys.people, 'next-code'],
+    queryFn: ({ signal }) => apiRequest<{ code: string }>('/people/next-code', { signal }),
+    enabled: on,
+    staleTime: 0,
+    gcTime: 0,
+  });
+
+export const useOffboard = (id: string) =>
+  useDomainMutation('people', (body: OffboardRequest) =>
+    apiRequest<MemberDetail>(`/people/${id}/offboard`, { method: 'POST', body }),
+  );
+
+export const useUndoOffboard = (id: string) =>
+  useDomainMutation('people', () =>
+    apiRequest<MemberDetail>(`/people/${id}/offboard`, { method: 'DELETE' }),
+  );
+
+export const useAddDepartment = () =>
+  useDomainMutation('people', (body: CreateDepartmentRequest) =>
+    apiRequest<DepartmentRow>('/departments', { method: 'POST', body }),
+  );
+
+export const useSetMembers = (departmentId: string) =>
+  useDomainMutation('people', (userIds: string[]) =>
+    apiRequest<{ changed: number }>(`/departments/${departmentId}/members`, {
+      method: 'PUT',
+      body: { userIds },
+    }),
   );
