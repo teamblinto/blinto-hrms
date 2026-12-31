@@ -690,6 +690,25 @@ describe('people (integration)', () => {
       ).not.toBeNull();
       await as.hr.get(`/api/v1/files/${second.body.avatarFileId as string}`).expect(200);
     });
+
+    it('lets browsers keep photos, which never change, but not private documents', async () => {
+      const photo = await as.worker
+        .put('/api/v1/me/avatar')
+        .attach('file', png(400, 400), 'me.png')
+        .expect(200);
+      const shown = await as.hr
+        .get(`/api/v1/files/${photo.body.avatarFileId as string}`)
+        .expect(200);
+      expect(shown.headers['cache-control']).toBe('private, max-age=31536000, immutable');
+
+      const document = await as.worker
+        .post('/api/v1/files')
+        .field('purpose', 'LEAVE_ATTACHMENT')
+        .attach('file', png(400, 400), 'note.png')
+        .expect(201);
+      const opened = await as.worker.get(`/api/v1/files/${document.body.id as string}`).expect(200);
+      expect(opened.headers['cache-control']).toBe('private, max-age=300');
+    });
   });
 
   describe('scripts', () => {
