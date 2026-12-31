@@ -103,6 +103,11 @@ export class CreateMemberDto extends MemberFieldsDto implements CreateMemberRequ
   @IsOptional()
   @IsUUID('4')
   onboardingTemplateId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Null = match department and job title.' })
+  @IsOptional()
+  @IsUUID('4')
+  hrChecklistId?: string | null;
 }
 
 export class UpdateMemberDto extends MemberFieldsDto implements UpdateMemberRequest {

@@ -297,6 +297,7 @@ describe('Add / edit team member', () => {
       email: 'ana@example.test',
       phone: null,
       onboardingTemplateId: null,
+      hrChecklistId: null,
       employmentType: 'PROBATION',
       joinedOn: '2026-12-02',
       trialEndsOn: '2027-03-01',
@@ -309,6 +310,44 @@ describe('Add / edit team member', () => {
     expect(
       screen.getByText('Leave each year: 14 annual, 10 casual and 14 sick days.'),
     ).toBeInTheDocument();
+  });
+
+  it('offers the employee checklist and the HR checklist, and sends both choices', async () => {
+    const calls = mockApi({
+      ...base,
+      '/onboarding/setup': {
+        templates: [{ id: 't-sales', name: 'Sales start', tasks: [], active: 0 }],
+        checklists: [
+          { id: 'l-general', name: 'General HR checklist', general: true, items: [] },
+          { id: 'l-sales', name: 'Sales HR', general: false, items: [] },
+        ],
+        types: [],
+        jobTitles: [],
+      },
+      'POST /people': detail(),
+    });
+    renderWithApp(form, { user: hr, path: '/workforce/new' });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Full name'), 'Nora New');
+    await user.type(screen.getByLabelText('Work email'), 'nora@example.test');
+    await user.type(screen.getByLabelText('Job title'), 'Seller');
+    const pick = async (name: RegExp, option: string) => {
+      await user.click(screen.getByRole('button', { name }));
+      await user.click(await screen.findByRole('option', { name: option }));
+    };
+    await pick(/^Department:/, 'Design');
+    expect(
+      screen.getByRole('button', { name: 'HR checklist: Match department and job title' }),
+    ).toBeInTheDocument();
+    await pick(/^Employee checklist:/, 'Sales start');
+    await pick(/^HR checklist:/, 'Sales HR');
+    await user.click(screen.getByRole('button', { name: 'Add team member' }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
+        onboardingTemplateId: 't-sales',
+        hrChecklistId: 'l-sales',
+      });
+    });
   });
 
   it('locks your own employment and shows the last change', async () => {

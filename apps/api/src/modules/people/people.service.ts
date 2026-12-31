@@ -184,7 +184,15 @@ export class PeopleService {
         },
         manager,
       );
-      await this.onboarding.start(manager, user, dto.onboardingTemplateId ?? null, actor.id);
+      await this.onboarding.start(
+        manager,
+        user,
+        {
+          templateId: dto.onboardingTemplateId ?? null,
+          hrChecklistId: dto.hrChecklistId ?? null,
+        },
+        actor.id,
+      );
 
       return user.id;
     });

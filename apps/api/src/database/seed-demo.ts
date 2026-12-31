@@ -209,7 +209,13 @@ async function seedDemo(manager: EntityManager, password: string): Promise<void>
   };
   for (const { key, firstDay } of PEOPLE) {
     if (!firstDay) continue;
-    await startChecklist(manager, user(key), null, user('hr').id, nextWork);
+    await startChecklist(
+      manager,
+      user(key),
+      { templateId: null, hrChecklistId: null },
+      user('hr').id,
+      nextWork,
+    );
     if (firstDay === 'SENT')
       await manager.getRepository(EmployeeInformationEntity).insert({
         userId: user(key).id,

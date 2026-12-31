@@ -14,29 +14,51 @@ import {
   type UserEntity,
 } from '../../database/entities';
 
-/** Gives a new member their copy (`startOnboarding`). `templateId` null = match the job. */
-export async function startChecklist(
-  manager: EntityManager,
+/** What HR chose for a new member; null = the one that matches the job. */
+export interface ChecklistChoice {
+  templateId: string | null;
+  hrChecklistId: string | null;
+}
+
+/** The chosen one, or the one for the job; refuses one that is gone by now. */
+function chosen<T extends { id: string } & Parameters<typeof matchJob>[0][number]>(
+  list: T[],
+  id: string | null,
   user: UserEntity,
-  templateId: string | null,
-  byId: string,
-  nextWork: (date: IsoDate) => Promise<IsoDate>,
-): Promise<void> {
-  const templates = await manager
-    .getRepository(OnboardingTemplateEntity)
-    .find({ order: { createdAt: 'ASC' } });
-  const template = templateId
-    ? templates.find((t) => t.id === templateId)
-    : matchJob(templates, user);
-  if (templateId && !template)
+  field: string,
+): T | undefined {
+  if (!id) return matchJob(list, user);
+  const found = list.find((x) => x.id === id);
+  if (!found)
     throw new BadRequestException({
       code: 'VALIDATION_FAILED',
       message: 'Choose a checklist from the list.',
-      details: { templateId: ['Choose a checklist from the list.'] },
+      details: { [field]: ['Choose a checklist from the list.'] },
     });
-  const list = matchJob(
-    await manager.getRepository(HrChecklistEntity).find({ order: { createdAt: 'ASC' } }),
+
+  return found;
+}
+
+/** Gives a new member their own copies of both checklists (`startOnboarding`). */
+export async function startChecklist(
+  manager: EntityManager,
+  user: UserEntity,
+  choice: ChecklistChoice,
+  byId: string,
+  nextWork: (date: IsoDate) => Promise<IsoDate>,
+): Promise<void> {
+  const order = { createdAt: 'ASC' } as const;
+  const template = chosen(
+    await manager.getRepository(OnboardingTemplateEntity).find({ order }),
+    choice.templateId,
     user,
+    'onboardingTemplateId',
+  );
+  const list = chosen(
+    await manager.getRepository(HrChecklistEntity).find({ order }),
+    choice.hrChecklistId,
+    user,
+    'hrChecklistId',
   );
   // Without a template the checklist starts empty, and HR adds the items.
   await manager.getRepository(OnboardingRecordEntity).insert({
@@ -45,6 +67,7 @@ export async function startChecklist(
     templateName: template?.name ?? 'No template',
     startsOn: user.joinedOn,
     hrChecklistId: list?.id ?? null,
+    hrPicked: choice.hrChecklistId !== null,
     createdById: byId,
   });
   if (template) {

@@ -344,6 +344,54 @@ describe('employee information and onboarding (integration)', () => {
     await as.hr.delete(`/api/v1/onboarding/hr-checklists/${devs.id}`).expect(200);
   });
 
+  it('HR chooses the HR checklist when adding someone; without a choice the job decides', async () => {
+    const made = (
+      await as.hr
+        .post('/api/v1/onboarding/hr-checklists')
+        .send({
+          name: 'Sales HR',
+          departmentId: null,
+          jobTitle: 'Sales Lead',
+          items: [{ id: null, title: 'Order a phone', phase: 0 }],
+        })
+        .expect(201)
+    ).body as OnboardingSetup;
+    const list = made.checklists.find((l) => l.name === 'Sales HR')!;
+
+    const { id: matched } = await add();
+    expect((await person(matched)).hr.items).toHaveLength(15);
+    const { id } = await add({ hrChecklistId: list.id });
+    expect((await person(id)).hr).toMatchObject({
+      checklistName: 'Sales HR',
+      items: [{ title: 'Order a phone', doneOn: null }],
+    });
+
+    // A choice made by hand stays when HR changes its lists later.
+    const general = made.checklists.find((l) => l.general)!;
+    await as.hr
+      .put(`/api/v1/onboarding/hr-checklists/${general.id}`)
+      .send({ name: general.name, departmentId: null, jobTitle: null, items: general.items })
+      .expect(200);
+    expect((await person(id)).hr.checklistName).toBe('Sales HR');
+
+    const gone = await as.hr
+      .post('/api/v1/people')
+      .send({
+        fullName: 'Nobody Added',
+        email: 'nobody.added@example.test',
+        phone: null,
+        jobTitle: 'Developer',
+        departmentId: dept.id,
+        employmentType: 'FULL_TIME',
+        joinedOn: TODAY,
+        trialEndsOn: null,
+        hrChecklistId: '3f1c2d4e-0000-4000-8000-000000000001',
+      })
+      .expect(400);
+    expect(gone.body.details).toEqual({ hrChecklistId: ['Choose a checklist from the list.'] });
+    await as.hr.delete(`/api/v1/onboarding/hr-checklists/${list.id}`).expect(200);
+  });
+
   it('templates: matched by job, copied, edited; types in use can only be renamed', async () => {
     const { types, templates } = await setup();
     const base = templates.find((x) => x.name === 'First day information')!;

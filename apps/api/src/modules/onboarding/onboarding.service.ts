@@ -39,7 +39,7 @@ import { HolidaysService } from '../core/holidays.service';
 import { OrganizationSettingsService } from '../settings/organization-settings.service';
 import { FirstDayService } from './first-day.service';
 import { InformationService } from './information.service';
-import { putHr, startChecklist } from './start';
+import { type ChecklistChoice, putHr, startChecklist } from './start';
 
 const RECENT_COMPLETED_DAYS = 90;
 
@@ -74,14 +74,14 @@ export class OnboardingService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Gives a new member their copy (`startOnboarding`). `templateId` null = match the job. */
+  /** Gives a new member their copies (`startOnboarding`); a null choice = match the job. */
   async start(
     manager: EntityManager,
     user: UserEntity,
-    templateId: string | null,
+    choice: ChecklistChoice,
     byId: string,
   ): Promise<void> {
-    await startChecklist(manager, user, templateId, byId, (d) => this.nextWork(d));
+    await startChecklist(manager, user, choice, byId, (d) => this.nextWork(d));
   }
 
   async mine(actor: Actor): Promise<MyOnboarding> {
