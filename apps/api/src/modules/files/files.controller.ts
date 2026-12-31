@@ -30,6 +30,11 @@ import { SingleFileInterceptor } from './single-file.interceptor';
 const VIEWABLE = /^(image\/(png|jpe?g|webp|gif)|application\/pdf)$/;
 const EXCEPTION_EVIDENCE = new Set(['ATTENDANCE_EXCEPTION_EVIDENCE', 'LEAVE_EXCEPTION_EVIDENCE']);
 
+/** A new photo is a new file with its own id, so browsers can keep one and never ask again. */
+const PHOTO_CACHE = 'private, max-age=31536000, immutable';
+/** Leave attachments and evidence are private: a browser keeps them for five minutes only. */
+const DOCUMENT_CACHE = 'private, max-age=300';
+
 @ApiTags('files')
 @Controller({ path: 'files', version: '1' })
 export class FilesController {
@@ -108,7 +113,7 @@ export class FilesController {
       'Content-Length': String(file.sizeBytes),
       'Content-Disposition': `${disposition}; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,
       'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'private, max-age=300',
+      'Cache-Control': file.purpose === 'AVATAR' ? PHOTO_CACHE : DOCUMENT_CACHE,
     });
 
     return new StreamableFile(body);
