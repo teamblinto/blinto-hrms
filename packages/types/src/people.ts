@@ -57,6 +57,8 @@ export interface CreateMemberRequest {
   employeeCode?: string; // the next free one when omitted
   /** Onboarding checklist; null = match department and job title. */
   onboardingTemplateId?: string | null;
+  /** HR's own checklist; null = match department and job title. */
+  hrChecklistId?: string | null;
 }
 
 export interface UpdateMemberRequest {

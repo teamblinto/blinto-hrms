@@ -17,6 +17,8 @@ test('first day: information, then the SOPs, then the HRMS opens; HR checks it (
   await hrPage.getByLabel('Work email').fill(email);
   await hrPage.getByLabel('Job title', { exact: true }).fill('Designer');
   await choose(hrPage, 'Department', t.name);
+  await choose(hrPage, 'Employee checklist', 'First day information');
+  await choose(hrPage, 'HR checklist', 'General HR checklist');
   await hrPage.getByRole('button', { name: 'Add team member' }).click();
   await toast(hrPage, `${name} added to the team`);
   // The test person signs in with the demo password; real people use Google.

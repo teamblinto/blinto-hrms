@@ -48,3 +48,10 @@
     pointer-events: none;
   }
 }
+/* An empty box with a button: the button gets its own line and room above it. */
+.empty > b {
+  display: block;
+}
+.empty > .btn {
+  margin-top: 16px;
+}

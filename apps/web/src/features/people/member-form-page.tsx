@@ -44,7 +44,8 @@ const schema = z
       .min(1, MESSAGES.required)
       .regex(CODE, 'Use letters, a dash and a number, like BLT-0018.'),
     role: z.enum(ROLES),
-    checklist: z.string(),
+    onboardingTemplateId: z.string(),
+    hrChecklistId: z.string(),
     email: z.string().trim().min(1, MESSAGES.required).email(MESSAGES.email),
     phone: z.string(),
     jobTitle: z.string().trim().min(1, MESSAGES.required),
@@ -74,6 +75,8 @@ const FIELDS = [
   'employmentType',
   'joinedOn',
   'trialEndsOn',
+  'onboardingTemplateId',
+  'hrChecklistId',
 ] as const;
 
 /** Add team member and edit details (people.js:61-115); `/workforce/new` and `/workforce/:id/edit`. */
@@ -137,7 +140,8 @@ function MemberForm({ p, code = '' }: { p?: MemberDetail; code?: string }): Reac
       fullName: p?.legalName ?? '',
       employeeCode: p?.employeeCode ?? code,
       role: p?.role ?? 'EMPLOYEE',
-      checklist: MATCH,
+      onboardingTemplateId: MATCH,
+      hrChecklistId: MATCH,
       email: p?.email ?? '',
       phone: p?.phone ?? '',
       jobTitle: p?.jobTitle ?? '',
@@ -190,7 +194,8 @@ function MemberForm({ p, code = '' }: { p?: MemberDetail; code?: string }): Reac
         await create.mutateAsync({
           ...rest,
           ...(employeeCode === code ? {} : { employeeCode }),
-          onboardingTemplateId: v.checklist === MATCH ? null : v.checklist,
+          onboardingTemplateId: v.onboardingTemplateId === MATCH ? null : v.onboardingTemplateId,
+          hrChecklistId: v.hrChecklistId === MATCH ? null : v.hrChecklistId,
         });
         toast(`${body.fullName} added to the team`);
       }
@@ -396,27 +401,41 @@ function MemberForm({ p, code = '' }: { p?: MemberDetail; code?: string }): Reac
         {p ? null : (
           <Card title="Onboarding">
             <div className="body form">
-              <Field
-                label="Checklist"
-                help="They get their own copy. The HRMS opens after they fill in their information and finish this checklist."
-              >
-                <Controller
-                  control={control}
-                  name="checklist"
-                  render={({ field }) => (
-                    <Select
-                      options={[
-                        { value: MATCH, label: 'Match department and job title' },
-                        ...(setup?.templates ?? []).map((x) => ({ value: x.id, label: x.name })),
-                      ]}
-                      value={field.value}
-                      onChange={field.onChange}
-                      onBlur={field.onBlur}
-                      name={field.name}
-                    />
-                  )}
-                />
-              </Field>
+              {(
+                [
+                  {
+                    name: 'onboardingTemplateId',
+                    label: 'Employee checklist',
+                    list: setup?.templates,
+                    help: 'What the new employee does. The HRMS opens after they fill in their information and finish it.',
+                  },
+                  {
+                    name: 'hrChecklistId',
+                    label: 'HR checklist',
+                    list: setup?.checklists,
+                    help: 'What HR prepares and explains. Only HR, Admin and the Owner see it.',
+                  },
+                ] as const
+              ).map(({ name, label, list, help }) => (
+                <Field key={name} label={label} help={help} error={errors[name]?.message}>
+                  <Controller
+                    control={control}
+                    name={name}
+                    render={({ field }) => (
+                      <Select
+                        options={[
+                          { value: MATCH, label: 'Match department and job title' },
+                          ...(list ?? []).map((x) => ({ value: x.id, label: x.name })),
+                        ]}
+                        value={field.value}
+                        onChange={field.onChange}
+                        onBlur={field.onBlur}
+                        name={field.name}
+                      />
+                    )}
+                  />
+                </Field>
+              ))}
             </div>
           </Card>
         )}
